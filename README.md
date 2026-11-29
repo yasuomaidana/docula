@@ -188,3 +188,5 @@ CI (`.github/workflows/ci.yml`) runs formatting, clippy, complexity metrics, the
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
+
+<!-- ci-scope proof: documentation-only change -->
