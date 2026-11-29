@@ -4,7 +4,7 @@
 
 This module turns docula's scaffolded inference paths into working ones, and adds the finance-document capabilities needed by personal-finance consumers: Mexican CFDI 4.0 invoices, bank statements, and thermal receipts.
 
-Requested by: Kakebo (Plane `KAKEBODM`; specs in `kakebo-specs`, `data_modeling/architecture_review_2026-10.md` and `second_assessment_2026-10.md`).
+Requested by: downstream personal-finance consumers (their reviews and specifications live outside this repository).
 
 ## 2. Assessment of the Current Implementation
 
@@ -22,7 +22,7 @@ Requested by: Kakebo (Plane `KAKEBODM`; specs in `kakebo-specs`, `data_modeling/
 |---|---|---|---|---|
 | `DOC-1201` | urgent | 5 | `docula-llm` | Real HTTP vision LlmBackend (Anthropic / OpenAI / Ollama-compatible) |
 | `DOC-1202` | high | 8 | `docula-ocr` | Wire the specified neural OCR backends (rusto-rs PP-OCRv6 primary, ocrs optional) into docula-ocr |
-| `DOC-1203` | high | 5 | `docula-domains` | CFDI 4.0 XML parser + RFC validation |
+| `DOC-1203` | withdrawn | — | `docula-domains` | ~~CFDI 4.0 XML parser + RFC validation~~ Withdrawn: XML of stamped electronic invoices is parsed by the consumer's fiscal model library; this pipeline handles the QR payload and scanned documents. |
 | `DOC-1204` | high | 5 | `docula-ingest` | Mexican bank statement CSV profiles + OFX/QFX import |
 | `DOC-1205` | high | 3 | `docula-domains` | Integer fixed-point money mode (i64 × 10⁴) instead of f64 in domain types |
 | `DOC-1206` | medium | 3 | `docula` | Per-field bounding box, page and confidence in ExtractionResult |
@@ -46,7 +46,7 @@ Every current `LlmBackend` returns canned output or `"{}"` (`docula-llm/src/oxil
 - Uses no `tokio/full`; a minimal `reqwest` with rustls.
 - An integration test runs against a recorded fixture.
 
-*Unblocks Kakebo KAK-406.*
+*Unblocks extraction of photographed receipts in consumers.*
 
 ### DOC-1202: Wire the specified neural OCR backends (rusto-rs PP-OCRv6 primary, ocrs optional) into docula-ocr
 
@@ -62,9 +62,11 @@ Every current `LlmBackend` returns canned output or `"{}"` (`docula-llm/src/oxil
 - `MockOcrEngine` is kept for tests.
 - DEV_STATUS reflects what is real.
 
-*Unblocks Kakebo KAK-406.*
+*Unblocks extraction of photographed receipts in consumers.*
 
 ### DOC-1203: CFDI 4.0 XML parser + RFC validation
+
+**Status: withdrawn (2026-11-28).** XML of stamped electronic invoices is parsed by the consumer's fiscal model library; this pipeline handles the QR payload and scanned documents. The request below is kept for reference only.
 
 Today only the SAT verification QR URL is parsed (`MexicanSatCfdiPayload`).
 
@@ -78,8 +80,6 @@ It should also validate the RFC format (persona física 13 characters, moral 12)
 
 **Acceptance criteria:** tests against real-shaped fixtures (ingreso, egreso, pago complemento).
 
-*Unblocks Kakebo KAK-204 / KAK-404.*
-
 ### DOC-1204: Mexican bank statement CSV profiles + OFX/QFX import
 
 `SpreadsheetReader::read_csv` returns raw cells.
@@ -90,29 +90,29 @@ It should also validate the RFC format (persona física 13 characters, moral 12)
 - `validate_running_balances` passes on fixtures.
 - Unknown CSVs fall back to column inference with a confidence score.
 
-*Unblocks Kakebo KAK-405.*
+*Unblocks bank-statement import in consumers.*
 
 ### DOC-1205: Integer fixed-point money mode (i64 × 10⁴) instead of f64 in domain types
 
-`ReceiptData`, `InvoiceData` and `BankStatementData` use `f64` for money. Kakebo stores money as `i64` scaled by 10⁴ and uses banker's rounding.
+`ReceiptData`, `InvoiceData` and `BankStatementData` use `f64` for money. Consumers store money as `i64` scaled by 10⁴ and use banker's rounding.
 
 **Request:** a `money-fixed` feature, or a generic `Amount` type, that makes the domain structs carry `i64 × 10⁴` (or `rust_decimal`). The validators must compare exactly, with no epsilon. The default stays backward compatible.
 
 **Acceptance criteria:** receipt totals equal the sum of their items exactly on fixtures.
 
-*Unblocks Kakebo KAK-203.*
+*Unblocks consumers that store fixed-point money.*
 
 ### DOC-1206: Per-field bounding box, page and confidence in ExtractionResult
 
-Kakebo's `extraction_fields` table highlights each extracted value on the image and records user corrections.
+A consumer highlights each extracted value on the image and records user corrections against it.
 
 **Request:** have `ExtractionResult<T>` expose `fields: Vec<FieldProvenance { json_path, value, page, bbox (normalized ×10⁴), confidence_bps, source ocr|llm|parser }>`, tracing each field back to the OCR spans it came from.
 
 **Acceptance criteria:** every leaf field in `ReceiptData` gets provenance when OCR spans are available.
 
-**Stable line identity (Kakebo snap & split, KAK-610):** every extracted line item needs a stable `line_id`, derived deterministically from the page, the reading order and a hash of the line text. Kakebo uses it so participants can be assigned to individual receipt lines, and the assignment must survive re-extraction with a better engine.
+**Stable line identity:** every extracted line item needs a stable `line_id`, derived deterministically from the page, the reading order and a hash of the line text. A consumer uses it to assign individual receipt lines to people, and the assignment must survive re-extraction with a better engine.
 
-*Unblocks Kakebo KAK-205 / KAK-610.*
+*Unblocks per-field review and per-line assignment in consumers.*
 
 ### DOC-1207: Deterministic line-item parser for Mexican thermal receipts
 
@@ -122,21 +122,21 @@ Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layo
 
 **Acceptance criteria:** at least 90% field accuracy on fixtures for 5 chains.
 
-*Unblocks Kakebo KAK-406.*
+*Unblocks extraction of photographed receipts in consumers.*
 
 ### DOC-1208: Replace relative `../../../embedag` path dependency with optional git/workspace dependency
 
-`docula-rag` cannot build unless embedag sits next to it on disk, which breaks downstream consumers like Kakebo.
+`docula-rag` cannot build unless embedag sits next to it on disk, which breaks downstream consumers.
 
 **Request:** make embedag an optional git dependency behind an `embedag` feature.
 
 **Acceptance criteria:** `cargo build -p docula --no-default-features --features domains,ingest` works in a clean checkout.
 
-*Unblocks Kakebo KAK-403.*
+*Unblocks consumers that build lean, portable profiles.*
 
 ### DOC-1209: Mobile/wasm-friendly feature profile
 
-Kakebo ships on iOS, Android, desktop and web.
+Consumers ship on iOS, Android, desktop and web.
 
 **Request:** a `lite` profile containing domains, vision-codes, ingest and the HTTP LLM, with no `tokio/full`, oximedia, candle, oxirag or memmap2.
 
@@ -144,7 +144,7 @@ Kakebo ships on iOS, Android, desktop and web.
 - CI builds `aarch64-apple-ios`, `aarch64-linux-android` and `wasm32-unknown-unknown` (domains + ingest).
 - The binary size is documented.
 
-*Unblocks Kakebo KAK-403.*
+*Unblocks consumers that build lean, portable profiles.*
 
 ### DOC-1210: Reconcile DEV_STATUS and specs with implementation (OCR, LLM backends) + deduplicate Plane milestones
 
@@ -160,7 +160,7 @@ The Plane board also lists Milestones 9, 10 and 11 twice, with and without the c
 - Link them to DOC-1201 and DOC-1202.
 - Merge the duplicate modules, so downstream planning can rely on the board.
 
-*Unblocks Kakebo KAK-007.*
+*Unblocks downstream planning that relies on the board.*
 
 ## 5. Cross-Cutting Constraints
 
