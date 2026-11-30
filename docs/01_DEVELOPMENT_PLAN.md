@@ -2,7 +2,7 @@
 
 ## 1. Executive Roadmap & Workspace Blueprint
 
-This document specifies the end-to-end development roadmap for `docula`. The implementation is organized into an **11-Milestone phased execution model** across a 14-crate Cargo Monorepo Workspace, standardizing on pure-Rust open-source crates (`oximedia`, `candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxirs`, `scirs2`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
+This document specifies the end-to-end development roadmap for `docula`. The implementation is organized into an **11-Milestone phased execution model** across a 14-crate Cargo Monorepo Workspace, standardizing on pure-Rust open-source crates (`candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxrdf`, `oxipix`, and `oximedia-cv` until its replacement by `oxipix` lands in DOCULA-53; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
 
 Optical Code Detection (QR / 1D Barcodes) and Visual Region Cropping (Document Screenshots / ROI Crops) are scheduled for **Milestone 7 (Advanced Vision)** as the latest functional capabilities. However, all foundational abstractions (`BoundingBox` pixel projection, `ImageCrop` value objects, `RegionCropper` trait, and schema reflection tags) are engineered **from Day 0 in Milestone 1 and Milestone 2** to guarantee zero breaking changes or hard refactoring when Milestone 7 lands.
 
@@ -24,7 +24,7 @@ gantt
 
     section Milestone 3 OCR, Spatial & Compliance
     "DOC-301 PP-OCRv6 DBNet & CRNN Multi-Lingual (docula-ocr)"   :done, m3_1, after m2_3, 7d
-    "DOC-302 scirs2 Spatial Reading-Order Clustering (docula-ocr)" :done, m3_2, after m3_1, 5d
+    "DOC-302 Spatial Reading-Order Clustering (docula-ocr)" :done, m3_2, after m3_1, 5d
     "DOC-303 Compliance Action Tags & Redactor (docula-compliance)" :done, m3_3, after m3_2, 6d
     "DOC-304 Multi-Lingual Mmap Asset Manager (docula-ocr)"      :done, m3_4, after m3_3, 5d
 
@@ -34,7 +34,7 @@ gantt
     "DOC-403 Sovereign candle & tract (oxillama and oxibonsai removed) (docula-llm)" :done, m4_3, after m4_2, 7d
 
     section Milestone 5 Retrieval & Exemplars
-    "DOC-501 Verified RAG Engine & oxirs DocKGs (oxirag removed) (docula-rag)" :done, m5_1, after m4_3, 6d
+    "DOC-501 Verified RAG Engine & oxrdf DocKGs (oxirag removed) (docula-rag)" :done, m5_1, after m4_3, 6d
     "DOC-502 Dual-Stage Exemplar & diesel-cte-ext (docula-exemplar)" :done, m5_2, after m5_1, 6d
 
     section Milestone 6 Active Learning & Feedback
@@ -62,11 +62,9 @@ gantt
     "DOC-1003 Presentation & Word Ingestion (docula-ingest)"     :done, m10_3, after m10_2, 5d
     "DOC-1004 Office Visual Rasterizer (docula-preprocess)"      :done, m10_4, after m10_3, 4d
 
-    section Milestone 11 Sovereign Pixmap & Zero-Image Extirpation via oxipix
-    "DOC-1101 PageRasterBuffer FrameBuffer & Zero-Copy Sub-View" :active, m11_1, after m10_4, 5d
-    "DOC-1102 Sovereign Patent-Clean JPEG Crop Export"           :crit, m11_2, after m11_1, 4d
-    "DOC-1103 Workspace Drop of image Across OCR & Compliance"   :crit, m11_3, after m11_2, 5d
-    "DOC-1104 Full Accelerator Verification & Geiger Audit"      :crit, m11_4, after m11_3, 4d
+    section Milestone 11 Superseded (real image crate, oxipix acceleration)
+    "DOC-1105 Real image 0.25 and unified rxing"                 :done, m11_1, after m10_4, 3d
+    "DOC-1106 mosaic and vectorize moved into oxipix"            :done, m11_2, after m11_1, 3d
 ```
 
 ---
@@ -100,10 +98,7 @@ docula/
 │   ├── 17_OPTICAL_CODE_EXTRACTION.md
 │   ├── 18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md
 │   ├── 19_OFIMATIC_OFFICE_SUITE_INGESTION.md
-│   ├── 20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md
-│   ├── 21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md
-│   └── oxipix/                  # Pointer to the published oxipix crate and its documentation
-│       └── README.md
+│   └── 20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md
 ├── data/
 │   ├── corrections/            # Tier 1: Cold Storage (Append-only immutable JSONL & DB)
 │   └── examples/               # Tier 2: Curated Few-Shot Pool
@@ -113,7 +108,7 @@ docula/
 │   ├── docula-vision-codes/    # Pure-Rust rxing 1D & QR barcode detector (Milestone 7)
 │   ├── docula-schema/          # schemars JSON Schema reflection, typedlm DFA masking
 │   ├── docula-ingest/          # lopdf hierarchy inspection, routing heuristics
-│   ├── docula-ocr/             # PP-OCRv6 DBNet detection, CRNN 50-language recognition, scirs2 clustering
+│   ├── docula-ocr/             # PP-OCRv6 DBNet detection, CRNN 50-language recognition, reading-order clustering
 │   ├── docula-compliance/      # Spatial blackout, PII sanitization, action directives
 │   ├── docula-llm/             # Sovereign LLMs (candle, tract)
 │   ├── docula-rag/             # Verified RAG engine via embedag_rag
@@ -189,7 +184,7 @@ docula/
 
 #### Ticket DOC-202: Image Filter Chain powered by `oximedia` (Deskew, Binarize, SIMD Resize)
 * **Reference Spec:** [`04_RASTERIZATION_AND_PREPROCESSING.md`](04_RASTERIZATION_AND_PREPROCESSING.md), [`10_IMAGE_STITCHING_AND_DEDUPLICATION.md`](10_IMAGE_STITCHING_AND_DEDUPLICATION.md)
-* **Single Responsibility:** Implement modular image filter passes using **`oximedia`** (KitaSan OpenCV/FFmpeg pure-Rust replacement) and `fast_image_resize`.
+* **Single Responsibility:** Implement modular image filter passes using `oximedia-cv` (being replaced by `oxipix` in DOCULA-53) and the `image` crate.
 * **Design Pattern:** **Chain of Responsibility Pattern**.
 * **Acceptance Criteria:**
   1. `HoughDeskewFilter` using `oximedia` detects angles between $-45^\circ$ and $+45^\circ$ and rotates within $\pm 0.5^\circ$ accuracy.
@@ -229,13 +224,13 @@ docula/
   * `test_ocr_latin_text`: Recognize standard English invoice snippet with CER $< 1.5\%$.
   * `test_ocr_cjk_text`: Recognize Chinese/Japanese receipt sample.
 
-#### Ticket DOC-302: Spatial Reading-Order Clustering via `scirs2`
+#### Ticket DOC-302: Spatial Reading-Order Clustering
 * **Reference Spec:** [`05_OCR_AND_SPATIAL_EXTRACTION.md`](05_OCR_AND_SPATIAL_EXTRACTION.md)
-* **Single Responsibility:** Group raw detected text spans into lines, cluster into columns using `scirs2` spatial statistics, and generate layout-preserving text.
+* **Single Responsibility:** Group raw detected text spans into lines, cluster into columns using in-tree spatial statistics, and generate layout-preserving text.
 * **Design Pattern:** **Composite Pattern** (Spans $\to$ Lines $\to$ Blocks $\to$ `SpatialLayoutMap`).
 * **Acceptance Criteria:**
   1. Horizontal text clustering groups spans within character-spacing tolerance into lines.
-  2. Preserves tabular columns by snapping bounding boxes to vertical alignment boundaries using `scirs2` spatial algorithms.
+  2. Preserves tabular columns by snapping bounding boxes to vertical alignment boundaries.
   3. Output serialization formats spatial layout cleanly for LLM comprehension.
 * **Test Scenarios:**
   * `test_table_reading_order`: Verify table with 3 columns is serialized row-by-row rather than column-stacked.
@@ -307,18 +302,18 @@ docula/
 
 ### Milestone 5: Retrieval, Knowledge Graphs & Exemplars (`docula-rag`, `docula-exemplar`)
 
-#### Ticket DOC-501: Verified RAG Engine & `oxirs` Document Knowledge Graphs (`docula-rag`)
+#### Ticket DOC-501: Verified RAG Engine & `oxrdf` Document Knowledge Graphs (`docula-rag`)
 * **Reference Spec:** [`11_RAG_AND_LARGE_DOCUMENT_RETRIEVAL.md`](11_RAG_AND_LARGE_DOCUMENT_RETRIEVAL.md)
-* **Single Responsibility:** Implement verified RAG architecture using `embedag_rag::VerifiedRagEngine` for 10–100+ page documents, and GraphRAG via **`oxirs`**.
+* **Single Responsibility:** Implement verified RAG architecture using `embedag_rag::VerifiedRagEngine` for 10–100+ page documents, and GraphRAG over an `oxrdf` knowledge graph.
 * **Design Pattern:** **Multi-Tiered Verification & Graph Pattern**.
 * **Acceptance Criteria:**
   1. Preserves table cells without splitting table rows across arbitrary token boundaries.
   2. Verified engine answers only from supporting chunks, citing them as `[n] text`.
   3. Returns `RagError::VerificationFailure` when no chunk supports the query.
-  4. `oxirs` constructs RDF Document Knowledge Graph (DocKG) for multi-hop semantic querying.
+  4. `oxrdf` holds the RDF Document Knowledge Graph (DocKG) for multi-hop semantic querying.
 * **Test Scenarios:**
   * `test_embedag_adapter_query_verified`: Verify table-aware chunks are queried and verified with citations.
-  * `test_oxirs_dockg_sparql_query`: Query extracted RDF graph with SPARQL 1.2 to find entity relationships.
+  * `test_dockg_sparql_query` (planned; SPARQL is not implemented yet): Query extracted RDF graph with SPARQL 1.2 to find entity relationships.
 
 #### Ticket DOC-502: Dual-Stage Exemplar Retrieval & `diesel-cte-ext` Lineage (`docula-exemplar`)
 * **Reference Spec:** [`12_FEW_SHOT_AND_EXEMPLAR_MANAGEMENT.md`](12_FEW_SHOT_AND_EXEMPLAR_MANAGEMENT.md)
@@ -419,7 +414,7 @@ docula/
 
 #### Ticket DOC-803: `cargo-geiger` Zero-FFI Safety Audit & Criterion Benchmarks
 * **Reference Spec:** [`09_BENCHMARK_AND_COMPARISON.md`](09_BENCHMARK_AND_COMPARISON.md)
-* **Single Responsibility:** Audit all crates in the workspace to guarantee 0 foreign C libraries linked dynamically and benchmark throughput across KitaSan stack and `diesel-cte-ext`.
+* **Single Responsibility:** Audit all crates in the workspace to guarantee 0 foreign C libraries linked dynamically and benchmark throughput across the pure-Rust stack and `diesel-cte-ext`.
 * **Acceptance Criteria:**
   1. `cargo-geiger` verifies 0 non-Rust dynamic links across all 13 crates.
   2. Single-page born-digital PDF completes in $< 15\,\text{ms}$.
@@ -563,62 +558,9 @@ Extends `docula` to natively ingest, inspect, and extract structured data from p
 
 ---
 
-### Milestone 11: Sovereign Pixmap Architecture & Zero-Image Extirpation via `oxipix` (`docula-core`, `docula-preprocess`, `docula-ocr`, `docula-compliance`, `docula-vision-codes`, `docula-cli`, `docula`)
+### Milestone 11: Sovereign Pixmap Architecture (superseded)
 
-#### Overview
-Completely extirpates the legacy `image` crate from all workspace crates by integrating the sovereign, zero-copy, hardware-accelerated **`oxipix`** crate ([`docs/oxipix/`](oxipix)). Resolves the two hard architectural boundaries: (1) providing a clean-room, patent-unencumbered ISO/IEC 10918-1 baseline JPEG encoder for `CropFormat::Jpeg`, and (2) migrating `PageRasterBuffer` to a 64-byte aligned, Arc-refcounted `FrameBuffer<Rgba8, Shared>`, unlocking zero-allocation strided ROI sub-views ($0.2\mu\text{s}$) and 100% accelerator saturation (ARM NEON, AVX2/AVX-512, Metal/Vulkan GPU compute) with zero dynamic C linkage.
-
-#### Ticket DOC-1101: Migration of `PageRasterBuffer` to `oxipix::FrameBuffer` & Zero-Copy Sub-View Cropping (`docula-core`, `docula-preprocess`)
-* **Reference Spec:** [`21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md`](21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md), [`oxipix` crate documentation](https://docs.rs/oxipix)
-* **Single Responsibility:** Refactor `PageRasterBuffer` to encapsulate `oxipix::FrameBuffer<Rgba8, Shared>` with 64-byte memory alignment, and implement `crop_view` returning zero-allocation strided `SubPixView`.
-* **Design Pattern:** **Flyweight Pattern**, **Typestate Pattern**, and **Zero-Copy View Pattern**.
-* **Acceptance Criteria:**
-  1. `PageRasterBuffer.frame` replaces `PageRasterBuffer.image: image::RgbaImage`.
-  2. Memory is 64-byte aligned, avoiding unaligned vector load penalties on SIMD instructions.
-  3. `crop_view` slices sub-regions in $O(1)$ time with 0 heap allocations.
-  4. Interoperable with `pdf_oxide` / `tiny-skia` pixmaps via zero-copy transmutation.
-* **Test Scenarios:**
-  * `test_page_raster_buffer_aligned_frame`: Validates 64-byte memory alignment of frame backing buffer.
-  * `test_crop_view_zero_allocations`: Confirms zero heap allocations when slicing arbitrary bounding boxes.
-
-#### Ticket DOC-1102: Sovereign Patent-Clean JPEG Crop Export via `oxipix` (`docula-preprocess`)
-* **Reference Spec:** [`21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md`](21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md), [`oxipix` crate documentation](https://docs.rs/oxipix)
-* **Single Responsibility:** Replace `image::codecs::jpeg` in `crop_to_image_crop` with `oxipix::codecs::jpeg::JpegEncoder`, resolving the KitaSan patent policy boundary without C FFI.
-* **Design Pattern:** **Adapter Pattern** & **Strategy Pattern**.
-* **Acceptance Criteria:**
-  1. Directly encodes `SubPixView` into valid baseline JPEG byte stream adhering to ISO/IEC 10918-1.
-  2. Adheres to configured `CropFormat::Jpeg { quality }`.
-  3. Emits Base64-encoded `ImageCrop` value objects matching existing public contract.
-  4. Fully drops `image` dependency from `docula-preprocess/Cargo.toml`.
-* **Test Scenarios:**
-  * `test_crop_to_jpeg_image_crop_via_oxipix`: Validates generated JPEG crop is decodable and adheres to quality setting.
-  * `test_zero_image_dependency_in_preprocess`: Cargo tree verifies 0 references to `image` in `docula-preprocess`.
-
-#### Ticket DOC-1103: Workspace-Wide Drop of `image` Crate Across `docula-ocr`, `docula-compliance`, `docula-vision-codes`, `docula-cli`
-* **Reference Spec:** [`21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md`](21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md)
-* **Single Responsibility:** Remove `image` dependency from `docula-ocr`, `docula-compliance`, `docula-vision-codes`, and `docula-cli`, replacing it with `oxipix` contiguous slices and SIMD views.
-* **Design Pattern:** **Refactoring to Boundary Interfaces** & **In-Place Mutation**.
-* **Acceptance Criteria:**
-  1. `docula-ocr` receives raw `&[u8]` contiguous slices from `FrameBuffer` into DBNet/CRNN.
-  2. `docula-compliance` applies blackout redactions in-place using SIMD memory fill without buffer cloning.
-  3. `docula-vision-codes` binds `SubPixView` directly to `rxing` barcode scanner without `DynamicImage`.
-  4. `docula-cli` utilizes `oxipix::io` for zero-copy image file ingestion and writing.
-* **Test Scenarios:**
-  * `test_compliance_redaction_in_place_oxipix`: Blackout redaction modifies frame in-place without memory allocation.
-  * `test_ocr_direct_slice_consumption`: OCR pipeline executes text recognition directly on `FrameBuffer` slice.
-
-#### Ticket DOC-1104: End-to-End Accelerator Verification & Zero-FFI Geiger Audit (`docula`)
-* **Reference Spec:** [`oxipix` crate documentation](https://docs.rs/oxipix), [`09_BENCHMARK_AND_COMPARISON.md`](09_BENCHMARK_AND_COMPARISON.md)
-* **Single Responsibility:** Validate hardware accelerator saturation (NEON/AVX-512 vector paths, Metal/Vulkan compute pipelines), verify $\ge 3\times$ speedup, and certify 0 foreign C/C++ dynamic links.
-* **Design Pattern:** **Verification Gate** & **Automated Benchmarking**.
-* **Acceptance Criteria:**
-  1. `cargo geiger` verifies 0 unsafe C linkages across entire workspace.
-  2. All real document integration tests pass with 100% fidelity.
-  3. ROI cropping throughput exceeds $100,000 \text{ crops/sec}$.
-  4. Definition of Done (DoD) audit confirms $100\%$ goal alignment and $\ge 85\%$ coverage.
-* **Test Scenarios:**
-  * `test_e2e_pipeline_real_documents_oxipix`: End-to-end extraction from real PDFs and raster images without `image` crate.
-  * `test_accelerator_simd_speedup_validation`: Criterion benchmarks prove $\ge 3\times$ speedup over legacy raster pipeline.
+Superseded. DOC-1101..1104 (replace `image` with `oxipix::FrameBuffer`, an in-tree JPEG encoder, drop `image` workspace-wide) were cancelled because the in-tree replacements were partial. docula keeps the real `image` and `rxing` crates; `oxipix` provides optional acceleration plus the `mosaic` and `vectorize` crates. See DOC-1105 and DOC-1106 in [DEV_STATUS.md](../DEV_STATUS.md).
 
 ## 4. Engineering & Testing Standards
 

@@ -4,7 +4,7 @@
 
 The **Structured Extraction & Constrained Decoding** module is the mathematical core of Step 2. Its mission is to transform spatial text into a concrete, strongly typed Rust data structure `T` supplied by the user (such as `InvoiceData`, `BankStatement`, or any custom domain model).
 
-Standard LLM prompting ("Return JSON matching this format") is inherently non-deterministic and prone to syntax errors (unclosed brackets, trailing commas, incorrect field names, string instead of float). `Docula` solves this through **Logits-Level Grammar Enforcement (Constrained Decoding)** executed natively within pure-Rust LLM engines (`candle` & `tract`; note that `oxillama` & `oxibonsai` were removed due to the 2026-11 licence change) and **Automated Self-Repair Loops**.
+Standard LLM prompting ("Return JSON matching this format") is inherently non-deterministic and prone to syntax errors (unclosed brackets, trailing commas, incorrect field names, string instead of float). `Docula` solves this through **Logits-Level Grammar Enforcement (Constrained Decoding)** executed natively within pure-Rust LLM engines (`candle` & `tract`) and **Automated Self-Repair Loops**.
 
 ```mermaid
 sequenceDiagram

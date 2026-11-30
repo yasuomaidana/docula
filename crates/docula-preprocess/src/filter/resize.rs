@@ -18,7 +18,7 @@ pub enum ResizeMode {
     Scale { factor_x: f32, factor_y: f32 },
 }
 
-/// SIMD and GPU-accelerated image rescaler using KitaSan `oximedia-cv`.
+/// SIMD and GPU-accelerated image rescaler using `oximedia-cv`.
 ///
 /// Implements [`ImageFilter`] for high-throughput scaling without CPU bottlenecks.
 #[derive(Debug, Clone, Copy)]

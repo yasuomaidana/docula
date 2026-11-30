@@ -8,7 +8,7 @@ Handling multi-image sets presents two major challenges:
 1. **Geometric & Visual Distortion:** Photos have slight perspective shifts, uneven zoom, shadows, and angular skew.
 2. **Duplicate Line Items & Hallucinated Repeats:** Overlapping regions capture identical line items twice. If fed blindly into Step 2, the LLM will duplicate financial entries (e.g., doubling the invoice total or repeating line items).
 
-`Docula` solves this using a **Dual-Layer Merge Strategy** powered by **`oximedia`** (KitaSan pure-Rust computer vision framework):
+`Docula` solves this using a **Dual-Layer Merge Strategy** powered by `oximedia-cv` (replaced by `oxipix::mosaic` in DOCULA-53):
 1. **Layer A: Geometric / Visual Keypoint Stitching** (Pixel Level via `oximedia`)
 2. **Layer B: Fuzzy Spatial Text Overlap & Line-Item Deduplication** (OCR & Spatial Level)
 
@@ -55,7 +55,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 | :--- | :--- | :--- | :--- |
-| **`oximedia`** | `^0.1` | **KitaSan pure-Rust OpenCV replacement.** FAST/ORB corner detection, RANSAC homography estimation, seam carving, and multi-band image alpha blending. | **100% Pure Rust (`fail0 + Clippy0`)** |
+| **`oximedia-cv`** | `^0.2` | FAST/ORB corner detection, RANSAC homography estimation and panorama registration. Being replaced by `oxipix::mosaic` (DOCULA-53). | **100% Pure Rust** |
 | **`imageproc`** | `^0.25` | Auxiliary pixel math and geometric coordinate manipulation. | **100% Pure Rust** |
 | **`strsim`** | `^0.11` | Pure-Rust fuzzy string matching (Levenshtein, Jaro-Winkler, Damerau-Levenshtein) for text overlap scoring. | **100% Pure Rust** |
 | **`rayon`** | `^1.10` | Parallel per-image OCR and pairwise string alignment across multi-image sets. | **100% Pure Rust** |

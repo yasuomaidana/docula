@@ -4,7 +4,7 @@
 //! persists them as fixtures, and validates the full pipeline stack:
 //! - PDF rendering at multiple DPIs via `pdf_oxide` & `tiny-skia`
 //! - Sub-region ROI cropping into PNG/JPEG
-//! - Pure-Rust computer vision enhancement via KitaSan `OxiMediaFilter` and `OxiMediaStitcher`
+//! - Pure-Rust computer vision enhancement via `OxiMediaFilter` and `OxiMediaStitcher`
 //! - 1D/2D optical code detection and EPC financial payload decoding
 //! - End-to-end extraction through `DoculaPipeline`
 use rstest::{fixture, rstest};
@@ -181,7 +181,7 @@ fn get_or_create_real_pdf_invoice() -> (PathBuf, Vec<u8>) {
     </head>
     <body>
       <h2>INVOICE INV-REAL-2026-999</h2>
-      <p><strong>Vendor:</strong> KitaSan Sovereign Technologies | <strong>Date:</strong> 2026-10-12</p>
+      <p><strong>Vendor:</strong> Acme Sovereign Technologies | <strong>Date:</strong> 2026-10-12</p>
       <table>
         <thead>
           <tr>
@@ -199,7 +199,7 @@ fn get_or_create_real_pdf_invoice() -> (PathBuf, Vec<u8>) {
             <td>$500.00</td>
           </tr>
           <tr>
-            <td>OxiBonsai Fine-Tuning License</td>
+            <td>Model Fine-Tuning License</td>
             <td>1</td>
             <td>$150.00</td>
             <td>$150.00</td>
@@ -390,7 +390,7 @@ fn get_or_create_real_qr_bill_png() -> (PathBuf, Vec<u8>) {
         return (path, bytes);
     }
 
-    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nKitaSan Tech Inc\nES1234567890123456789012\nEUR715.00\n\nRF18539007547034\nINV-REAL-2026-999\n";
+    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nPioneer Tech Inc\nES1234567890123456789012\nEUR715.00\n\nRF18539007547034\nINV-REAL-2026-999\n";
     let bitmatrix = MultiFormatWriter
         .encode(epc_payload, &BarcodeFormat::QR_CODE, 200, 200)
         .expect("generate real QR code");
@@ -553,7 +553,7 @@ fn test_real_receipt_png_oximedia_cv_enhancement(
     }
     let orig_mean = (orig_lum / ((orig_w * orig_h) as u64)) as f32;
 
-    // Apply KitaSan OxiMedia pure-Rust CV filter
+    // Apply the OxiMedia pure-Rust CV filter
     let filter = OxiMediaFilter::new().with_contrast(1.4);
     assert_eq!(filter.name(), "OxiMediaCvFilter");
     filter.apply(&mut rgba_img).expect("apply OxiMediaFilter");
@@ -641,12 +641,12 @@ fn test_real_qr_code_image_detector_and_epc_payload() {
     assert_eq!(results.len(), 1);
     let code = &results[0];
     assert_eq!(code.code_type, OpticalCodeType::QrCode);
-    assert!(code.raw_content.contains("KitaSan Tech Inc"));
+    assert!(code.raw_content.contains("Pioneer Tech Inc"));
     assert!(code.financial_payload.is_some());
 
     match code.financial_payload.as_ref().unwrap() {
         FinancialQrPayload::SepaEpc(epc) => {
-            assert_eq!(epc.beneficiary_name, "KitaSan Tech Inc");
+            assert_eq!(epc.beneficiary_name, "Pioneer Tech Inc");
             assert_eq!(epc.iban, "ES1234567890123456789012");
             assert_eq!(epc.amount, Some(715.00));
         }
@@ -663,10 +663,10 @@ async fn test_real_pdf_end_to_end_pipeline_extraction(
 
     let expected_invoice = RealPdfInvoice::with_ten_percent_tax(
         "INV-REAL-2026-999",
-        "KitaSan Sovereign Technologies",
+        "Acme Sovereign Technologies",
         vec![
             InvoiceLineItem::new("Pure-Rust Cloud Server Cluster", 2, 250.0),
-            InvoiceLineItem::new("OxiBonsai Fine-Tuning License", 1, 150.0),
+            InvoiceLineItem::new("Model Fine-Tuning License", 1, 150.0),
         ],
     );
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();

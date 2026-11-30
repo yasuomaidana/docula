@@ -131,7 +131,7 @@ Every setting has an in-memory default. Override them with a TOML file, a string
 | Few-shot exemplars, HITL, lineage | **Implemented** | `docula-exemplar`, `docula-hitl` |
 | Domain verticals (invoice, receipt, bank, logistics) | **Implemented** | `docula-domains` |
 | Multi-shot reconstruction, multi-document segmentation | **Implemented** | `docula-composer` |
-| Sovereign pixmap (zero `image` crate) | **Superseded** | Real `image` + `rxing` are used; see [docs/21](docs/21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md) |
+| Sovereign pixmap (zero `image` crate) | **Superseded** | Real `image` + `rxing` are used; DOC-1101..1104 were cancelled, see [DEV_STATUS.md](DEV_STATUS.md) |
 | Measured coverage floor in CI | **In progress** | DOCULA-45; 77% line coverage today |
 | Whole-repo clone and `rstest` gate cleanup | **Planned** | Pre-existing debt, tracked separately |
 
@@ -155,7 +155,6 @@ Start with the [Master Architecture Specification](docs/00_MASTER_SPECIFICATION.
 - [17. Pure-Rust Optical Code Extraction](docs/17_OPTICAL_CODE_EXTRACTION.md)
 - [18. Document Screenshots & Region Cropping](docs/18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md)
 - [19. Ofimatic & Office Suite Ingestion](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md)
-- [21. Sovereign Pixmap & Accelerator Extirpation](docs/21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md)
 
 **Step 2: structured extraction**
 - [06. LLM & Local/Embedded Backends](docs/06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)
@@ -172,7 +171,7 @@ Start with the [Master Architecture Specification](docs/00_MASTER_SPECIFICATION.
 - [14. Edge Compliance & Non-Storing Directives](docs/14_COMPLIANCE_AND_NON_STORING.md)
 - [15. Consumer Configuration & TOML Strategy](docs/15_CONSUMER_CONFIGURATION_AND_TOML.md)
 
-**Related:** the [`oxipix` documentation](docs/oxipix/README.md), [AGENTS.md](AGENTS.md) for contributor agents, and [DEV_STATUS.md](DEV_STATUS.md) for milestone status.
+**Related:** the [`oxipix` documentation](https://docs.rs/oxipix), [AGENTS.md](AGENTS.md) for contributor agents, and [DEV_STATUS.md](DEV_STATUS.md) for milestone status.
 
 ## Build and verify
 
