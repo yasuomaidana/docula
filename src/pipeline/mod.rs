@@ -7,14 +7,15 @@
 
 pub mod builder;
 pub mod error;
+pub mod exemplars;
 pub mod stages;
 
 pub use builder::DoculaPipelineBuilder;
 pub use error::DoculaPipelineError;
 
 use docula_compliance::ComplianceRedactor;
-use docula_core::{DocumentSource, SpatialSpan};
-use docula_exemplar::ExemplarPool;
+use docula_core::{DoculaConfig, DocumentSource, SpatialSpan};
+use docula_exemplar::{ExemplarPool, FewShotPromptBuilder, TemplatePair};
 use docula_hitl::{TriageDecision, TriageGate, TriageItem, TriageQueue};
 use docula_ingest::{DocumentRouter, PageRoute};
 use docula_llm::{LlmBackend, MockLlmBackend};
@@ -36,6 +37,10 @@ pub struct PipelineConfig {
     pub enable_redaction: bool,
     pub enable_vision_codes: bool,
     pub enable_exemplars: bool,
+    /// Most exemplars a prompt carries (`1..=8`).
+    pub max_injected_exemplars: usize,
+    /// Directory of example documents with their expected JSON (`[exemplars] pool_directory`).
+    pub exemplar_directory: Option<std::path::PathBuf>,
     pub enable_rag: bool,
     pub validation_mode: ValidationMode,
 }
@@ -49,8 +54,29 @@ impl Default for PipelineConfig {
             enable_redaction: true,
             enable_vision_codes: true,
             enable_exemplars: true,
+            max_injected_exemplars: 2,
+            exemplar_directory: None,
             enable_rag: false,
             validation_mode: ValidationMode::Strict,
+        }
+    }
+}
+
+impl PipelineConfig {
+    /// The pipeline settings a `Docula.toml` implies: DPI from `[ocr]`, the triage confidence from `[hitl]`
+    /// and the exemplar switches from `[exemplars]`; everything else keeps its default.
+    #[must_use]
+    pub fn from_docula_config(config: &DoculaConfig) -> Self {
+        Self {
+            dpi: config.ocr.dpi,
+            min_token_confidence: config.hitl.min_token_confidence,
+            enable_exemplars: config.exemplars.enabled,
+            max_injected_exemplars: config
+                .exemplars
+                .max_injected_exemplars
+                .clamp(1, docula_core::ExemplarConfig::MAX_INJECTED_EXEMPLARS),
+            exemplar_directory: config.exemplars.pool_directory.clone(),
+            ..Self::default()
         }
     }
 }
@@ -80,7 +106,7 @@ pub struct DoculaPipeline {
     pub(crate) ocr_engine: Arc<dyn OcrEngine>,
     pub(crate) code_detector: OpticalCodeDetector,
     pub(crate) compliance_redactor: ComplianceRedactor,
-    pub(crate) _exemplar_pool: ExemplarPool,
+    pub(crate) exemplar_pool: ExemplarPool,
     pub(crate) triage_gate: TriageGate,
     pub(crate) triage_queue: TriageQueue,
     pub(crate) llm_backend: Arc<dyn LlmBackend>,
@@ -103,7 +129,7 @@ impl DoculaPipeline {
             ocr_engine: Arc::new(MockOcrEngine::new()),
             code_detector: OpticalCodeDetector::new(),
             compliance_redactor: ComplianceRedactor::default(),
-            _exemplar_pool: ExemplarPool::new(),
+            exemplar_pool: ExemplarPool::new(),
             triage_gate: TriageGate::new(0.85),
             triage_queue: TriageQueue::new(),
             llm_backend: Arc::new(MockLlmBackend::new()),
@@ -254,7 +280,9 @@ impl DoculaPipeline {
             }
         }
 
-        let prompt_context = build_prompt_context(&formatted_text, &optical_codes, &rag_context);
+        let examples = self.examples_section(&layout_map);
+        let prompt_context =
+            build_prompt_context(&examples, &formatted_text, &optical_codes, &rag_context);
         let schema = schemars::schema_for!(T);
         let (outcome, final_data, final_json, repair_attempts, domain_errors) = self
             .run_self_repair_loop::<T>(&prompt_context, &schema)
@@ -289,6 +317,37 @@ impl DoculaPipeline {
             rag_applied,
             rag_retrieved_chunks,
         })
+    }
+
+    /// The exemplars to show the model for this document: the pool's vendor or layout match first, then the
+    /// other pool entries in registration order, up to `max_injected_exemplars`. Empty (zero-shot) when
+    /// exemplars are disabled or the pool has none.
+    fn select_exemplars(&self, layout: &SpatialLayoutMap) -> Vec<TemplatePair> {
+        if !self.config.enable_exemplars || self.exemplar_pool.is_empty() {
+            return Vec::new();
+        }
+        let pool = self
+            .exemplar_pool
+            .clone()
+            .with_max_injected(self.config.max_injected_exemplars);
+        let mut chosen = pool.retrieve(layout, None, None);
+        for candidate in pool.all() {
+            if chosen.len() >= pool.max_injected() {
+                break;
+            }
+            if !chosen
+                .iter()
+                .any(|c| c.metadata.exemplar_id == candidate.metadata.exemplar_id)
+            {
+                chosen.push(candidate.clone());
+            }
+        }
+        chosen.truncate(pool.max_injected());
+        chosen
+    }
+
+    fn examples_section(&self, layout: &SpatialLayoutMap) -> String {
+        FewShotPromptBuilder::examples_section(&self.select_exemplars(layout))
     }
 
     async fn run_self_repair_loop<T>(
@@ -414,11 +473,12 @@ fn append_repair_feedback(user_prompt: &mut String, domain_errors: &[ValidationE
 }
 
 fn build_prompt_context(
+    examples: &str,
     formatted_text: &str,
     codes: &[OpticalCodeResult],
     rag_context: &str,
 ) -> String {
-    let mut context = format!("DOCUMENT SPATIAL LAYOUT:\n{formatted_text}\n");
+    let mut context = format!("{examples}DOCUMENT SPATIAL LAYOUT:\n{formatted_text}\n");
     if !rag_context.is_empty() {
         context.push_str("\nRETRIEVAL-AUGMENTED CONTEXT (RAG):\n");
         context.push_str(rag_context);
