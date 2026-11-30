@@ -11,6 +11,8 @@ pub enum FieldDirective {
     Screenshot,
     /// Binds decoded optical code payload (QR / 1D Barcode).
     Decode,
+    /// Keeps an optical code region as an image reference and ignores its payload.
+    Mask,
     /// Permanently blacks out pixels and purges text tokens.
     Censor,
     /// Omits field from LLM context prompt.
@@ -27,6 +29,7 @@ impl FieldDirective {
             Self::Crop => "@crop",
             Self::Screenshot => "@screenshot",
             Self::Decode => "@decode",
+            Self::Mask => "@mask",
             Self::Censor => "@censor",
             Self::Ignore => "@ignore",
             Self::NonStoring => "@non-storing",
@@ -43,6 +46,7 @@ impl FieldDirective {
                 "@crop" => directives.push(Self::Crop),
                 "@screenshot" => directives.push(Self::Screenshot),
                 "@decode" => directives.push(Self::Decode),
+                "@mask" => directives.push(Self::Mask),
                 "@censor" => directives.push(Self::Censor),
                 "@ignore" => directives.push(Self::Ignore),
                 "@non-storing" | "@nonstoring" => directives.push(Self::NonStoring),
@@ -73,6 +77,11 @@ impl DirectiveRegistry {
         if !directives.is_empty() {
             self.entries.insert(field_path.into(), directives);
         }
+    }
+
+    /// Every `(field path, directives)` pair, in no particular order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &[FieldDirective])> {
+        self.entries.iter().map(|(k, v)| (k.as_str(), v.as_slice()))
     }
 
     /// Retrieves all directives associated with a given field path.
