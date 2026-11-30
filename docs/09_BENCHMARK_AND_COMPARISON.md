@@ -11,11 +11,11 @@ To guarantee zero-FFI sovereignty, high throughput, and strict memory safety, ea
 | **Computer Vision & Image Preprocessing** | **`oximedia`** (`^0.1`) + `fast_image_resize` | `opencv-rust`, `leptonica-sys` | `opencv-rust` and `leptonica-sys` require complex C++ toolchains and CMake builds. `oximedia` is a pure-Rust OpenCV/FFmpeg alternative (108 crates, zero C FFI), providing native morphological filters, adaptive thresholding, and SIMD color conversion. | **Yes (100% Pure Rust)** |
 | **Multi-Image Keypoint Stitching** | **`oximedia`** (`^0.1`) | `opencv-contrib` Stitcher | `oximedia` provides pure-Rust FAST/ORB corner extraction, RANSAC homography estimation, and alpha blending for continuous receipt and panorama merging. | **Yes (100% Pure Rust)** |
 | **Neural OCR Engine** | **`rusto-rs`** (PP-OCRv6) | `tesseract-rs`, `ocrs`, `easyocr-rs` | `tesseract-rs` requires C++ Clang linking and external Leptonica. `ocrs` is pure-Rust but currently Latin-only. `rusto-rs` supports 50 languages in a unified model pass via pure-safe Rust bindings. | **Yes (100% Pure Rust)** |
-| **Reading Order Clustering** | **`scirs2`** | `scikit-learn` (Python), `ndarray` | `scirs2` is a pure-Rust SciPy/NumPy replacement (~3M SLoC). Provides fast spatial clustering and geometry algorithms for multi-column text unravelling. | **Yes (100% Pure Rust)** |
+| **Reading Order Clustering** | **in-tree (`docula-ocr`)** | `scikit-learn` (Python), `ndarray` | Line and column clustering over bounding boxes, with no external numeric dependency. | **Yes (100% Pure Rust)** |
 | **General Sovereign LLM Inference** | **`candle`** (Hugging Face) | `oxillama` (removed), `llama-cpp-rs` | `oxillama` was removed due to its 2026-11 licence change. `candle` is pure-Rust, supports Safetensors/GGUF natively, and runs quantized checkpoints. | **Yes (100% Pure Rust)** |
 | **Edge Neural Runtime** | **`tract`** (Sonos) | `oxibonsai` (removed), `ggml` | `oxibonsai` was removed due to its 2026-11 licence change. `tract` provides pure-Rust embedded ONNX execution. | **Yes (100% Pure Rust)** |
 | **Verified Large Document RAG** | **`embedag_rag`** (`VerifiedRagEngine`) | `oxirag` (removed), `langchain` | `oxirag` was removed due to its 2026-11 licence change. `embedag_rag::VerifiedRagEngine` provides pure-Rust lexical/vector retrieval and grounded answers with `[n]` citations. | **Yes (100% Pure Rust)** |
-| **Document Knowledge Graphs (DocKGs)** | **`oxirs`** | `oxigraph`, `Apache Jena` | `oxirs` is a pure-Rust Semantic Web platform (Apache Jena replacement). Provides RDF triples/quads, SPARQL 1.2, GraphQL, and persistent storage (N-Quads/TDB2). | **Yes (100% Pure Rust)** |
+| **Document Knowledge Graphs (DocKGs)** | **`oxrdf`** (Oxigraph) | `Apache Jena` | `oxrdf` provides the RDF data model (`NamedNode`, `Literal`, `Triple`). `docula-rag` keeps triples in memory; SPARQL and persistence are planned. | **Yes (100% Pure Rust)** |
 | **Hierarchical Relational Persistence** | **`diesel-cte-ext`** (`^0.3`) | Raw handwritten recursive SQL strings | Extends Diesel with type-safe `WITH RECURSIVE` CTE builders (`RecursiveCTEExt`, `RecursiveParts`), enabling recursive queries across document AST hierarchies and HITL version DAGs. | **Yes (100% Pure Rust)** |
 | **Schema Reflection & Constrained Decoding** | **`schemars`** + **`typedlm`** | Unconstrained prompting + Pydantic retries | Generates JSON Schema from native Rust structs and converts it to a Deterministic Finite Automaton (DFA) that masks logits of non-compliant tokens to $-\infty$. | **Yes (100% Pure Rust)** |
 
@@ -37,7 +37,7 @@ The table below contrasts `Docula` against traditional and contemporary document
 | **Multi-Lingual Support** | **50+ Languages Native** (PP-OCRv6 unified dictionary) | Fragmented (Requires downloading separate `.traineddata` files) | Multiple model packages | Broad multi-lingual |
 | **Schema Guarantees** | **100% Deterministic (DFA Logits Masking)** | Non-deterministic (Prompting or external grammar parser) | Non-deterministic (Pydantic retry parsing) | JSON response (Fixed proprietary schema) |
 | **RAG Fact Verification** | **Grounded Verification (`embedag_rag::VerifiedRagEngine`)** | None (Raw similarity retrieval) | Experimental (Prompt-based reranking) | None |
-| **Knowledge Graph (KG) Integration** | **Native RDF / SPARQL 1.2 (`oxirs`)** | None | Ad-hoc Neo4j Python drivers | None |
+| **Knowledge Graph (KG) Integration** | **Native RDF model (`oxrdf`); SPARQL planned** | None | Ad-hoc Neo4j Python drivers | None |
 | **Hierarchical Relational Persistence** | **Recursive CTEs via `diesel-cte-ext`** | Ad-hoc SQL strings | SQLAlchemy CTE queries | Proprietary database format |
 | **Air-Gapped / Privacy** | **100% Sovereign (Local-Only)** | 100% Local (High deployment friction) | 100% Local (Heavy infra) | 0% (Data leaves private perimeter) |
 | **Data Structure Target** | **Any Rust Struct `T`** (`#[derive(JsonSchema, Deserialize)]`) | Unstructured string / JSON text | Python `BaseModel` / Dict | Proprietary Vendor JSON Schema |
@@ -67,7 +67,7 @@ gantt
     section 3. Multi-Lingual OCR & Layout
     DBNet Polygonal Text Boundary Detection           :75, 125
     Rayon Batch Text Line CRNN Multi-Script Inference :125, 205
-    Spatial Bounding-Box Snapping & scirs2 Clustering :205, 215
+    Spatial Bounding-Box Snapping & Clustering :205, 215
 
     section 4. Constrained LLM Extraction
     schemars Dynamic AST -> DFA State Graph Prep      :215, 220
@@ -87,7 +87,7 @@ gantt
 
 ## 4. Key Takeaways & Competitive Advantage
 
-1. **Zero-FFI Sovereign Stack:** Standardizing on pure-Rust projects (`oximedia`, `candle`, `tract`, `embedag_rag`, `oxirs`, `scirs2`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and `diesel-cte-ext` completely eliminates build-time and runtime failures caused by C/C++ libraries on different host targets (macOS Apple Silicon, Linux x86_64, Windows, Alpine Linux/musl).
+1. **Zero-FFI Sovereign Stack:** Standardizing on pure-Rust projects (`oximedia-cv` until DOCULA-53 replaces it with `oxipix`, `candle`, `tract`, `embedag_rag`, `oxrdf`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and `diesel-cte-ext` completely eliminates build-time and runtime failures caused by C/C++ libraries on different host targets (macOS Apple Silicon, Linux x86_64, Windows, Alpine Linux/musl).
 2. **Sub-2GB Edge Footprint:** Utilizing compact local models via `candle` and `tract` alongside SIMD preprocessors makes it possible to deploy enterprise-grade document extraction on low-cost edge nodes and local developer laptops.
 3. **Formal Verification in RAG:** Incorporating `embedag_rag::VerifiedRagEngine` ensures extracted facts are grounded and verified before reaching the consumer.
 4. **Guaranteed Type Safety:** By using `schemars` and DFA-constrained decoding, user structs are filled without risk of schema drift, missing JSON delimiters, or runtime deserialization crashes.

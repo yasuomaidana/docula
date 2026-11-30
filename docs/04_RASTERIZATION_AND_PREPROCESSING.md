@@ -7,7 +7,7 @@ When a document page is classified as scanned or provided as a raw image, optica
 - Low contrast, uneven lighting, shadows, and watermarks.
 - Non-optimal resolution (DPI too low for fine tabular numerals or too high for neural inference throughput).
 
-To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with the **KitaSan sovereign stack (`oximedia`)**, the **`oxipix` accelerated pixmap engine**, and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `fast_image_resize`).
+To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with `oximedia-cv` (being replaced by the `oxipix` image-processing kernels, DOCULA-53), the **`oxipix` crate**, and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `image`).
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oximedia`** | `^0.2` | **KitaSan stack sovereign OpenCV & FFmpeg replacement (108 crates).** Powers color conversions, morphological filters, adaptive thresholding, Hough transforms, and pure-Rust computer vision algorithms. | **100% Pure Rust (`fail0 + Clippy0`)** |
+| **`oximedia-cv`** | `^0.2` | Current backend for morphological filters, adaptive thresholding and Hough transforms. Being replaced by `oxipix` kernels (DOCULA-53). | **100% Pure Rust** |
 | **`oxipix`** | `^0.1` | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | **`pdf_oxide`** | `^0.3` (features: `rendering`) | Sovereign pure-Rust PDF parser and `tiny-skia` based high-fidelity rasterizer. | **100% Pure Rust** |
 | **`fast_image_resize`** | `^5.0` | AVX2/AVX-512/NEON SIMD-accelerated image scaling and resampling with high edge preservation. | **100% Pure Rust** |
@@ -82,17 +82,13 @@ To handle uneven lighting (e.g. mobile photo receipts with shadows), `oximedia`'
 2. Applies morphological opening/closing to eliminate salt-and-pepper noise while preserving delicate invoice borders and decimals.
 3. Produces high-contrast binary pixel matrices that maximize OCR CRNN character recognition accuracy.
 
-### 3.4 SIMD Resampling (`fast_image_resize` & `oxipix`)
+### 3.4 Resampling (`image` & `oxipix`)
 
 OCR detection models (such as DBNet) operate best at normalized input dimensions where text height is typically 16 to 48 pixels. SIMD instructions (AVX2/AVX-512 on x86_64, NEON on ARM64/Apple Silicon) rescale multi-megapixel images in milliseconds with zero CPU bottlenecks.
 
-### 3.5 Sovereign Buffer Migration: Resolving the Dual Hard Boundaries with `oxipix`
+### 3.5 Pixel buffers and `oxipix`
 
-As detailed in [`21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md`](21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md) and [`oxipix` crate documentation](https://docs.rs/oxipix):
-1. **Resolving Codec Boundary 1 (Patent-Free JPEG)**:
-   KitaSan rejects JPEG encoding due to patent policy. `oxipix` integrates a clean-room, patent-unencumbered implementation of ISO/IEC 10918-1 baseline process, enabling direct `CropFormat::Jpeg { quality }` encoding with zero C dependencies.
-2. **Resolving Buffer Boundary 2 (Unified Pixmap)**:
-   `PageRasterBuffer` is transitioned from `image::RgbaImage` to `oxipix::FrameBuffer<Rgba8, Shared>`, providing 64-byte alignment and $0.2 \mu\text{s}$ zero-allocation `SubPixView` slicing.
+`PageRasterBuffer` keeps wrapping `image::RgbaImage`. The planned migration to `oxipix::FrameBuffer` and an in-tree JPEG encoder was cancelled (DOC-1101..1104, see [DEV_STATUS.md](../DEV_STATUS.md)); JPEG crops use the `image` crate. `oxipix` is used for `mosaic`, `vectorize` and, with DOCULA-53, the image-processing kernels.
 
 ---
 

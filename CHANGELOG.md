@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cleared every `cargo audit` advisory: `zip` 8.6 is gone (`candle-core` 0.11.1 and `office_oxide` 0.1.17 use `zip` 9), `docula-ingest` reads office files with `zip` 9, `rustls`, `tokio` and related crates are on patched releases, and Diesel is 2.4 so `libsqlite3-sys` resolves to a fixed release. The repository no longer carries an advisory ignore list.
 
 ### Changed
+- Documentation no longer describes `oxirs`, `scirs2`, `oxiz` or KitaSan/COOLJAPAN branding as dependencies; docs 00, 01, 02, 04, 06, 07, 09, 10, 11, 12, 18, README and DEV_STATUS match the manifests. Milestone 11 (`oxipix::FrameBuffer`, cancelled) is a superseded note.
+- Withdrew `docs/21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md` and `docs/oxipix/` (DOC-1101..1104 were cancelled).
 - `docs/oxipix/` no longer carries the five oxipix design documents; they live in the oxipix repository now and `docs/oxipix/README.md` points to them, to docs.rs and to how docula uses the crate.
 - `docula-composer` and `docula-preprocess` depend on the published `oxipix` 0.1 from crates.io instead of a sibling checkout (`../../../oxipix`); CI no longer clones oxipix.
 - `docula-rag` builds its `DocumentKnowledgeGraph` on `oxrdf` instead of `oxirs-core`, which pinned vulnerable `oxitls` and `oxrdfxml` versions. SPARQL and persistence remain planned.

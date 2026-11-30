@@ -18,7 +18,7 @@ flowchart TD
         Preprocess["Pure-Rust Preprocessing & CV (oximedia / tiny-skia / fast_image_resize)"]
         OCR["PP-OCRv6 DBNet & CRNN (rusto-rs / ocrs)"]
         Codes["Pure-Rust Optical Code Extraction: QR & 1D Barcodes (rxing)"]
-        SpatialAgg["Spatial Layout Map & Reading-Order Aggregator (scirs2)"]
+        SpatialAgg["Spatial Layout Map & Reading-Order Aggregator"]
         Crops["Document Screenshots & Region Cropping Engine (oximedia)"]
         Stitch["Multi-Image Keypoint Stitching & Seam Blending (oximedia)"]
         
@@ -61,11 +61,11 @@ flowchart TD
    - Detects and recognizes text tokens across 50+ languages using PP-OCRv6 neural architectures (`rusto-rs`).
    - Slices full-page screenshots and spatial region-of-interest (ROI) image crops (`ImageCrop` for signatures, seals, logos, stamps) via `oximedia`.
    - Scans 1D and 2D optical barcodes/QR codes (`rxing`).
-   - Clusters reading order into a unified 2D-aligned `SpatialLayoutMap` using `scirs2` spatial statistics.
+   - Clusters reading order into a unified 2D-aligned `SpatialLayoutMap` using the in-tree spatial clustering in `docula-ocr`.
 
 2. **Step 2: Schema-Driven Structured Extraction**
    - Ingests the spatial layout representation and the user-specified Rust struct.
-   - For complex, multi-page document bundles (10–100+ pages), activates **`embedag_rag::VerifiedRagEngine`** via `EmbedagGraphRetriever` featuring cited and verified retrieval, and knowledge graph traversal with **`oxirs`** (GraphRAG).
+   - For complex, multi-page document bundles (10–100+ pages), activates **`embedag_rag::VerifiedRagEngine`** via `EmbedagGraphRetriever` featuring cited and verified retrieval, and an in-memory RDF knowledge graph on `oxrdf` (GraphRAG).
    - Ingests entities into a Document Knowledge Graph (DocKG) as `oxrdf` RDF triples (SPARQL querying and persistence are planned).
    - Manages hierarchical document structures, reading order trees, and active learning audit DAGs through recursive Common Table Expressions powered by **`diesel-cte-ext`**.
    - Dynamically compiles a strict JSON schema via `schemars`.
@@ -81,12 +81,11 @@ flowchart TD
 
 | Component / Crate | Upstream Repository | Architectural Role in `docula` | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oximedia`** | [`cool-japan/oximedia`](https://github.com/cool-japan/oximedia) | Pure-Rust OpenCV and FFmpeg replacement (108 crates). Powers image preprocessing, deskewing, adaptive binarization, camera calibration, visual stitching, and sub-image region cropping. | 100% Pure Rust (`fail0 + Clippy0`) |
+| **`oximedia-cv`** | crates.io | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). Being replaced by `oxipix` kernels (DOCULA-53). | 100% Pure Rust |
 | **`candle`** | [`huggingface/candle`](https://github.com/huggingface/candle) | Pure-Rust Hugging Face tensor and LLM inference engine. | 100% Pure Rust |
 | **`tract`** | [`sonos/tract`](https://github.com/sonos/tract) | Pure-Rust neural runtime engine. | 100% Pure Rust |
 | **`embedag_rag`** | [`embedag`](https://github.com/cool-japan/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
 | **`oxrdf`** | [`oxigraph/oxrdf`](https://github.com/oxigraph/oxigraph/tree/main/lib/oxrdf) | RDF data model used by the in-memory Document Knowledge Graph. | 100% Pure Rust |
-| **`scirs2`** | [`cool-japan/scirs`](https://github.com/cool-japan/scirs) | Pure-Rust NumPy/SciPy replacement. Provides matrix algebra, spatial clustering, and geometry routines for spatial reading order resolution. | 100% Pure Rust (`fail0 + Clippy0`) |
 | **`oxixml`** | [`cool-japan/oxixml`](https://github.com/cool-japan/oxixml) | Pure-Rust XML / XSD / Schematron / JSON-LD / SVG library for validating structured e-invoicing standards (Factur-X, ZUGFeRD, UBL 2.1). | 100% Pure Rust (`fail0 + Clippy0`) |
 | **`diesel-cte-ext`** | [`leynos/diesel-cte-ext`](https://github.com/leynos/diesel-cte-ext) | Recursive Common Table Expressions (CTEs) for Diesel (`RecursiveCTEExt`, `RecursiveParts`, `with_recursive`). Drives hierarchical document ASTs and HITL correction lineage DAGs. | 100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`) |
 
@@ -102,14 +101,14 @@ The technical specification is organized into the following single-responsibilit
 | **[02. Design Patterns & Architecture](02_DESIGN_PATTERNS_AND_ARCHITECTURE.md)** | Rust design patterns evaluation, crate topology, consumer integration & justification | docula monorepo design, diesel-cte-ext |
 | **[03. Ingestion and Intelligent Routing](03_INGESTION_AND_ROUTING.md)** | PDF parsing, text-vs-image routing, multi-file and multi-page batch handling | pdf_oxide, lopdf, image, rayon |
 | **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, SIMD resizing | oximedia, pdf_oxide, fast_image_resize, tiny-skia |
-| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Multi-lingual text detection (DBNet) & recognition (CRNN), 50 languages, spatial mapping | rusto-rs (PP-OCRv6), ocrs, scirs2, rayon |
-| **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, scirs2, rig-core |
+| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Multi-lingual text detection (DBNet) & recognition (CRNN), 50 languages, spatial mapping | rusto-rs (PP-OCRv6), ocrs, rayon |
+| **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, rig-core |
 | **[07. Structured Extraction and Constrained Decoding](07_STRUCTURED_EXTRACTION_AND_CONSTRAINED_DECODING.md)** | Compile-time schema extraction, logits processors, DFA token masking, self-repair loops | schemars, typedlm, serde, serde_json |
 | **[08. End-to-End Invoice Example](08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md)** | Complete Rust code walkthrough using InvoiceData, custom schemas, and multi-image processing | End-to-end integration and API consumption |
-| **[09. Benchmark & Crate Comparison](09_BENCHMARK_AND_COMPARISON.md)** | Deep-dive crate review, zero-FFI audit, latency profiles, and comparison vs. Python/C++ stacks | oximedia, candle, tract, embedag_rag, oxirs, diesel-cte-ext |
+| **[09. Benchmark & Crate Comparison](09_BENCHMARK_AND_COMPARISON.md)** | Deep-dive crate review, zero-FFI audit, latency profiles, and comparison vs. Python/C++ stacks | oximedia-cv, candle, tract, embedag_rag, oxrdf, diesel-cte-ext |
 | **[10. Image Stitching & Overlap Deduplication](10_IMAGE_STITCHING_AND_DEDUPLICATION.md)** | Pure-Rust visual keypoint stitching (FAST/RANSAC) and fuzzy spatial text overlap reconciliation | oximedia, imageproc, strsim, rayon |
 | **[11. RAG & Large Document Retrieval](11_RAG_AND_LARGE_DOCUMENT_RETRIEVAL.md)** | Verified RAG (`embedag_rag::VerifiedRagEngine`) and Document Knowledge Graphs | embedag-rag, oxrdf, candle-core, hnsw_rs |
-| **[12. Few-Shot & Exemplar Management](12_FEW_SHOT_AND_EXEMPLAR_MANAGEMENT.md)** | Dual-stage exemplar retrieval, recursive template lineage trees via diesel-cte-ext | docula-exemplar, diesel-cte-ext, oxirs, hnsw_rs |
+| **[12. Few-Shot & Exemplar Management](12_FEW_SHOT_AND_EXEMPLAR_MANAGEMENT.md)** | Dual-stage exemplar retrieval, recursive template lineage trees via diesel-cte-ext | docula-exemplar, diesel-cte-ext, hnsw_rs |
 | **[13. Human-in-the-Loop & Active Learning](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md)** | Triage gates, immutable correction triad capture, recursive version DAGs via diesel-cte-ext | docula-hitl, diesel-cte-ext, testcontainers |
 | **[14. Edge Compliance & Non-Storing Directives](14_COMPLIANCE_AND_NON_STORING.md)** | Struct-level doc annotations (/// @censor, @ignore, @non-storing), PII regex redaction, NonStored smart pointer | docula-compliance, zeroize, regex |
 | **[15. Consumer Configuration & TOML Strategy](15_CONSUMER_CONFIGURATION_AND_TOML.md)** | In-memory safe defaults, DoculaConfig builder, custom TOML paths, embedded app configuration | docula-core, toml, serde |

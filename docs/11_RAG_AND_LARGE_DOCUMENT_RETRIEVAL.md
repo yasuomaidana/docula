@@ -9,14 +9,14 @@
 * **For Large Documents & Document Packets (10–100+ Pages: Mortgage Bundles, Financial Audits, Annual Reports, Multi-Contract Portfolios):**
     * **RAG is Essential:** Local embedded models operate best with context windows under 4,000 tokens to maintain <2 GB RAM usage and sub-second latency. Feeding 50 pages directly causes context window truncation and massive memory spikes.
 
-### Architectural Solution: `embedag_rag::VerifiedRagEngine` & `oxirs` Knowledge Graphs
+### Architectural Solution: `embedag_rag::VerifiedRagEngine` & `oxrdf` Knowledge Graphs
 
-Note: `oxirag` was removed following its 2026-11 licence change to BUSL-1.1. `docula-rag` now standardizes on **`embedag_rag::VerifiedRagEngine`** (via `EmbedagGraphRetriever`) and **`oxirs`**:
+Note: `oxirag` was removed following its 2026-11 licence change to BUSL-1.1. `docula-rag` now standardizes on **`embedag_rag::VerifiedRagEngine`** (via `EmbedagGraphRetriever`) and **`oxrdf`**:
 
 * **Sparse Lexical Retrieval**: Token overlap plus trigram fuzzy matching.
 * **Reciprocal Rank Fusion (RRF)**: Fusion over ranked dense and lexical lists.
 * **Grounded Verification**: Answers cite supporting chunks as `[n] text`, failing with `RagError::VerificationFailure` when unsupported.
-* **Semantic Graph Traversal**: Semantic Document Knowledge Graph (DocKG) and SPARQL 1.2 querying via **`oxirs`**.
+* **Semantic Graph Traversal**: Semantic Document Knowledge Graph (DocKG) on `oxrdf` triples; SPARQL 1.2 querying is planned.
 
 ```mermaid
 flowchart TD
@@ -29,7 +29,7 @@ flowchart TD
         L1["Sparse Lexical Index (Token Overlap & Trigrams)"]
         L2["Dense Vector Index & RRF Ranker"]
         L3["Verification: Grounded [n] Citations & Failure Detection"]
-        L4["Graph / GraphRAG (Document Knowledge Graph via oxirs)"]
+        L4["Graph / GraphRAG (Document Knowledge Graph via oxrdf)"]
         L1 --> L2 --> L3 --> L4
     end
 
@@ -52,7 +52,7 @@ docula/
 │   ├── docula-ingest/
 │   ├── docula-preprocess/
 │   ├── docula-ocr/
-│   ├── docula-rag/          # <-- Dedicated Optional embedag-rag + oxirs Integration (oxirag removed)
+│   ├── docula-rag/          # <-- Dedicated Optional embedag-rag + oxrdf Integration (oxirag removed)
 │   ├── docula-llm/
 │   ├── docula-schema/
 │   └── docula/              # Facade exposing extract_structure_rag::<T>()
@@ -78,11 +78,11 @@ In the execution pipeline, `docula-rag` sits squarely between **Step 1 (Spatial 
 - Composes answers strictly from supporting chunks, citing each as `[n] text`.
 - If no indexed chunk supports the query, returns `RagError::VerificationFailure` instead of guessing or hallucinating.
 
-### 3.4 Graph Traversal & Document Knowledge Graphs via `oxirs`
+### 3.4 Graph Traversal & Document Knowledge Graphs via `oxrdf`
 
 - Projects extracted document entities, corporate hierarchies, and line items into RDF triples using **`oxrdf`**.
 
-> **Status.** `docula-rag` implements the in-memory part today: `DocumentKnowledgeGraph` stores `oxrdf` triples and answers `find_by_subject`. SPARQL querying, quads and persistent storage (N-Quads/TDB2) described in this document are design targets. `oxirs-core` was the intended engine but 0.4.1 (the latest release) pins vulnerable `oxitls` and `oxrdfxml` versions, so it was dropped; revisit when a release lifts them.
+> **Status.** `docula-rag` implements the in-memory part today: `DocumentKnowledgeGraph` stores `oxrdf` triples and answers `find_by_subject`. SPARQL querying, quads and persistent storage (N-Quads/TDB2) described in this document are design targets. `oxirs-core` was dropped because its latest release pinned vulnerable `oxitls` and `oxrdfxml` versions.
 - Enables multi-hop semantic traversal across 100+ page contracts.
 
 ---
@@ -129,7 +129,7 @@ let answer = retriever.query_verified("What is the total amount?").await?;
 | **Execution Latency** | **~300ms** total | **~380ms** total |
 | **Context Window Consumption** | Scales with full document size | Fixed small window (capped at 2,000 tokens) |
 | **Fact Verification** | Post-generation validation via `DocuValidate` | Pre-generation grounded citations via `embedag_rag::VerifiedRagEngine` (`oxirag` removed) |
-| **Semantic Graph Traversal** | None | Multi-hop RDF / SPARQL 1.2 reasoning via **`oxirs`** |
+| **Semantic Graph Traversal** | None | Multi-hop RDF reasoning over `oxrdf` triples (SPARQL planned) |
 
 ---
 

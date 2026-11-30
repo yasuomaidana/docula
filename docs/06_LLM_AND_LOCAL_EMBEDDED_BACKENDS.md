@@ -63,7 +63,7 @@ remote-openai  = []
 
 ### 3.1 Licence Migration Notice (2026-11)
 
-In November 2026, COOLJAPAN relicensed `oxillama` and `oxibonsai` to BUSL-1.1 and made their source repositories private. To preserve zero-FFI open-source sovereignty and permissive licensing, both `oxillama` and `oxibonsai` were permanently removed from `docula-llm`. All inference workloads are now powered by pure-Rust permissive alternatives: **`candle`** and **`tract`**.
+In November 2026, `oxillama` and `oxibonsai` were relicensed to BUSL-1.1 and their source repositories made private. To preserve zero-FFI open-source sovereignty and permissive licensing, both `oxillama` and `oxibonsai` were permanently removed from `docula-llm`. All inference workloads are now powered by pure-Rust permissive alternatives: **`candle`** and **`tract`**.
 
 ### 3.2 `candle` (Pure-Rust Hugging Face Runtime)
 

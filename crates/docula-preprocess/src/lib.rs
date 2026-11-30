@@ -10,7 +10,7 @@
 //! - Visual region extraction, binary masking, foreground isolation, and vectorization ([`VisualRegion`], [`VectorizedRegion`]).
 //! - Day 0 bridge to core region cropping abstractions ([`PdfRegionCropper`], [`DocumentVisualExtractor`]).
 //! - Composable image filter chain pipeline ([`ImageFilter`], [`PreprocessingFilterChain`]).
-//! - Pure-Rust computer vision enhancement via KitaSan `oximedia` ([`OxiMediaFilter`], [`OxiMediaDenoiseFilter`], [`OxiMediaStitcher`]).
+//! - Pure-Rust computer vision enhancement via `oximedia-cv` ([`OxiMediaFilter`], [`OxiMediaDenoiseFilter`], [`OxiMediaStitcher`]).
 //! - Hough transform text baseline deskewing with sub-degree accuracy ([`HoughDeskewFilter`]).
 //! - Adaptive local mean and Otsu binarization for shadow removal ([`AdaptiveBinarizeFilter`]).
 //! - SIMD-accelerated aspect ratio preserving image rescaler ([`SimdResizeFilter`], [`ResizeMode`]).
