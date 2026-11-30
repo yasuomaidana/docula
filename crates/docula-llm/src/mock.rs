@@ -2,8 +2,8 @@ use crate::backend::LlmBackend;
 use crate::error::LlmError;
 use async_trait::async_trait;
 use docula_schema::{DfaLogitsMasker, SchemaDfa};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Deterministic mock LLM backend for testing and verification without external neural weights.
 #[derive(Clone, Debug, Default)]
@@ -12,6 +12,7 @@ pub struct MockLlmBackend {
     bypass_grammar: bool,
     tokens_generated_count: Arc<AtomicUsize>,
     logits_mask_evaluations: Arc<AtomicUsize>,
+    prompts: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl MockLlmBackend {
@@ -46,6 +47,22 @@ impl MockLlmBackend {
         self.logits_mask_evaluations.load(Ordering::SeqCst)
     }
 
+    /// Every `(system, user)` prompt pair received so far, oldest first.
+    #[must_use]
+    pub fn prompts(&self) -> Vec<(String, String)> {
+        self.prompts.lock().expect("prompt log").clone()
+    }
+
+    /// The user prompt of the most recent call, if any.
+    #[must_use]
+    pub fn last_user_prompt(&self) -> Option<String> {
+        self.prompts
+            .lock()
+            .expect("prompt log")
+            .last()
+            .map(|(_, user)| user.clone())
+    }
+
     /// Total number of tokens generated across calls.
     #[must_use]
     pub fn tokens_generated_count(&self) -> usize {
@@ -61,10 +78,14 @@ impl LlmBackend for MockLlmBackend {
 
     async fn generate_constrained(
         &self,
-        _system_prompt: &str,
-        _user_prompt: &str,
+        system_prompt: &str,
+        user_prompt: &str,
         schema: &schemars::Schema,
     ) -> Result<String, LlmError> {
+        self.prompts
+            .lock()
+            .expect("prompt log")
+            .push((system_prompt.to_string(), user_prompt.to_string()));
         let dfa = SchemaDfa::compile(schema)?;
         let masker = DfaLogitsMasker::new(dfa);
 

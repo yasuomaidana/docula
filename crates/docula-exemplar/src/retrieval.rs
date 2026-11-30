@@ -4,7 +4,7 @@ use docula_core::cosine_similarity;
 use docula_ocr::SpatialLayoutMap;
 
 /// In-memory dual-stage exemplar retrieval pool.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ExemplarPool {
     templates: Vec<TemplatePair>,
     embeddings: Vec<Option<Vec<f32>>>,
@@ -13,7 +13,16 @@ pub struct ExemplarPool {
     max_injected: usize,
 }
 
+impl Default for ExemplarPool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ExemplarPool {
+    /// Largest number of exemplars a prompt may carry, to keep prompts and latency bounded.
+    pub const MAX_INJECTED_LIMIT: usize = 8;
+
     /// Creates a new `ExemplarPool` with default thresholds.
     #[must_use]
     pub fn new() -> Self {
@@ -24,6 +33,25 @@ impl ExemplarPool {
             similarity_threshold: 0.82,
             max_injected: 2,
         }
+    }
+
+    /// Sets how many exemplars a prompt carries, clamped to `1..=MAX_INJECTED_LIMIT`.
+    #[must_use]
+    pub fn with_max_injected(mut self, n: usize) -> Self {
+        self.max_injected = n.clamp(1, Self::MAX_INJECTED_LIMIT);
+        self
+    }
+
+    /// How many exemplars a prompt carries at most.
+    #[must_use]
+    pub fn max_injected(&self) -> usize {
+        self.max_injected
+    }
+
+    /// Every registered exemplar, in registration order.
+    #[must_use]
+    pub fn all(&self) -> &[TemplatePair] {
+        &self.templates
     }
 
     /// Registers a template pair into the pool with an optional precomputed embedding.

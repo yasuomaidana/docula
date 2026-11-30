@@ -31,6 +31,13 @@ impl DoculaPipelineBuilder {
         self
     }
 
+    /// Takes the settings a parsed `Docula.toml` implies, see [`PipelineConfig::from_docula_config`].
+    #[must_use]
+    pub fn with_docula_config(mut self, config: &docula_core::DoculaConfig) -> Self {
+        self.config = PipelineConfig::from_docula_config(config);
+        self
+    }
+
     #[must_use]
     pub fn with_router(mut self, router: DocumentRouter) -> Self {
         self.router = Some(router);
@@ -78,7 +85,7 @@ impl DoculaPipelineBuilder {
                 .unwrap_or_else(|| Arc::new(MockOcrEngine::new())),
             code_detector: OpticalCodeDetector::new(),
             compliance_redactor: self.compliance_redactor.unwrap_or_default(),
-            _exemplar_pool: self.exemplar_pool.unwrap_or_default(),
+            exemplar_pool: self.exemplar_pool.unwrap_or_default(),
             triage_queue: TriageQueue::new(),
             llm_backend: self
                 .llm_backend
