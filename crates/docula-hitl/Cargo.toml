@@ -24,3 +24,6 @@ diesel-cte-ext = { version = "0.3.0", features = ["sqlite", "postgres"] }
 rstest = "0.28.0"
 docula-core = { path = "../docula-core" }
 tempfile = "3.27.0"
+testcontainers = { workspace = true }
+testcontainers-modules = { workspace = true, features = ["postgres"] }
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }

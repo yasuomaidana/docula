@@ -90,6 +90,9 @@ pub struct TriageItem {
     pub spatial_layout: SpatialLayoutMap,
     /// Extraction token confidence score.
     pub confidence: f32,
+    /// The page as the reviewer sees it (PNG), after optical-code routing and redaction.
+    #[serde(default)]
+    pub artifact_png: Option<Vec<u8>>,
 }
 
 /// Thread-safe in-memory review queue holding flagged extractions.

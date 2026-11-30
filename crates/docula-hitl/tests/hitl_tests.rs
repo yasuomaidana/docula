@@ -104,6 +104,7 @@ fn test_triage_queue_fifo() {
         reasons: vec!["Low confidence".to_string()],
         spatial_layout: layout,
         confidence: 0.65,
+        artifact_png: None,
     };
 
     queue.enqueue(item.clone());
