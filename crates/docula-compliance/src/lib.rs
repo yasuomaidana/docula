@@ -4,11 +4,13 @@
 //! and deterministic PII sanitization for docula.
 
 pub mod directive;
+pub mod ephemeral;
 pub mod error;
 pub mod pattern;
 pub mod redactor;
 
 pub use directive::ActionDirective;
+pub use ephemeral::EphemeralStore;
 pub use error::ComplianceError;
 pub use pattern::CensorPattern;
 pub use redactor::ComplianceRedactor;

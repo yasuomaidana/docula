@@ -1,0 +1,246 @@
+//! Edge compliance (DOCULA-52): zero data egress, PII masking before sharing, and a time limit on pixels.
+
+use docula::compliance::EphemeralStore;
+use docula::exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair};
+use docula::llm::{LlmBackend, LlmBackendKind, LlmError, MockLlmBackend, RemoteLlmBackend};
+use docula::ocr::SpatialLayoutMap;
+use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
+use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
+use rstest::rstest;
+use std::sync::Arc;
+
+mod common;
+use common::{Doc, page, png};
+
+#[rstest]
+#[case::mock(LlmBackendKind::Mock, true, true)]
+#[case::candle(LlmBackendKind::Candle, true, true)]
+#[case::tract(LlmBackendKind::Tract, true, true)]
+#[case::ollama_blocked(LlmBackendKind::RemoteOllama, true, false)]
+#[case::openai_blocked(LlmBackendKind::RemoteOpenAi, true, false)]
+#[case::ollama_allowed(LlmBackendKind::RemoteOllama, false, true)]
+#[case::openai_allowed(LlmBackendKind::RemoteOpenAi, false, true)]
+fn only_remote_backends_are_refused_and_only_under_zero_egress(
+    #[case] kind: LlmBackendKind,
+    #[case] zero_data_egress: bool,
+    #[case] allowed: bool,
+) {
+    assert_eq!(kind.check_egress(zero_data_egress).is_ok(), allowed);
+}
+
+fn remote(zero_data_egress: bool) -> Arc<RemoteLlmBackend> {
+    Arc::new(RemoteLlmBackend::new(
+        LlmBackendKind::RemoteOllama,
+        "http://ollama.example:11434",
+        zero_data_egress,
+    ))
+}
+
+fn config(zero_data_egress: bool) -> PipelineConfig {
+    PipelineConfig {
+        zero_data_egress,
+        ..PipelineConfig::default()
+    }
+}
+
+#[rstest]
+#[case::blocked(true, false)]
+#[case::allowed(false, true)]
+fn the_builder_refuses_a_remote_backend_under_zero_egress(
+    #[case] zero_data_egress: bool,
+    #[case] built: bool,
+) {
+    let result = DoculaPipeline::builder()
+        .with_config(config(zero_data_egress))
+        .with_llm_backend(remote(zero_data_egress))
+        .try_build();
+    match result {
+        Ok(_) => assert!(built),
+        Err(DoculaPipelineError::Llm(LlmError::EgressDenied(why))) => {
+            assert!(!built && why.contains("remote-ollama"), "{why}");
+        }
+        Err(other) => panic!("unexpected error: {other}"),
+    }
+}
+
+#[test]
+fn a_local_backend_is_never_refused() {
+    let pipeline = DoculaPipeline::builder()
+        .with_llm_backend(Arc::new(MockLlmBackend::new()))
+        .try_build();
+    assert!(pipeline.is_ok());
+}
+
+#[tokio::test]
+async fn a_remote_backend_refuses_to_run_even_if_the_builder_was_bypassed() {
+    let pipeline = DoculaPipeline::builder()
+        .with_llm_backend(remote(true))
+        .build();
+    let err = pipeline
+        .process::<Doc>(&png(&page()))
+        .await
+        .map(|_| ())
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        DoculaPipelineError::Llm(LlmError::EgressDenied(_))
+    ));
+}
+
+#[tokio::test]
+async fn without_zero_egress_a_remote_backend_fails_only_for_the_missing_client() {
+    let schema = schemars::schema_for!(Doc);
+    let err = remote(false)
+        .generate_constrained("system", "user", &schema)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, LlmError::InferenceFailure(m) if m.contains("DOC-1201")));
+}
+
+const IBAN: &str = "ES1234567890123456789012";
+const TAX_ID: &str = "XAXX010101000";
+
+fn exemplar() -> TemplatePair {
+    let span = |text: &str, y: f32| {
+        let bbox = BoundingBox::from_coords(0.1, y, 0.9, y + 0.05).expect("box");
+        SpatialSpan::new(text.to_string(), bbox, 0, 1.0).expect("span")
+    };
+    let spans = vec![
+        span("Acme Corp GmbH", 0.1),
+        span(IBAN, 0.2),
+        span(&format!("RFC {TAX_ID}"), 0.3),
+        span("TOTAL 110", 0.4),
+    ];
+    TemplatePair {
+        metadata: ExemplarMetadata {
+            exemplar_id: "ex-1".to_string(),
+            vendor_name: None,
+            vendor_tax_id: None,
+            document_type: "invoice".to_string(),
+            layout_fingerprint: 7,
+            created_at_unix: 0,
+        },
+        source_artifact_path: None,
+        spatial_layout: SpatialLayoutMap::from_spans(spans, (100, 100)),
+        ground_truth_json: serde_json::json!({
+            "vendor": "Acme Corp GmbH",
+            "iban": IBAN,
+            "tax_id": TAX_ID,
+            "total": 110.0,
+            "items": [{"name": "Widget", "owner": "ACME CORP"}],
+        }),
+    }
+}
+
+fn keys(value: &serde_json::Value, prefix: &str, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => map.iter().for_each(|(k, v)| {
+            out.push(format!("{prefix}/{k}"));
+            keys(v, &format!("{prefix}/{k}"), out);
+        }),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .for_each(|v| keys(v, &format!("{prefix}[]"), out)),
+        _ => {}
+    }
+}
+
+#[test]
+fn pii_is_masked_while_boxes_and_keys_stay() {
+    let original = exemplar();
+    let masked = ExemplarSanitizer::default()
+        .with_names(["Acme Corp".to_string()])
+        .sanitize(&original);
+
+    let shown = serde_json::to_string(&masked).expect("json");
+    for secret in [IBAN, TAX_ID, "Acme Corp", "ACME CORP"] {
+        assert!(!shown.contains(secret), "`{secret}` survived: {shown}");
+    }
+    assert!(shown.contains("TOTAL 110") && shown.contains("Widget"));
+    assert_eq!(masked.ground_truth_json["total"], 110.0);
+
+    let boxes = |p: &TemplatePair| -> Vec<_> {
+        p.spatial_layout
+            .lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.bbox))
+            .collect()
+    };
+    assert_eq!(boxes(&masked), boxes(&original));
+    assert_eq!(
+        masked.spatial_layout.page_dimensions,
+        original.spatial_layout.page_dimensions
+    );
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    keys(&original.ground_truth_json, "", &mut before);
+    keys(&masked.ground_truth_json, "", &mut after);
+    assert_eq!(before, after);
+    assert!(
+        serde_json::to_string(&original)
+            .expect("json")
+            .contains(IBAN),
+        "input untouched"
+    );
+}
+
+#[rstest]
+#[case::zero_egress(true, false)]
+#[case::egress_allowed(false, true)]
+fn exemplars_can_only_be_exported_masked_and_only_when_egress_is_allowed(
+    #[case] zero_data_egress: bool,
+    #[case] exported: bool,
+) {
+    let mut pool = ExemplarPool::new();
+    pool.register(exemplar(), None);
+    let pipeline = DoculaPipeline::builder()
+        .with_config(config(zero_data_egress))
+        .with_exemplar_pool(pool)
+        .build();
+    let result = pipeline.export_shareable_exemplars(&ExemplarSanitizer::default());
+    match (result, exported) {
+        (Ok(list), true) => {
+            assert_eq!(list.len(), 1);
+            assert!(!serde_json::to_string(&list).expect("json").contains(IBAN));
+        }
+        (Err(DoculaPipelineError::Llm(LlmError::EgressDenied(_))), false) => {}
+        (other, _) => panic!("unexpected: {:?}", other.map(|l| l.len())),
+    }
+}
+
+const KEY: [u8; 32] = [7; 32];
+
+fn diff() -> serde_json::Value {
+    serde_json::json!([{"op": "replace", "path": "/total", "value": 110.0, "old_value": 999.0}])
+}
+
+#[test]
+fn after_the_ttl_the_pixels_are_gone_and_only_the_encrypted_diff_remains() {
+    let mut store = EphemeralStore::new(&KEY, 100);
+    store
+        .put("a", vec![1, 2, 3, 4], &diff(), 1_000)
+        .expect("put");
+
+    assert_eq!(store.purge_expired(1_099), 0, "one second early");
+    assert_eq!(store.pixels("a"), Some(&[1, 2, 3, 4][..]));
+
+    assert_eq!(store.purge_expired(1_100), 1);
+    assert_eq!(store.pixels("a"), None);
+    assert_eq!(store.purge_expired(5_000), 0, "already purged");
+
+    assert_eq!(store.schema_diff("a").expect("decrypt"), diff());
+    let stored = store.ciphertext("a").expect("ciphertext");
+    let plain = serde_json::to_vec(&diff()).expect("json");
+    assert!(!stored.windows(8).any(|w| plain.windows(8).any(|p| p == w)));
+}
+
+#[test]
+fn ciphertext_depends_on_the_key_and_an_unknown_id_is_an_error() {
+    let mut store = EphemeralStore::new(&KEY, 10);
+    store.put("a", vec![], &diff(), 0).expect("put");
+    let bytes = store.ciphertext("a").expect("ciphertext").to_vec();
+    assert!(store.schema_diff("missing").is_err());
+
+    let mut other = EphemeralStore::new(&[9; 32], 10);
+    other.put("a", vec![], &diff(), 0).expect("put");
+    assert_ne!(other.ciphertext("a").expect("ciphertext"), bytes.as_slice());
+}

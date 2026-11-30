@@ -74,6 +74,25 @@ impl DoculaPipelineBuilder {
         self
     }
 
+    /// Like [`DoculaPipelineBuilder::build`], but refuses a remote LLM backend while
+    /// `zero_data_egress` is set.
+    ///
+    /// # Errors
+    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` for a remote backend under zero egress.
+    pub fn try_build(self) -> Result<DoculaPipeline, super::DoculaPipelineError> {
+        if self.config.zero_data_egress
+            && let Some(backend) = &self.llm_backend
+            && backend.is_remote()
+        {
+            return Err(docula_llm::LlmError::EgressDenied(format!(
+                "backend `{}` is remote and `zero_data_egress` is enabled",
+                backend.name()
+            ))
+            .into());
+        }
+        Ok(self.build())
+    }
+
     pub fn build(self) -> DoculaPipeline {
         DoculaPipeline {
             triage_gate: TriageGate::new(self.config.min_token_confidence),

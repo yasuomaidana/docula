@@ -13,6 +13,8 @@ pub struct PipelineConfig {
     pub enable_redaction: bool,
     pub enable_vision_codes: bool,
     pub enable_exemplars: bool,
+    /// When set, nothing leaves the machine: remote LLM backends are refused and exemplars cannot be exported.
+    pub zero_data_egress: bool,
     /// Action for 2-D codes (QR and similar) without a schema tag; see [`code_routing`].
     pub qr_code_action: OpticalCodeAction,
     /// Action for 1-D barcodes without a schema tag.
@@ -34,6 +36,7 @@ impl Default for PipelineConfig {
             enable_redaction: true,
             enable_vision_codes: true,
             enable_exemplars: true,
+            zero_data_egress: true,
             qr_code_action: OpticalCodeAction::Decode,
             barcode_action: OpticalCodeAction::Decode,
             max_injected_exemplars: 2,
@@ -53,6 +56,7 @@ impl PipelineConfig {
             dpi: config.ocr.dpi,
             min_token_confidence: config.hitl.min_token_confidence,
             enable_exemplars: config.exemplars.enabled,
+            zero_data_egress: config.compliance.zero_data_egress,
             qr_code_action: config.compliance.unannotated_qr_code,
             barcode_action: config.compliance.unannotated_1d_barcode,
             max_injected_exemplars: config

@@ -25,6 +25,10 @@ pub enum LlmError {
         actual: usize,
     },
 
+    /// A remote backend was asked to run while `zero_data_egress` forbids sending data out.
+    #[error("Zero data egress: {0}")]
+    EgressDenied(String),
+
     /// JSON serialization or deserialization failure.
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
