@@ -5,7 +5,7 @@
 //! - [`PreprocessingFilterChain`]: Chain of Responsibility pipeline executing filter passes sequentially.
 //! - [`HoughDeskewFilter`]: Dominant orientation detection via Hough line transform and affine deskew rotation.
 //! - [`AdaptiveBinarizeFilter`]: Local window adaptive thresholding for shadow removal and high contrast.
-//! - [`SimdResizeFilter`]: SIMD-accelerated image scaling preserving aspect ratio.
+//! - [`SimdResizeFilter`]: Bilinear image scaling preserving aspect ratio (name kept from earlier releases).
 //! - [`ContrastFilter`]: Contrast, unsharp sharpening and morphology on the `oxipix` kernels.
 //! - [`DenoiseFilter`]: Mathematical morphology filter for salt-and-pepper noise and speckle removal.
 //! - [`PageStitcher`]: Pure-Rust multi-image vertical seam stitcher and alpha blender.

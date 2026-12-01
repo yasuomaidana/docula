@@ -20,7 +20,8 @@ pub enum ResizeMode {
 
 /// Bilinear image rescaler on `image::imageops::resize`.
 ///
-/// Implements [`ImageFilter`] for high-throughput scaling without CPU bottlenecks.
+/// Implements [`ImageFilter`] for CPU scaling that keeps the aspect ratio. The work is done by the `image`
+/// crate; the filter does not use SIMD or a GPU itself.
 #[derive(Debug, Clone, Copy)]
 pub struct SimdResizeFilter {
     mode: ResizeMode,

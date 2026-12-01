@@ -13,7 +13,7 @@
 //! - Pure-Rust image enhancement on the `oxipix` kernels ([`ContrastFilter`], [`DenoiseFilter`], [`PageStitcher`]).
 //! - Hough transform text baseline deskewing with sub-degree accuracy ([`HoughDeskewFilter`]).
 //! - Adaptive local mean and Otsu binarization for shadow removal ([`AdaptiveBinarizeFilter`]).
-//! - SIMD-accelerated aspect ratio preserving image rescaler ([`SimdResizeFilter`], [`ResizeMode`]).
+//! - Aspect ratio preserving bilinear image rescaler ([`SimdResizeFilter`], [`ResizeMode`]).
 //! - Normalized preprocessing container with OCR planar tensor ([`PreprocessedImage`]).
 //! - Typed preprocessing error hierarchy ([`PreprocessError`]).
 

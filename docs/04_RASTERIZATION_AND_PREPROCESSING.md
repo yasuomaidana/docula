@@ -7,7 +7,7 @@ When a document page is classified as scanned or provided as a raw image, optica
 - Low contrast, uneven lighting, shadows, and watermarks.
 - Non-optimal resolution (DPI too low for fine tabular numerals or too high for neural inference throughput).
 
-To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with `oxipix` (being replaced by the `oxipix` image-processing kernels, DOCULA-53), the **`oxipix` crate**, and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `image`).
+To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with the **`oxipix`** image-processing kernels and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `image`).
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
         RawImg[oxipix FrameBuffer] --> Deskew["Deskew: Hough Line Transform (oxipix / SIMD)"]
         Deskew --> Binarize["Adaptive Binarization: Otsu & Bradley-Roth (oxipix)"]
         Binarize --> Morph["Morphological Cleaning & Shadow Suppression (oxipix)"]
-        Morph --> Resample["SIMD Rescaling & Normalization (oxipix / fast_image_resize)"]
+        Morph --> Resample["Rescaling & Normalization (image)"]
         Resample --> ModelTensor["Normalized OCR-Ready Tensor Buffer"]
     end
 
@@ -35,7 +35,6 @@ flowchart LR
 |:---|:---|:---|:---|
 | **`oxipix`** | `^0.1` | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | **`pdf_oxide`** | `^0.3` (features: `rendering`) | Sovereign pure-Rust PDF parser and `tiny-skia` based high-fidelity rasterizer. | **100% Pure Rust** |
-| **`fast_image_resize`** | `^5.0` | AVX2/AVX-512/NEON SIMD-accelerated image scaling and resampling with high edge preservation. | **100% Pure Rust** |
 
 ---
 

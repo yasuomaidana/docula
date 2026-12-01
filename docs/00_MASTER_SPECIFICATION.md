@@ -15,7 +15,7 @@ flowchart TD
     subgraph Step1["Step 1: Ingestion, Preprocessing & Spatial Layout Reconstruction"]
         InputDoc["Raw Document (PDF / Image / Video / Batch)"]
         Ingest["Ingestion & Routing (lopdf / pdf_oxide)"]
-        Preprocess["Pure-Rust Preprocessing & CV (oxipix / tiny-skia / fast_image_resize)"]
+        Preprocess["Pure-Rust Preprocessing & CV (oxipix / tiny-skia / image)"]
         OCR["PP-OCRv6 DBNet & CRNN (rusto-rs / ocrs)"]
         Codes["Pure-Rust Optical Code Extraction: QR & 1D Barcodes (rxing)"]
         SpatialAgg["Spatial Layout Map & Reading-Order Aggregator"]
@@ -100,7 +100,7 @@ The technical specification is organized into the following single-responsibilit
 | **[01. Development Plan & Roadmap](01_DEVELOPMENT_PLAN.md)** | Phased monorepo roadmap, single-responsibility tickets, acceptance criteria & test scenarios | Engineering execution roadmap |
 | **[02. Design Patterns & Architecture](02_DESIGN_PATTERNS_AND_ARCHITECTURE.md)** | Rust design patterns evaluation, crate topology, consumer integration & justification | docula monorepo design, diesel-cte-ext |
 | **[03. Ingestion and Intelligent Routing](03_INGESTION_AND_ROUTING.md)** | PDF parsing, text-vs-image routing, multi-file and multi-page batch handling | pdf_oxide, lopdf, image, rayon |
-| **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, SIMD resizing | oxipix, pdf_oxide, fast_image_resize, tiny-skia |
+| **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, resizing | oxipix, pdf_oxide, image, tiny-skia |
 | **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Multi-lingual text detection (DBNet) & recognition (CRNN), 50 languages, spatial mapping | rusto-rs (PP-OCRv6), ocrs, rayon |
 | **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, rig-core |
 | **[07. Structured Extraction and Constrained Decoding](07_STRUCTURED_EXTRACTION_AND_CONSTRAINED_DECODING.md)** | Compile-time schema extraction, logits processors, DFA token masking, self-repair loops | schemars, typedlm, serde, serde_json |

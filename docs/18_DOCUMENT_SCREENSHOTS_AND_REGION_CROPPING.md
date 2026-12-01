@@ -10,7 +10,7 @@ In real-world document processing, downstream consumers and enterprise workflows
 - **Human-in-the-Loop (HITL) Verification Snippets**: Generating focused image snippets around low-confidence fields for rapid human specialist verification in triage queues.
 
 ### Is It Possible to Support It?
-**Yes, completely and natively.** Because `docula` incorporates a pure-Rust rasterization pipeline (`tiny-skia` in `docula-preprocess`), **`oxipix`** for 64-byte aligned sovereign pixmaps and zero-copy sub-views, `oxipix` (until DOCULA-53) for computer vision operations, and normalized geometric primitives (`BoundingBox` in `docula-core`), taking full-page screenshots and slicing arbitrary spatial regions is a zero-FFI operation that integrates directly with memory-backed pixel buffers.
+**Yes, completely and natively.** Because `docula` incorporates a pure-Rust rasterization pipeline (`tiny-skia` in `docula-preprocess`), **`oxipix`** for computer vision operations, and normalized geometric primitives (`BoundingBox` in `docula-core`), taking full-page screenshots and slicing arbitrary spatial regions is a zero-FFI operation that integrates directly with memory-backed pixel buffers.
 
 ```mermaid
 flowchart TD
@@ -128,7 +128,7 @@ pub struct ImageCrop {
 ```
 
 ### 3.3 The `RegionCropper` Abstraction Trait
-Defined in `docula-core` and implemented in `docula-preprocess` with `oxipix` and `oxipix`:
+Defined in `docula-core` and implemented in `docula-preprocess` with `oxipix`:
 
 ```rust
 pub trait RegionCropper: Send + Sync {
