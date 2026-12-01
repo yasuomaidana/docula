@@ -10,7 +10,7 @@
 //! - Visual region extraction, binary masking, foreground isolation, and vectorization ([`VisualRegion`], [`VectorizedRegion`]).
 //! - Day 0 bridge to core region cropping abstractions ([`PdfRegionCropper`], [`DocumentVisualExtractor`]).
 //! - Composable image filter chain pipeline ([`ImageFilter`], [`PreprocessingFilterChain`]).
-//! - Pure-Rust computer vision enhancement via `oximedia-cv` ([`OxiMediaFilter`], [`OxiMediaDenoiseFilter`], [`OxiMediaStitcher`]).
+//! - Pure-Rust image enhancement on the `oxipix` kernels ([`ContrastFilter`], [`DenoiseFilter`], [`PageStitcher`]).
 //! - Hough transform text baseline deskewing with sub-degree accuracy ([`HoughDeskewFilter`]).
 //! - Adaptive local mean and Otsu binarization for shadow removal ([`AdaptiveBinarizeFilter`]).
 //! - SIMD-accelerated aspect ratio preserving image rescaler ([`SimdResizeFilter`], [`ResizeMode`]).
@@ -27,11 +27,11 @@ pub mod visual_region;
 pub use buffer::PageRasterBuffer;
 pub use error::PreprocessError;
 pub use filter::{
-    AdaptiveBinarizeFilter, DenoiseMode, HoughDeskewFilter, ImageFilter, MorphologyDenoiseConfig,
-    MorphologyOp, MorphologyShape, OxiMediaClaheFilter, OxiMediaDenoiseFilter, OxiMediaFilter,
-    OxiMediaLensUndistortFilter, OxiMediaMotionDeblurFilter, OxiMediaPerspectiveDewarpFilter,
-    OxiMediaStitcher, PreprocessedImage, PreprocessingFilterChain, ResizeMode, SimdResizeFilter,
-    UnsharpMaskConfig, compute_otsu_level, rgba_to_grayscale,
+    AdaptiveBinarizeFilter, ClaheFilter, ContrastFilter, DenoiseFilter, DenoiseMode,
+    HoughDeskewFilter, ImageFilter, LensUndistortFilter, MorphologyDenoiseConfig, MorphologyOp,
+    MorphologyShape, PageStitcher, PerspectiveDewarpFilter, PreprocessedImage,
+    PreprocessingFilterChain, ResizeMode, SimdResizeFilter, UnsharpMaskConfig, compute_otsu_level,
+    rgba_to_grayscale,
 };
 pub use office_raster::OfficeRasterizer;
 pub use raster::{DocumentVisualExtractor, PdfRegionCropper, Rasterizer, TinySkiaRasterizer};

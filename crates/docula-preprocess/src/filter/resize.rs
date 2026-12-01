@@ -1,7 +1,7 @@
 use super::ImageFilter;
 use crate::error::PreprocessError;
 use image::RgbaImage;
-use oximedia_cv::image::resize::{ResizeConfig, ResizeMethod, resize_image};
+use image::imageops::{FilterType, resize};
 
 /// Scaling strategy for [`SimdResizeFilter`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,7 +18,7 @@ pub enum ResizeMode {
     Scale { factor_x: f32, factor_y: f32 },
 }
 
-/// SIMD and GPU-accelerated image rescaler using `oximedia-cv`.
+/// Bilinear image rescaler on `image::imageops::resize`.
 ///
 /// Implements [`ImageFilter`] for high-throughput scaling without CPU bottlenecks.
 #[derive(Debug, Clone, Copy)]
@@ -163,20 +163,7 @@ impl ImageFilter for SimdResizeFilter {
             return Ok(());
         }
 
-        let config = ResizeConfig::new(dst_w, dst_h, ResizeMethod::Bilinear, 4);
-        let resized = resize_image(img.as_raw(), src_w, src_h, &config).map_err(|e| {
-            PreprocessError::ResizeFailure {
-                reason: e.to_string(),
-            }
-        })?;
-
-        let dst_image = RgbaImage::from_raw(dst_w, dst_h, resized).ok_or_else(|| {
-            PreprocessError::ResizeFailure {
-                reason: "failed to construct destination RGBA image from resized bytes".to_string(),
-            }
-        })?;
-
-        *img = dst_image;
+        *img = resize(img, dst_w, dst_h, FilterType::Triangle);
         Ok(())
     }
 }

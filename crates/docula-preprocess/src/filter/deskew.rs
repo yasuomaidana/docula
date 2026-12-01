@@ -1,9 +1,9 @@
 use super::ImageFilter;
 use super::binarize::{compute_otsu_level, rgba_to_grayscale};
 use crate::error::PreprocessError;
-use image::RgbaImage;
-use oximedia_cv::hough_transform::{HoughLineConfig, hough_lines};
-use oximedia_cv::transform::{AffineTransform, warp_affine_image};
+use image::{GrayImage, Luma, RgbaImage};
+use oxipix::imgproc::hough::hough_lines;
+use oxipix::imgproc::warp::warp_affine;
 use std::collections::HashMap;
 
 /// Hough transform based image deskew filter.
@@ -118,18 +118,22 @@ impl HoughDeskewFilter {
             .vote_threshold
             .unwrap_or_else(|| (width.min(height) / 8).clamp(30, 150));
 
-        let mut config = HoughLineConfig {
-            theta_resolution: std::f64::consts::PI / 180.0,
-            rho_resolution: 1.0,
-            vote_threshold: vote_thresh,
-            max_lines: 100,
+        // The foreground as a mask: every set pixel votes at one pixel and one degree resolution.
+        let mut mask = GrayImage::new(width, height);
+        for &(x, y) in &foreground_points {
+            mask.put_pixel(x as u32, y as u32, Luma([255]));
+        }
+        let strongest = |threshold| -> Vec<(f32, f32)> {
+            hough_lines(&mask, threshold)
+                .into_iter()
+                .take(100)
+                .collect()
         };
 
-        let mut lines = hough_lines(&foreground_points, width as usize, height as usize, &config);
+        let mut lines = strongest(vote_thresh);
         // Fallback: if no lines found and dynamic threshold was used, try lower threshold
         if lines.is_empty() && self.vote_threshold.is_none() && vote_thresh > 30 {
-            config.vote_threshold = 30;
-            lines = hough_lines(&foreground_points, width as usize, height as usize, &config);
+            lines = strongest(30);
         }
 
         if lines.is_empty() {
@@ -143,7 +147,7 @@ impl HoughDeskewFilter {
 
         let mut candidate_skews: Vec<f32> = lines
             .iter()
-            .map(|l| l.angle_degrees() as f32)
+            .map(|&(_rho, theta)| theta.to_degrees())
             .filter(|&a| a >= min_hough_angle && a <= max_hough_angle)
             .map(|a| a - 90.0)
             .collect();
@@ -214,46 +218,25 @@ impl ImageFilter for HoughDeskewFilter {
             && skew.abs() >= self.min_angle_threshold
         {
             let (width, height) = img.dimensions();
-            let correction_radians = (-skew).to_radians() as f64;
-            let cx = width as f64 / 2.0;
-            let cy = height as f64 / 2.0;
-
-            let forward = AffineTransform::rotation_around(correction_radians, cx, cy);
-            let inv = forward
-                .inverse()
-                .ok_or_else(|| PreprocessError::FilterExecution {
-                    filter: self.name(),
-                    reason: "singular affine transform matrix".to_string(),
-                })?;
-            let [[a, b, c], [d, e, f], _] = inv.as_matrix();
-
-            let mut warped = warp_affine_image(
-                img.as_raw(),
-                width as usize,
-                height as usize,
-                4,
-                [[a, b, c], [d, e, f]],
-                width as usize,
-                height as usize,
-            )
-            .map_err(|e| PreprocessError::FilterExecution {
-                filter: self.name(),
-                reason: e.to_string(),
-            })?;
+            // The correction rotates by `-skew` around the centre; `warp_affine` takes the map from the
+            // corrected picture back to the source, which is the rotation by `+skew`.
+            let (sin, cos) = skew.to_radians().sin_cos();
+            let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
+            let inverse = [
+                cos,
+                -sin,
+                cx - cos * cx + sin * cy,
+                sin,
+                cos,
+                cy - sin * cx - cos * cy,
+            ];
+            let mut warped = warp_affine(img, &inverse, (width, height));
 
             // Fill transparent border with white (255, 255, 255, 255)
-            for chunk in warped.as_chunks_mut::<4>().0 {
-                if chunk[3] == 0 {
-                    chunk[0] = 255;
-                    chunk[1] = 255;
-                    chunk[2] = 255;
-                    chunk[3] = 255;
-                }
+            for pixel in warped.pixels_mut().filter(|p| p[3] == 0) {
+                *pixel = image::Rgba([255, 255, 255, 255]);
             }
-
-            if let Some(new_img) = RgbaImage::from_raw(width, height, warped) {
-                *img = new_img;
-            }
+            *img = warped;
         }
 
         Ok(())

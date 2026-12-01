@@ -7,7 +7,7 @@ When a document page is classified as scanned or provided as a raw image, optica
 - Low contrast, uneven lighting, shadows, and watermarks.
 - Non-optimal resolution (DPI too low for fine tabular numerals or too high for neural inference throughput).
 
-To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with `oximedia-cv` (being replaced by the `oxipix` image-processing kernels, DOCULA-53), the **`oxipix` crate**, and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `image`).
+To adhere strictly to the zero-FFI, pure-Rust mandate, this module completely replaces legacy C++ dependencies (`pdfium`, `poppler`, `OpenCV`, `Leptonica`) with `oxipix` (being replaced by the `oxipix` image-processing kernels, DOCULA-53), the **`oxipix` crate**, and pure-Rust engines (`pdf_oxide`, `tiny-skia`, `image`).
 
 ```mermaid
 flowchart LR
@@ -16,10 +16,10 @@ flowchart LR
         PdfOxide --> Pixmap[64-Byte Aligned oxipix::FrameBuffer]
     end
 
-    subgraph Preprocessing["oximedia & oxipix Hardware Accelerated CV Pipeline"]
-        RawImg[oxipix FrameBuffer] --> Deskew["Deskew: Hough Line Transform (oximedia-cv / SIMD)"]
-        Deskew --> Binarize["Adaptive Binarization: Otsu & Bradley-Roth (oximedia-cv)"]
-        Binarize --> Morph["Morphological Cleaning & Shadow Suppression (oximedia-cv)"]
+    subgraph Preprocessing["oxipix & oxipix Hardware Accelerated CV Pipeline"]
+        RawImg[oxipix FrameBuffer] --> Deskew["Deskew: Hough Line Transform (oxipix / SIMD)"]
+        Deskew --> Binarize["Adaptive Binarization: Otsu & Bradley-Roth (oxipix)"]
+        Binarize --> Morph["Morphological Cleaning & Shadow Suppression (oxipix)"]
         Morph --> Resample["SIMD Rescaling & Normalization (oxipix / fast_image_resize)"]
         Resample --> ModelTensor["Normalized OCR-Ready Tensor Buffer"]
     end
@@ -33,7 +33,6 @@ flowchart LR
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oximedia-cv`** | `^0.2` | Current backend for morphological filters, adaptive thresholding and Hough transforms. Being replaced by `oxipix` kernels (DOCULA-53). | **100% Pure Rust** |
 | **`oxipix`** | `^0.1` | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | **`pdf_oxide`** | `^0.3` (features: `rendering`) | Sovereign pure-Rust PDF parser and `tiny-skia` based high-fidelity rasterizer. | **100% Pure Rust** |
 | **`fast_image_resize`** | `^5.0` | AVX2/AVX-512/NEON SIMD-accelerated image scaling and resampling with high edge preservation. | **100% Pure Rust** |
@@ -71,13 +70,13 @@ pub fn rasterize_pdf_page(pdf_bytes: &[u8], page_num: u32, target_dpi: f32) -> R
 }
 ```
 
-### 3.2 Deskewing via Hough Line Detection (`oximedia-cv`)
+### 3.2 Deskewing via Hough Line Detection (`oxipix`)
 
-Invoices with skewed text lines degrade character recognition and column bounding. The module estimates the dominant orientation angle using Hough line transformation on edge-detected text baselines and applies affine rotational correction directly via `oximedia-cv::transform::warp_affine_image` and `oxipix` SIMD buffers.
+Invoices with skewed text lines degrade character recognition and column bounding. The module estimates the dominant orientation angle using Hough line transformation on edge-detected text baselines and applies affine rotational correction directly via `oxipix::transform::warp_affine_image` and `oxipix` SIMD buffers.
 
-### 3.3 Pure-Rust Adaptive Binarization & Shadow Suppression (`oximedia-cv`)
+### 3.3 Pure-Rust Adaptive Binarization & Shadow Suppression (`oxipix`)
 
-To handle uneven lighting (e.g. mobile photo receipts with shadows), `oximedia`'s pure-Rust computer vision algorithms execute local Otsu or Bradley-Roth adaptive thresholding across sliding windows:
+To handle uneven lighting (e.g. mobile photo receipts with shadows), `oxipix`'s pure-Rust computer vision algorithms execute local Otsu or Bradley-Roth adaptive thresholding across sliding windows:
 1. Calculates local mean pixel intensity and variance without any C++ OpenCV FFI.
 2. Applies morphological opening/closing to eliminate salt-and-pepper noise while preserving delicate invoice borders and decimals.
 3. Produces high-contrast binary pixel matrices that maximize OCR CRNN character recognition accuracy.

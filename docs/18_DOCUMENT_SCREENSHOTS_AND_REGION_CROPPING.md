@@ -10,7 +10,7 @@ In real-world document processing, downstream consumers and enterprise workflows
 - **Human-in-the-Loop (HITL) Verification Snippets**: Generating focused image snippets around low-confidence fields for rapid human specialist verification in triage queues.
 
 ### Is It Possible to Support It?
-**Yes, completely and natively.** Because `docula` incorporates a pure-Rust rasterization pipeline (`tiny-skia` in `docula-preprocess`), **`oxipix`** for 64-byte aligned sovereign pixmaps and zero-copy sub-views, `oximedia-cv` (until DOCULA-53) for computer vision operations, and normalized geometric primitives (`BoundingBox` in `docula-core`), taking full-page screenshots and slicing arbitrary spatial regions is a zero-FFI operation that integrates directly with memory-backed pixel buffers.
+**Yes, completely and natively.** Because `docula` incorporates a pure-Rust rasterization pipeline (`tiny-skia` in `docula-preprocess`), **`oxipix`** for 64-byte aligned sovereign pixmaps and zero-copy sub-views, `oxipix` (until DOCULA-53) for computer vision operations, and normalized geometric primitives (`BoundingBox` in `docula-core`), taking full-page screenshots and slicing arbitrary spatial regions is a zero-FFI operation that integrates directly with memory-backed pixel buffers.
 
 ```mermaid
 flowchart TD
@@ -40,7 +40,6 @@ flowchart TD
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
 | **`oxipix`** | `^0.1` | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
-| **`oximedia-cv`** | `^0.2` | Morphological denoising and pixel manipulation. Being replaced by `oxipix` kernels (DOCULA-53). | **100% Pure Rust** |
 | `docula-core` | Workspace | Core geometry (`BoundingBox`), `ImageCrop` value object, and `RegionCropper` trait. | 100% Pure Rust |
 | `docula-preprocess`| Workspace | `PageRasterBuffer`, `tiny-skia` rasterization, and zero-copy sub-image slicing. | 100% Pure Rust |
 | `base64` | `^0.23` | Base64 serialization for JSON schema embedding. | 100% Pure Rust |
@@ -129,7 +128,7 @@ pub struct ImageCrop {
 ```
 
 ### 3.3 The `RegionCropper` Abstraction Trait
-Defined in `docula-core` and implemented in `docula-preprocess` with `oxipix` and `oximedia-cv`:
+Defined in `docula-core` and implemented in `docula-preprocess` with `oxipix` and `oxipix`:
 
 ```rust
 pub trait RegionCropper: Send + Sync {

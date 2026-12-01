@@ -1,20 +1,29 @@
 //! CLAHE (Contrast Limited Adaptive Histogram Equalization) and illumination normalization.
 
+use super::contrast::plane_op;
 use crate::error::PreprocessError;
 use crate::filter::ImageFilter;
 use image::RgbaImage;
-use oximedia_cv::image::filter::{BoxBlur, ImageFilter as OxiCvFilter};
-use oximedia_cv::image::histogram::{ClaheConfig, adaptive_histogram_equalization};
+use oxipix::imgproc::blur::box_blur;
+use oxipix::imgproc::clahe::clahe;
 use oxipix::mosaic::map_rgb_channels;
+
+/// Tile grid and clip limit of the CLAHE equalisation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClaheConfig {
+    pub tiles_x: u32,
+    pub tiles_y: u32,
+    pub clip_limit: f64,
+}
 
 /// CLAHE and illumination normalization filter.
 #[derive(Debug, Clone)]
-pub struct OxiMediaClaheFilter {
+pub struct ClaheFilter {
     pub clahe_config: ClaheConfig,
     pub background_division_radius: Option<usize>,
 }
 
-impl Default for OxiMediaClaheFilter {
+impl Default for ClaheFilter {
     fn default() -> Self {
         Self {
             clahe_config: ClaheConfig {
@@ -27,7 +36,7 @@ impl Default for OxiMediaClaheFilter {
     }
 }
 
-impl OxiMediaClaheFilter {
+impl ClaheFilter {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -53,9 +62,9 @@ impl OxiMediaClaheFilter {
     }
 }
 
-impl ImageFilter for OxiMediaClaheFilter {
+impl ImageFilter for ClaheFilter {
     fn name(&self) -> &'static str {
-        "OxiMediaClaheFilter"
+        "ClaheFilter"
     }
 
     fn apply(&self, img: &mut RgbaImage) -> Result<(), PreprocessError> {
@@ -64,7 +73,7 @@ impl ImageFilter for OxiMediaClaheFilter {
             return Err(PreprocessError::InvalidDimensions {
                 width,
                 height,
-                reason: "Dimensions must be non-zero for OxiMedia CLAHE".to_string(),
+                reason: "Dimensions must be non-zero for CLAHE".to_string(),
             });
         }
 
@@ -77,46 +86,28 @@ impl ImageFilter for OxiMediaClaheFilter {
         active_config.tiles_y = (height / 16).clamp(1, self.clahe_config.tiles_y);
 
         if let Some(radius) = self.background_division_radius {
-            let blur = BoxBlur::new(2 * radius + 1);
-            map_rgb_channels(img, |_c, chan, _w, _h| {
-                if let Ok(bg_estimate) = blur.apply(chan, width, height) {
-                    chan.iter()
-                        .zip(bg_estimate.iter())
-                        .map(|(&fg, &bg)| {
-                            let fg_f = f64::from(fg);
-                            let bg_f = f64::from(bg).max(1.0);
-                            ((fg_f / bg_f) * 220.0).clamp(0.0, 255.0) as u8
-                        })
-                        .collect()
-                } else {
-                    chan.to_vec()
-                }
+            // The window is `2 * radius + 1` wide; `box_blur` accepts a radius of at most 128.
+            let radius = radius.min(128) as u32;
+            map_rgb_channels(img, |_c, chan, w, h| {
+                let background = plane_op(chan, w, h, |plane| box_blur(plane, radius));
+                chan.iter()
+                    .zip(background.iter())
+                    .map(|(&fg, &bg)| {
+                        let fg_f = f64::from(fg);
+                        let bg_f = f64::from(bg).max(1.0);
+                        ((fg_f / bg_f) * 220.0).clamp(0.0, 255.0) as u8
+                    })
+                    .collect()
             });
         }
 
-        let mut clahe_err = None;
-        map_rgb_channels(
-            img,
-            |_c, chan, _w, _h| match adaptive_histogram_equalization(
-                chan,
-                width,
-                height,
-                &active_config,
-            ) {
-                Ok(equalized) => equalized,
-                Err(e) => {
-                    clahe_err = Some(e.to_string());
-                    chan.to_vec()
-                }
-            },
+        let (clip_limit, tiles) = (
+            active_config.clip_limit as f32,
+            (active_config.tiles_x, active_config.tiles_y),
         );
-
-        if let Some(err) = clahe_err {
-            return Err(PreprocessError::FilterExecution {
-                filter: self.name(),
-                reason: err,
-            });
-        }
+        map_rgb_channels(img, |_c, chan, w, h| {
+            plane_op(chan, w, h, |plane| clahe(plane, clip_limit, tiles))
+        });
 
         Ok(())
     }

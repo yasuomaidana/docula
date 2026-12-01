@@ -4,14 +4,14 @@
 //! persists them as fixtures, and validates the full pipeline stack:
 //! - PDF rendering at multiple DPIs via `pdf_oxide` & `tiny-skia`
 //! - Sub-region ROI cropping into PNG/JPEG
-//! - Pure-Rust computer vision enhancement via `OxiMediaFilter` and `OxiMediaStitcher`
+//! - Pure-Rust computer vision enhancement via `ContrastFilter` and `PageStitcher`
 //! - 1D/2D optical code detection and EPC financial payload decoding
 //! - End-to-end extraction through `DoculaPipeline`
 use rstest::{fixture, rstest};
 
 use docula::llm::MockLlmBackend;
 use docula::preprocess::{
-    ImageFilter, OxiMediaFilter, OxiMediaStitcher, PdfRegionCropper, Rasterizer, TinySkiaRasterizer,
+    ContrastFilter, ImageFilter, PageStitcher, PdfRegionCropper, Rasterizer, TinySkiaRasterizer,
 };
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::{FinancialQrPayload, OpticalCodeDetector, OpticalCodeType};
@@ -534,9 +534,7 @@ fn test_real_multipage_pdf_traversal() {
 }
 
 #[rstest]
-fn test_real_receipt_png_oximedia_cv_enhancement(
-    get_or_create_real_receipt_png: (PathBuf, Vec<u8>),
-) {
+fn test_real_receipt_png_enhancement(get_or_create_real_receipt_png: (PathBuf, Vec<u8>)) {
     let (png_path, png_bytes) = get_or_create_real_receipt_png;
     assert!(png_path.exists());
     assert!(!png_bytes.is_empty());
@@ -553,10 +551,10 @@ fn test_real_receipt_png_oximedia_cv_enhancement(
     }
     let orig_mean = (orig_lum / ((orig_w * orig_h) as u64)) as f32;
 
-    // Apply the OxiMedia pure-Rust CV filter
-    let filter = OxiMediaFilter::new().with_contrast(1.4);
-    assert_eq!(filter.name(), "OxiMediaCvFilter");
-    filter.apply(&mut rgba_img).expect("apply OxiMediaFilter");
+    // Apply the contrast filter
+    let filter = ContrastFilter::new().with_contrast(1.4);
+    assert_eq!(filter.name(), "ContrastFilter");
+    filter.apply(&mut rgba_img).expect("apply ContrastFilter");
 
     // Dimensions must be preserved
     assert_eq!(rgba_img.dimensions(), (orig_w, orig_h));
@@ -573,7 +571,7 @@ fn test_real_receipt_png_oximedia_cv_enhancement(
 }
 
 #[rstest]
-fn test_real_image_stitching_with_oximedia(get_or_create_real_receipt_png: (PathBuf, Vec<u8>)) {
+fn test_real_image_stitching(get_or_create_real_receipt_png: (PathBuf, Vec<u8>)) {
     let (_png_path, png_bytes) = get_or_create_real_receipt_png;
     let dyn_img = image::load_from_memory(&png_bytes).expect("decode real receipt PNG");
     let full_img = dyn_img.to_rgba8();
@@ -599,8 +597,8 @@ fn test_real_image_stitching_with_oximedia(get_or_create_real_receipt_png: (Path
         }
     }
 
-    // Stitch vertically using OxiMediaStitcher
-    let stitched = OxiMediaStitcher::stitch_vertical(&top_img, &bottom_img, overlap)
+    // Stitch vertically using PageStitcher
+    let stitched = PageStitcher::stitch_vertical(&top_img, &bottom_img, overlap)
         .expect("stitch real image segments");
 
     let expected_height = top_height + bottom_height - overlap;

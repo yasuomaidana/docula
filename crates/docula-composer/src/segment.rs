@@ -1,11 +1,11 @@
 use docula_core::{BoundingBox, DocumentSource};
-use docula_preprocess::filter::{OxiMediaClaheFilter, OxiMediaLensUndistortFilter};
+use docula_preprocess::filter::{ClaheFilter, LensUndistortFilter};
 use docula_preprocess::{ImageFilter, PageRasterBuffer, PreprocessError};
 use docula_vision_codes::OpticalCodeDetector;
-use image::{ImageFormat, RgbaImage};
-use oximedia_cv::contour::{ContourApprox, ContourConfig, ContourFinder};
-use oximedia_cv::fingerprint::phash::{compute_dhash, compute_phash};
-use oximedia_cv::instance_segmentation::{InstanceSegmenter, SegmentationConfig as OxiSegConfig};
+use image::{GrayImage, ImageFormat, Luma, RgbaImage};
+use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
+use oxipix::imgproc::contours::{Retrieval, bounding_rect, contour_area, find_contours};
+use oxipix::imgproc::hash::{dhash, phash};
 use oxipix::mosaic::unwarp_quad_rgba;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -129,22 +129,7 @@ impl MultiDocumentSegmenter {
         let canvas_area = f64::from(canvas_w) * f64::from(canvas_h);
         let min_area_px = (canvas_area * self.config.min_area_ratio) as u32;
 
-        let oxi_cfg = OxiSegConfig {
-            min_area_pixels: min_area_px.max(30),
-            max_instances: 32,
-            threshold: self.config.luminance_threshold,
-        };
-        let segmenter = InstanceSegmenter::new(oxi_cfg);
-        let masks = segmenter.segment(parent.as_raw(), canvas_w, canvas_h);
-
-        let candidate_bboxes: Vec<((u32, u32, u32, u32), f64)> = if !masks.is_empty() {
-            masks
-                .into_iter()
-                .map(|m| (m.bounding_box, f64::from(m.confidence)))
-                .collect()
-        } else {
-            self.detect_candidate_bboxes_via_contours(parent, canvas_w, canvas_h)
-        };
+        let candidate_bboxes = self.detect_candidate_bboxes(parent, min_area_px.max(30));
 
         let mut raw_subdocs = Vec::new();
         for ((x_min, y_min, x_max, y_max), confidence) in candidate_bboxes {
@@ -176,8 +161,8 @@ impl MultiDocumentSegmenter {
 
             let mut enhanced_img = rectified_img;
             if self.config.preprocess_subdocs {
-                let clahe = OxiMediaClaheFilter::default();
-                let lens = OxiMediaLensUndistortFilter::default();
+                let clahe = ClaheFilter::default();
+                let lens = LensUndistortFilter::default();
                 let _ = lens.apply(&mut enhanced_img);
                 let _ = clahe.apply(&mut enhanced_img);
             }
@@ -244,15 +229,10 @@ impl MultiDocumentSegmenter {
         reading_order: usize,
     ) -> SubDocumentIdentity {
         let (w, h) = img.dimensions();
-        let mut rgb_buf = Vec::with_capacity((w * h * 3) as usize);
-        for p in img.pixels() {
-            rgb_buf.push(p[0]);
-            rgb_buf.push(p[1]);
-            rgb_buf.push(p[2]);
-        }
-
-        let perceptual_hash = compute_phash(&rgb_buf, w, h, 8).unwrap_or(0);
-        let difference_hash = compute_dhash(&rgb_buf, w, h, 8).unwrap_or(0);
+        let luma = GrayImage::from_raw(w, h, oxipix::mosaic::rgba_to_luma_vec(img))
+            .expect("one luma byte per pixel");
+        let perceptual_hash = phash(&luma);
+        let difference_hash = dhash(&luma);
 
         let optical_identifier = if self.config.scan_optical_codes {
             self.code_detector
@@ -288,35 +268,52 @@ impl MultiDocumentSegmenter {
         }
     }
 
-    fn detect_candidate_bboxes_via_contours(
+    /// The picture as a mask: 255 where the luminance is above `luminance_threshold`.
+    fn luminance_mask(&self, img: &RgbaImage) -> GrayImage {
+        let thresh = self.config.luminance_threshold;
+        GrayImage::from_fn(img.width(), img.height(), |x, y| {
+            let p = img.get_pixel(x, y);
+            let luma = oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2]);
+            Luma([if luma > thresh { 255 } else { 0 }])
+        })
+    }
+
+    /// Boxes `(x_min, y_min, x_max, y_max)` of the bright regions of at least `min_area_px` pixels, largest
+    /// first and at most 32, each with the share of its box the region fills as confidence. When no region
+    /// is large enough, the outer contours of the mask are used instead.
+    fn detect_candidate_bboxes(
         &self,
         img: &RgbaImage,
-        w: u32,
-        h: u32,
+        min_area_px: u32,
     ) -> Vec<((u32, u32, u32, u32), f64)> {
-        let thresh = self.config.luminance_threshold;
-        let mut binary = Vec::with_capacity((w * h) as usize);
-
-        for p in img.pixels() {
-            let luma = oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2]);
-            binary.push(if luma > thresh { 255 } else { 0 });
+        let mask = self.luminance_mask(img);
+        let (_, mut regions) = connected_components_with_stats(&mask, Connectivity::Eight);
+        regions.retain(|r| r.area >= min_area_px);
+        regions.sort_by_key(|r| std::cmp::Reverse(r.area));
+        regions.truncate(32);
+        if regions.is_empty() {
+            return Self::detect_candidate_bboxes_via_contours(&mask);
         }
+        regions
+            .iter()
+            .map(|r| {
+                let (left, top, width, height) = r.bbox;
+                let fill = f64::from(r.area) / (f64::from(width) * f64::from(height));
+                (
+                    (left, top, left + width - 1, top + height - 1),
+                    fill.clamp(0.0, 1.0),
+                )
+            })
+            .collect()
+    }
 
-        let contour_cfg = ContourConfig {
-            approx: ContourApprox::Simple,
-            min_area: 50.0,
-            ..Default::default()
-        };
-        let finder = ContourFinder::with_config(contour_cfg);
-        let contours = finder.find_contours(&binary, w as usize, h as usize);
-
-        let mut bboxes = Vec::new();
-        for c in contours {
-            if c.is_hole {
-                continue;
-            }
-            if let Some((min_x, min_y, max_x, max_y)) = c.bounding_box() {
-                bboxes.push((
+    fn detect_candidate_bboxes_via_contours(mask: &GrayImage) -> Vec<((u32, u32, u32, u32), f64)> {
+        find_contours(mask, Retrieval::External)
+            .into_iter()
+            .filter(|c| !c.is_hole && contour_area(&c.points) >= 50.0)
+            .filter_map(|c| bounding_rect(&c.points))
+            .map(|(min_x, min_y, max_x, max_y)| {
+                (
                     (
                         min_x.max(0) as u32,
                         min_y.max(0) as u32,
@@ -324,10 +321,8 @@ impl MultiDocumentSegmenter {
                         max_y.max(0) as u32,
                     ),
                     0.80,
-                ));
-            }
-        }
-
-        bboxes
+                )
+            })
+            .collect()
     }
 }
