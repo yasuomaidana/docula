@@ -6,15 +6,19 @@
 //! and single-shot multi-document instance segmentation.
 
 pub mod builder;
+pub mod code_routing;
+pub mod config;
 pub mod error;
 pub mod exemplars;
 pub mod stages;
 
 pub use builder::DoculaPipelineBuilder;
+pub use code_routing::{CodeRouter, RoutedCodes};
+pub use config::PipelineConfig;
 pub use error::DoculaPipelineError;
 
 use docula_compliance::ComplianceRedactor;
-use docula_core::{DoculaConfig, DocumentSource, SpatialSpan};
+use docula_core::{DocumentSource, ImageCrop, SpatialSpan};
 use docula_exemplar::{ExemplarPool, FewShotPromptBuilder, TemplatePair};
 use docula_hitl::{TriageDecision, TriageGate, TriageItem, TriageQueue};
 use docula_ingest::{DocumentRouter, PageRoute};
@@ -28,59 +32,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::sync::Arc;
 use uuid::Uuid;
 
-/// Operational configuration parameters for [`DoculaPipeline`].
-#[derive(Clone, Debug)]
-pub struct PipelineConfig {
-    pub dpi: u32,
-    pub max_repair_attempts: usize,
-    pub min_token_confidence: f32,
-    pub enable_redaction: bool,
-    pub enable_vision_codes: bool,
-    pub enable_exemplars: bool,
-    /// Most exemplars a prompt carries (`1..=8`).
-    pub max_injected_exemplars: usize,
-    /// Directory of example documents with their expected JSON (`[exemplars] pool_directory`).
-    pub exemplar_directory: Option<std::path::PathBuf>,
-    pub enable_rag: bool,
-    pub validation_mode: ValidationMode,
-}
-
-impl Default for PipelineConfig {
-    fn default() -> Self {
-        Self {
-            dpi: 150,
-            max_repair_attempts: 3,
-            min_token_confidence: 0.85,
-            enable_redaction: true,
-            enable_vision_codes: true,
-            enable_exemplars: true,
-            max_injected_exemplars: 2,
-            exemplar_directory: None,
-            enable_rag: false,
-            validation_mode: ValidationMode::Strict,
-        }
-    }
-}
-
-impl PipelineConfig {
-    /// The pipeline settings a `Docula.toml` implies: DPI from `[ocr]`, the triage confidence from `[hitl]`
-    /// and the exemplar switches from `[exemplars]`; everything else keeps its default.
-    #[must_use]
-    pub fn from_docula_config(config: &DoculaConfig) -> Self {
-        Self {
-            dpi: config.ocr.dpi,
-            min_token_confidence: config.hitl.min_token_confidence,
-            enable_exemplars: config.exemplars.enabled,
-            max_injected_exemplars: config
-                .exemplars
-                .max_injected_exemplars
-                .clamp(1, docula_core::ExemplarConfig::MAX_INJECTED_EXEMPLARS),
-            exemplar_directory: config.exemplars.pool_directory.clone(),
-            ..Self::default()
-        }
-    }
-}
-
 /// End-to-end extraction result payload emitted by [`DoculaPipeline`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ExtractionResult<T> {
@@ -89,7 +40,10 @@ pub struct ExtractionResult<T> {
     pub data: Option<T>,
     pub raw_json: String,
     pub confidence: f32,
+    /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload.
     pub optical_codes: Vec<OpticalCodeResult>,
+    /// Crops of the codes tagged `@mask`, whose payload is not read.
+    pub masked_code_regions: Vec<ImageCrop>,
     pub formatted_text: String,
     pub repair_attempts: usize,
     pub routed_to_triage: bool,
@@ -239,11 +193,16 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let optical_codes = if self.config.enable_vision_codes {
+        let schema = schemars::schema_for!(T);
+        let detected = if self.config.enable_vision_codes {
             self.code_detector.detect(&buffer.image)?
         } else {
             Vec::new()
         };
+        let router = CodeRouter::new(self.config.qr_code_action, self.config.barcode_action)
+            .with_schema(&serde_json::to_value(&schema)?);
+        let routed = router.route(&mut buffer, &mut spans, detected)?;
+        let (optical_codes, masked_code_regions) = (routed.for_prompt, routed.masked);
 
         if self.config.enable_redaction {
             self.compliance_redactor
@@ -283,7 +242,6 @@ impl DoculaPipeline {
         let examples = self.examples_section(&layout_map);
         let prompt_context =
             build_prompt_context(&examples, &formatted_text, &optical_codes, &rag_context);
-        let schema = schemars::schema_for!(T);
         let (outcome, final_data, final_json, repair_attempts, domain_errors) = self
             .run_self_repair_loop::<T>(&prompt_context, &schema)
             .await?;
@@ -310,6 +268,7 @@ impl DoculaPipeline {
             raw_json: final_json,
             confidence,
             optical_codes,
+            masked_code_regions,
             formatted_text,
             repair_attempts,
             routed_to_triage,

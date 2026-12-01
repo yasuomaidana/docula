@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Optical codes are routed by schema tag: `@decode` passes the payload to the model and blacks out the pixels, `@mask` keeps the region as an image crop (`ExtractionResult::masked_code_regions`) and drops the payload, `@censor` and `@ignore` black out the pixels and pass nothing. Spans inside a code's box are always removed. Untagged codes follow `[compliance] unannotated_qr_code` and `unannotated_1d_barcode` through `PipelineConfig::{qr_code_action, barcode_action}`. New: `pipeline::CodeRouter`, `FieldDirective::Mask`, `DirectiveRegistry::iter`.
 - Optional few-shot prompting in `DoculaPipeline`: examples in `[exemplars] pool_directory` (`name.png|jpg|pdf` plus `name.json`) are preprocessed, OCR'd (PDFs rendered by `pdf_oxide`) and shown to the model as instruction, example OCR text, expected JSON, then the new document. With `enabled = false` or no examples the prompt is zero-shot and shorter. `max_injected_exemplars` is capped to 1..=8. New: `PipelineConfig::from_docula_config`, `DoculaPipelineBuilder::with_docula_config`, `DoculaPipeline::{load_exemplar_pool, with_configured_exemplars}`, `FewShotPromptBuilder::examples_section`, `ExemplarPool::{with_max_injected, max_injected, all}`, `MockLlmBackend::{prompts, last_user_prompt}`.
 
 ### Security
