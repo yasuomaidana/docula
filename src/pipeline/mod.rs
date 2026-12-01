@@ -258,7 +258,13 @@ impl DoculaPipeline {
             if self.config.validation_mode == ValidationMode::Permissive {
                 (false, Vec::new())
             } else {
-                self.evaluate_triage(&layout_map, &final_json, confidence, &domain_errors)
+                self.evaluate_triage(
+                    &layout_map,
+                    &buffer.image,
+                    &final_json,
+                    confidence,
+                    &domain_errors,
+                )
             };
 
         Ok(ExtractionResult {
@@ -400,6 +406,7 @@ impl DoculaPipeline {
     fn evaluate_triage(
         &self,
         layout_map: &SpatialLayoutMap,
+        page: &image::RgbaImage,
         final_json: &str,
         confidence: f32,
         domain_errors: &[ValidationError],
@@ -415,12 +422,20 @@ impl DoculaPipeline {
                     reasons: reasons.clone(),
                     spatial_layout: layout_map.clone(),
                     confidence,
+                    artifact_png: encode_png(page),
                 };
                 self.triage_queue.enqueue(triage_item);
                 (true, reasons)
             }
         }
     }
+}
+
+/// The page as PNG bytes, for the reviewer and the archive; `None` if it cannot be encoded.
+fn encode_png(page: &image::RgbaImage) -> Option<Vec<u8>> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    page.write_to(&mut bytes, image::ImageFormat::Png).ok()?;
+    Some(bytes.into_inner())
 }
 
 fn append_repair_feedback(user_prompt: &mut String, domain_errors: &[ValidationError]) {
