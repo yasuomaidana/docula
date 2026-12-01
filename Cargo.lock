@@ -3598,7 +3598,7 @@ dependencies = [
 [[package]]
 name = "oxipix"
 version = "0.1.0"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=0973d985e0c375d6de16b94fd53649997d3fe2e2#0973d985e0c375d6de16b94fd53649997d3fe2e2"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=584a62c4f62d592c20aa63af0a9f95e52cf4e382#584a62c4f62d592c20aa63af0a9f95e52cf4e382"
 dependencies = [
  "image",
  "num-complex",

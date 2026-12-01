@@ -13,7 +13,7 @@ pdf_oxide = { version = "0.3", features = ["rendering"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 thiserror = { version = "2.0" }
 base64 = { version = "0.23" }
-oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "0973d985e0c375d6de16b94fd53649997d3fe2e2", default-features = false, features = ["mosaic", "vectorize", "imgproc"] }
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "584a62c4f62d592c20aa63af0a9f95e52cf4e382", default-features = false, features = ["mosaic", "vectorize", "imgproc"] }
 
 [dev-dependencies]
 rstest = "0.28.0"
