@@ -4,6 +4,7 @@ use docula::compliance::EphemeralStore;
 use docula::exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair};
 use docula::llm::{LlmBackend, LlmBackendKind, LlmError, MockLlmBackend, RemoteLlmBackend};
 use docula::ocr::SpatialLayoutMap;
+use docula::pipeline::sanitize::MASK;
 use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
 use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
 use rstest::rstest;
@@ -101,12 +102,17 @@ const IBAN: &str = "ES1234567890123456789012";
 const TAX_ID: &str = "XAXX010101000";
 
 fn exemplar() -> TemplatePair {
+    exemplar_with_vendor("Acme Corp GmbH")
+}
+
+/// The exemplar of [`exemplar`] with `vendor` as its first line of text and as the JSON vendor.
+fn exemplar_with_vendor(vendor: &str) -> TemplatePair {
     let span = |text: &str, y: f32| {
         let bbox = BoundingBox::from_coords(0.1, y, 0.9, y + 0.05).expect("box");
         SpatialSpan::new(text.to_string(), bbox, 0, 1.0).expect("span")
     };
     let spans = vec![
-        span("Acme Corp GmbH", 0.1),
+        span(vendor, 0.1),
         span(IBAN, 0.2),
         span(&format!("RFC {TAX_ID}"), 0.3),
         span("TOTAL 110", 0.4),
@@ -123,7 +129,7 @@ fn exemplar() -> TemplatePair {
         source_artifact_path: None,
         spatial_layout: SpatialLayoutMap::from_spans(spans, (100, 100)),
         ground_truth_json: serde_json::json!({
-            "vendor": "Acme Corp GmbH",
+            "vendor": vendor,
             "iban": IBAN,
             "tax_id": TAX_ID,
             "total": 110.0,
@@ -180,6 +186,33 @@ fn pii_is_masked_while_boxes_and_keys_stay() {
             .expect("json")
             .contains(IBAN),
         "input untouched"
+    );
+}
+
+/// Lowercasing these characters changes the length of the text in bytes ('İ' and the Ohm sign become
+/// shorter or longer), which must not stop a name next to them from being masked.
+#[rstest]
+#[case::dotted_capital_i("\u{130} Acme Corp GmbH", "Acme Corp")]
+#[case::kelvin_sign("\u{212A} Acme Corp GmbH", "Acme Corp")]
+#[case::ohm_sign("\u{2126} Acme Corp GmbH", "Acme Corp")]
+#[case::name_with_dotted_i("\u{130}STANBUL LTD GmbH", "\u{130}stanbul Ltd")]
+#[case::plain_other_case("ACME CORP GmbH", "Acme Corp")]
+fn a_name_is_masked_whatever_the_length_of_its_lowercase_neighbours(
+    #[case] vendor: &str,
+    #[case] name: &str,
+) {
+    let masked = ExemplarSanitizer::default()
+        .with_names([name.to_string()])
+        .sanitize(&exemplar_with_vendor(vendor));
+    let shown = serde_json::to_string(&masked).expect("json");
+    assert!(
+        !shown.to_lowercase().contains(&name.to_lowercase()),
+        "`{name}` survived: {shown}"
+    );
+    assert!(shown.contains(MASK));
+    assert!(
+        shown.contains("GmbH"),
+        "the rest of the text stays: {shown}"
     );
 }
 

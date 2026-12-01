@@ -64,14 +64,9 @@ impl ExemplarSanitizer {
             .map(|token| if self.is_pii(token) { MASK } else { token })
             .collect::<Vec<_>>()
             .join(" ");
-        self.names.iter().fold(masked, |text, name| {
-            let lower = text.to_lowercase();
-            let needle = name.to_lowercase();
-            match lower.find(&needle) {
-                Some(_) if lower.len() == text.len() => replace_ignore_case(&text, &lower, &needle),
-                _ => text,
-            }
-        })
+        self.names
+            .iter()
+            .fold(masked, |text, name| mask_name(&text, name))
     }
 
     fn mask_json(&self, value: &Value) -> Value {
@@ -110,16 +105,44 @@ impl ExemplarSanitizer {
     }
 }
 
-/// `text` with every occurrence of `needle` (already lowercase) replaced by [`MASK`], matching without
-/// regard to case; `lower` is `text` in lowercase and has the same byte length.
-fn replace_ignore_case(text: &str, lower: &str, needle: &str) -> String {
+/// `text` with every occurrence of `name` replaced by [`MASK`], matching without regard to case.
+///
+/// The match runs over the characters of the original text and compares their lowercase forms with the
+/// lowercase form of `name`. It never assumes the lowercase text has the same length in bytes as the
+/// original (`İ`, the Kelvin sign and the Ohm sign do not), so such characters cannot hide a name.
+fn mask_name(text: &str, name: &str) -> String {
+    let needle: Vec<char> = name.chars().flat_map(char::to_lowercase).collect();
+    if needle.is_empty() {
+        return text.to_string();
+    }
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    while let Some(found) = lower[at..].find(needle) {
-        out.push_str(&text[at..at + found]);
-        out.push_str(MASK);
-        at += found + needle.len();
+    while let Some(next) = text[at..].chars().next() {
+        if let Some(len) = matched_len(&text[at..], &needle) {
+            out.push_str(MASK);
+            at += len;
+        } else {
+            out.push(next);
+            at += next.len_utf8();
+        }
     }
-    out.push_str(&text[at..]);
     out
+}
+
+/// Length in bytes of the start of `text` whose lowercase form is exactly `needle`, if there is one. A
+/// character whose lowercase form would end past the end of `needle` does not match.
+fn matched_len(text: &str, needle: &[char]) -> Option<usize> {
+    let mut matched = 0;
+    for (index, c) in text.char_indices() {
+        for lower in c.to_lowercase() {
+            if needle.get(matched) != Some(&lower) {
+                return None;
+            }
+            matched += 1;
+        }
+        if matched == needle.len() {
+            return Some(index + c.len_utf8());
+        }
+    }
+    None
 }
