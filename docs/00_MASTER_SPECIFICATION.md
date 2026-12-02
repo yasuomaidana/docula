@@ -15,12 +15,12 @@ flowchart TD
     subgraph Step1["Step 1: Ingestion, Preprocessing & Spatial Layout Reconstruction"]
         InputDoc["Raw Document (PDF / Image / Video / Batch)"]
         Ingest["Ingestion & Routing (lopdf / pdf_oxide)"]
-        Preprocess["Pure-Rust Preprocessing & CV (oximedia / tiny-skia / fast_image_resize)"]
+        Preprocess["Pure-Rust Preprocessing & CV (oxipix / tiny-skia / image)"]
         OCR["PP-OCRv6 DBNet & CRNN (rusto-rs / ocrs)"]
         Codes["Pure-Rust Optical Code Extraction: QR & 1D Barcodes (rxing)"]
         SpatialAgg["Spatial Layout Map & Reading-Order Aggregator"]
-        Crops["Document Screenshots & Region Cropping Engine (oximedia)"]
-        Stitch["Multi-Image Keypoint Stitching & Seam Blending (oximedia)"]
+        Crops["Document Screenshots & Region Cropping Engine (oxipix)"]
+        Stitch["Multi-Image Keypoint Stitching & Seam Blending (oxipix)"]
         
         InputDoc --> Ingest
         Ingest -->|Born-Digital PDF| SpatialAgg
@@ -56,10 +56,10 @@ flowchart TD
 1. **Step 1: Deterministic Spatial Reconstruction & Visual Extraction**
    - Ingests raw multi-modal inputs without external C/C++ libraries.
    - Deconstructs born-digital PDFs or rasterizes scanned documents via pure-Rust engines (`pdf_oxide`, `tiny-skia`).
-   - Normalizes images using **`oximedia`** (pure-Rust OpenCV and FFmpeg alternative): Hough deskewing, Otsu/Bradley-Roth adaptive binarization, morphological filtering, and SIMD resizing.
-   - Multi-photo camera captures are seamlessly stitched using `oximedia` pure-Rust FAST/ORB keypoints and RANSAC homography.
+   - Normalizes images using **`oxipix`** (pure-Rust OpenCV and FFmpeg alternative): Hough deskewing, Otsu/Bradley-Roth adaptive binarization, morphological filtering, and SIMD resizing.
+   - Multi-photo camera captures are seamlessly stitched using `oxipix` pure-Rust FAST/ORB keypoints and RANSAC homography.
    - Detects and recognizes text tokens across 50+ languages using PP-OCRv6 neural architectures (`rusto-rs`).
-   - Slices full-page screenshots and spatial region-of-interest (ROI) image crops (`ImageCrop` for signatures, seals, logos, stamps) via `oximedia`.
+   - Slices full-page screenshots and spatial region-of-interest (ROI) image crops (`ImageCrop` for signatures, seals, logos, stamps) via `oxipix`.
    - Scans 1D and 2D optical barcodes/QR codes (`rxing`).
    - Clusters reading order into a unified 2D-aligned `SpatialLayoutMap` using the in-tree spatial clustering in `docula-ocr`.
 
@@ -81,7 +81,7 @@ flowchart TD
 
 | Component / Crate | Upstream Repository | Architectural Role in `docula` | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oximedia-cv`** | crates.io | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). Being replaced by `oxipix` kernels (DOCULA-53). | 100% Pure Rust |
+| **`oxipix`** | crates.io | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
 | **`candle`** | [`huggingface/candle`](https://github.com/huggingface/candle) | Pure-Rust Hugging Face tensor and LLM inference engine. | 100% Pure Rust |
 | **`tract`** | [`sonos/tract`](https://github.com/sonos/tract) | Pure-Rust neural runtime engine. | 100% Pure Rust |
 | **`embedag_rag`** | [`embedag`](https://github.com/cool-japan/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
@@ -100,13 +100,13 @@ The technical specification is organized into the following single-responsibilit
 | **[01. Development Plan & Roadmap](01_DEVELOPMENT_PLAN.md)** | Phased monorepo roadmap, single-responsibility tickets, acceptance criteria & test scenarios | Engineering execution roadmap |
 | **[02. Design Patterns & Architecture](02_DESIGN_PATTERNS_AND_ARCHITECTURE.md)** | Rust design patterns evaluation, crate topology, consumer integration & justification | docula monorepo design, diesel-cte-ext |
 | **[03. Ingestion and Intelligent Routing](03_INGESTION_AND_ROUTING.md)** | PDF parsing, text-vs-image routing, multi-file and multi-page batch handling | pdf_oxide, lopdf, image, rayon |
-| **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, SIMD resizing | oximedia, pdf_oxide, fast_image_resize, tiny-skia |
+| **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, resizing | oxipix, pdf_oxide, image, tiny-skia |
 | **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Multi-lingual text detection (DBNet) & recognition (CRNN), 50 languages, spatial mapping | rusto-rs (PP-OCRv6), ocrs, rayon |
 | **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, rig-core |
 | **[07. Structured Extraction and Constrained Decoding](07_STRUCTURED_EXTRACTION_AND_CONSTRAINED_DECODING.md)** | Compile-time schema extraction, logits processors, DFA token masking, self-repair loops | schemars, typedlm, serde, serde_json |
 | **[08. End-to-End Invoice Example](08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md)** | Complete Rust code walkthrough using InvoiceData, custom schemas, and multi-image processing | End-to-end integration and API consumption |
-| **[09. Benchmark & Crate Comparison](09_BENCHMARK_AND_COMPARISON.md)** | Deep-dive crate review, zero-FFI audit, latency profiles, and comparison vs. Python/C++ stacks | oximedia-cv, candle, tract, embedag_rag, oxrdf, diesel-cte-ext |
-| **[10. Image Stitching & Overlap Deduplication](10_IMAGE_STITCHING_AND_DEDUPLICATION.md)** | Pure-Rust visual keypoint stitching (FAST/RANSAC) and fuzzy spatial text overlap reconciliation | oximedia, imageproc, strsim, rayon |
+| **[09. Benchmark & Crate Comparison](09_BENCHMARK_AND_COMPARISON.md)** | Deep-dive crate review, zero-FFI audit, latency profiles, and comparison vs. Python/C++ stacks | oxipix, candle, tract, embedag_rag, oxrdf, diesel-cte-ext |
+| **[10. Image Stitching & Overlap Deduplication](10_IMAGE_STITCHING_AND_DEDUPLICATION.md)** | Pure-Rust visual keypoint stitching (FAST/RANSAC) and fuzzy spatial text overlap reconciliation | oxipix, imageproc, strsim, rayon |
 | **[11. RAG & Large Document Retrieval](11_RAG_AND_LARGE_DOCUMENT_RETRIEVAL.md)** | Verified RAG (`embedag_rag::VerifiedRagEngine`) and Document Knowledge Graphs | embedag-rag, oxrdf, candle-core, hnsw_rs |
 | **[12. Few-Shot & Exemplar Management](12_FEW_SHOT_AND_EXEMPLAR_MANAGEMENT.md)** | Dual-stage exemplar retrieval, recursive template lineage trees via diesel-cte-ext | docula-exemplar, diesel-cte-ext, hnsw_rs |
 | **[13. Human-in-the-Loop & Active Learning](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md)** | Triage gates, immutable correction triad capture, recursive version DAGs via diesel-cte-ext | docula-hitl, diesel-cte-ext, testcontainers |
@@ -114,7 +114,7 @@ The technical specification is organized into the following single-responsibilit
 | **[15. Consumer Configuration & TOML Strategy](15_CONSUMER_CONFIGURATION_AND_TOML.md)** | In-memory safe defaults, DoculaConfig builder, custom TOML paths, embedded app configuration | docula-core, toml, serde |
 | **[16. Multi-Lingual OCR & Language Asset Management](16_MULTI_LINGUAL_OCR_AND_ASSET_MANAGEMENT.md)** | 50+ script handling, ocr-latin vs ocr-multilingual feature gating, mmap2 zero-copy memory mapping | docula-ocr, rusto-rs, ocrs, memmap2 |
 | **[17. Pure-Rust Optical Code Extraction](17_OPTICAL_CODE_EXTRACTION.md)** | Zero-FFI QR & 1D barcode detection (rxing), financial QR standards (EPC, Swiss QR), /// @decode directive | docula-vision-codes, rxing, image |
-| **[18. Document Screenshots & Region Cropping](18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md)** | Full-page raster captures, BoundingBox ROI cropping (ImageCrop), sub-image slicing with oximedia | docula-preprocess, oximedia, tiny-skia |
+| **[18. Document Screenshots & Region Cropping](18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md)** | Full-page raster captures, BoundingBox ROI cropping (ImageCrop), sub-image slicing with oxipix | docula-preprocess, oxipix, tiny-skia |
 | **[19. Ofimatic & Office Suite Ingestion](19_OFIMATIC_OFFICE_SUITE_INGESTION.md)** | Pure-Rust office document ingestion (.xlsx, .docx, .pptx, .ods, .odt, .csv, .tsv) | docula-ingest, zip, quick-xml, csv |
 | **[20. Pipeline Ergonomics & Document Identifier Inference](20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md)** | Dual ingestion workflows, deterministic document ID inference | docula-core, docula |
 
@@ -134,11 +134,11 @@ local-candle     = ["dep:candle-core", "dep:candle-transformers"] # Hugging Face
 local-onnx       = ["dep:tract-core", "dep:tract-onnx"] # Pure-Rust ONNX execution
 
 # Computer Vision & Preprocessing
-cv-oximedia      = ["dep:oximedia"]                   # Pure-Rust OpenCV/FFmpeg vision filters & stitching
+cv-oxipix      = ["dep:oxipix"]                   # Pure-Rust OpenCV/FFmpeg vision filters & stitching
 
 # Optional Advanced Vision (Milestone 7)
 vision-codes     = ["dep:docula-vision-codes"]        # Pure-Rust QR and 1D barcode scanning (rxing)
-vision-crops     = ["dep:oximedia", "image/png"]      # Full-page screenshots & sub-image ROI cropping
+vision-crops     = ["dep:oxipix", "image/png"]      # Full-page screenshots & sub-image ROI cropping
 
 # Optional Retrieval, Knowledge Graphs & Active Learning
 rag              = ["dep:docula-rag", "dep:oxrdf"]    # Verified RAG & Document Knowledge Graph
@@ -161,7 +161,7 @@ ocr-latin-fast   = ["ocrs"]                           # Pure-Rust Latin OCR via 
 1. **Pure Rust Sovereignty (Zero-FFI):** No C/C++ compilation steps, no `libtesseract`, `libleptonica`, `libpoppler`, `libzbar`, `opencv`, or `llama.cpp` dynamic linking. Built on pure-Rust ecosystems (`fail0 + Clippy0` enforced).
 2. **Memory Safety & Parallelism:** Concurrency via `rayon` and `tokio`, avoiding unsafe foreign pointer manipulations.
 3. **Deterministic Type Safety & Compliance:** Output is mathematically guaranteed to deserialize into the target Rust structure with deterministic PII sanitization.
-4. **Visual & Region Extraction Fidelity:** Native zero-copy sub-image views and full-page raster snapshots via `oximedia` with strict compliance precedence over censored pixels.
+4. **Visual & Region Extraction Fidelity:** Native zero-copy sub-image views and full-page raster snapshots via `oxipix` with strict compliance precedence over censored pixels.
 5. **Recursive Relational Integrity:** Hierarchical document ASTs and active learning correction lineage graphs are queried deterministically using recursive Common Table Expressions via `diesel-cte-ext`.
 6. **Mandatory Containerized Persistence Verification:** All persistent storage layers (cold archives, databases, vector indices, external storage engines) are verified with real throwaway containers using [Testcontainers for Rust](https://rust.testcontainers.org). Mocking persistence in integration tests without real containerized verification is strictly prohibited.
 

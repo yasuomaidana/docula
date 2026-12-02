@@ -6,7 +6,7 @@
 embeddable Rust library crate (`docula`) and as an autonomous CLI utility (`docula-cli`).
 
 To guarantee zero circular dependencies, high maintainability, fast incremental compilation, and strict encapsulation,
-the codebase is partitioned into 13 crates organized across 6 hierarchical layers, standardizing on pure-Rust open-source crates (`candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxrdf`, `oxipix`, and `oximedia-cv` until its replacement by `oxipix` lands in DOCULA-53; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
+the codebase is partitioned into 13 crates organized across 6 hierarchical layers, standardizing on pure-Rust open-source crates (`candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxrdf`, `oxipix`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
 
 ### Monorepo Crate Topology (Directed Acyclic Graph)
 
@@ -17,7 +17,7 @@ flowchart TD
     end
 
     subgraph Layer1["Layer 1: Low-Level Processing, Computer Vision & Schema"]
-        PRE["docula-preprocess<br/>(oximedia CV, tiny-skia, Deskew, Binarize, Stitching, Region Crops)"]
+        PRE["docula-preprocess<br/>(oxipix CV, tiny-skia, Deskew, Binarize, Stitching, Region Crops)"]
         CODES["docula-vision-codes<br/>(rxing Barcode/QR Spatial Mapper)"]
         SCHEMA["docula-schema<br/>(schemars AST, typedlm DFA Masking)"]
     end
@@ -78,7 +78,7 @@ The crates must be created in strict topological order to guarantee zero circula
 
 1. **`docula-core`**: Core primitives, `BoundingBox`, `Point`, `ImageCrop`, `RegionCropper`, `DocumentSource`,
    `NonStored<T>`, `DoculaConfig`, and foundational traits (`LlmBackend`, `OcrEngine`, `DocuValidate`).
-2. **`docula-preprocess`**: Pure-Rust image processing and computer vision via **`oximedia`**, `tiny-skia` rasterization bridge, Hough deskew, adaptive binarization, SIMD scaling, FAST/RANSAC keypoint stitching, sub-image region slicing and page screenshot extraction.
+2. **`docula-preprocess`**: Pure-Rust image processing and computer vision via **`oxipix`**, `tiny-skia` rasterization bridge, Hough deskew, adaptive binarization, SIMD scaling, FAST/RANSAC keypoint stitching, sub-image region slicing and page screenshot extraction.
 3. **`docula-vision-codes`**: Pure-Rust QR and 1D barcode detection via `rxing` and spatial coordinate mapping.
 4. **`docula-schema`**: `schemars` JSON Schema AST reflection, `typedlm` DFA state machine compiler, and logits masking.
 5. **`docula-ingest`**: PDF object inspection via `lopdf`, digital vs. raster routing heuristics, born-digital extraction.
@@ -104,8 +104,8 @@ zero-cost abstractions, traits, and strict memory safety.
 | **Inference Engines** | **Strategy Pattern** | Allows swapping between pure-Rust Hugging Face (`candle`), ONNX (`tract`), or mock backends without touching pipeline logic. Supports both static monomorphization and dynamic dispatch. | `pub trait LlmBackend: Send + Sync { async fn complete(...) }`, `CandleBackend`, `TractBackend`. |
 | **Pipeline Configuration** | **Builder Pattern** | Prevents parameter explosion and allows fluent, validated pipeline setup with sensible defaults (DPI, thresholds, feature toggles). | `DoculaPipelineBuilder::new().with_dpi(300).with_deskew(true).build()?` with terminal validation. |
 | **Developer API Surface** | **Facade Pattern** | Hides the complexity of 11 underlying sub-crates behind a single ergonomic one-liner (`docula::extract_structure::<T>()`). | `docula::extract_structure::<T>(&source, &backend)` coordinating ingestion, OCR, schema, and LLM steps. |
-| **Image Preprocessing Filters** | **Chain of Responsibility / Pipeline Pattern** | Decouples distinct image transformations (deskew, binarization, SIMD resize, pixel blackout) into modular, independently testable filters that process pixels sequentially via **`oximedia`**. | `pub trait ImageFilter { fn apply(&self, img: &mut RgbaImage) -> Result<()>; }`, `FilterChain`. |
-| **Visual Region Cropping & Screenshots** | **Flyweight / Sub-Image Memory View Pattern** | Allows taking full-page screenshots and cropping arbitrary spatial ROIs (signatures, seals, logos) without cloning entire page pixmaps in memory until export using **`oximedia`** pixel buffers. | `image::GenericImageView::view`, `PageRasterBuffer::crop_region`, `pub struct ImageCrop`. |
+| **Image Preprocessing Filters** | **Chain of Responsibility / Pipeline Pattern** | Decouples distinct image transformations (deskew, binarization, SIMD resize, pixel blackout) into modular, independently testable filters that process pixels sequentially via **`oxipix`**. | `pub trait ImageFilter { fn apply(&self, img: &mut RgbaImage) -> Result<()>; }`, `FilterChain`. |
+| **Visual Region Cropping & Screenshots** | **Flyweight / Sub-Image Memory View Pattern** | Allows taking full-page screenshots and cropping arbitrary spatial ROIs (signatures, seals, logos) without cloning entire page pixmaps in memory until export using **`oxipix`** pixel buffers. | `image::GenericImageView::view`, `PageRasterBuffer::crop_region`, `pub struct ImageCrop`. |
 | **JSON Schema to DFA Logits Masking** | **Visitor & Interpreter Pattern** | Traverses complex recursive JSON Schema ASTs (`schemars::schema_for!`) to construct a deterministic finite automaton state machine that interprets schema rules into logits masks during token sampling. | `SchemaVisitor` traversing JSON schema nodes to generate `DfaStateMachine` transitions. |
 | **Domain Validation & Self-Repair** | **Template Method / Active Repair Loop Pattern** | The framework defines the fixed algorithmic skeleton (Deserialize -> Check Invariants -> If Err, build targeted repair prompt -> Re-infer -> Validate up to $N$ retries), while the user struct supplies the hook. | `pub trait DocuValidate { fn validate(&self) -> Result<(), ValidationError>; }`, repair loop runner. |
 | **Large Document RAG & Verification** | **Multi-Tiered Verification & Graph Pattern** | Splits retrieval into verified cited chunks via `embedag_rag::VerifiedRagEngine`, and GraphRAG over an `oxrdf` knowledge graph. | `embedag_rag::VerifiedRagEngine`, `oxrdf::Triple`. |

@@ -1,7 +1,7 @@
 use super::ImageFilter;
 use super::binarize::AdaptiveBinarizeFilter;
 use super::deskew::HoughDeskewFilter;
-use super::oximedia::{OxiMediaClaheFilter, OxiMediaDenoiseFilter, OxiMediaFilter};
+use super::enhance::{ClaheFilter, ContrastFilter, DenoiseFilter};
 use super::preprocessed::PreprocessedImage;
 use crate::error::PreprocessError;
 use image::RgbaImage;
@@ -32,12 +32,12 @@ impl PreprocessingFilterChain {
     /// Creates a pre-configured standard document OCR pipeline.
     ///
     /// Pipeline order:
-    /// 1. [`OxiMediaFilter`]: Sovereign contrast and luminance normalization.
+    /// 1. [`ContrastFilter`]: Sovereign contrast and luminance normalization.
     /// 2. [`HoughDeskewFilter`]: Affine rotational correction for tilted baselines.
     #[must_use]
     pub fn default_ocr_pipeline() -> Self {
         Self::new()
-            .with_filter(OxiMediaFilter::new())
+            .with_filter(ContrastFilter::new())
             .with_filter(HoughDeskewFilter::new())
     }
 
@@ -45,16 +45,16 @@ impl PreprocessingFilterChain {
     /// high noise, low contrast, out-of-focus blur, and uneven scanner illumination.
     ///
     /// Pipeline order:
-    /// 1. [`OxiMediaDenoiseFilter`]: Salt-and-pepper and scanner speckle removal via morphology.
-    /// 2. [`OxiMediaFilter`]: Contrast expansion and unsharp mask edge restoration.
+    /// 1. [`DenoiseFilter`]: Salt-and-pepper and scanner speckle removal via morphology.
+    /// 2. [`ContrastFilter`]: Contrast expansion and unsharp mask edge restoration.
     /// 3. [`HoughDeskewFilter`]: Affine rotational deskewing.
     /// 4. [`AdaptiveBinarizeFilter`]: Local window adaptive thresholding for shadow removal.
     #[must_use]
     pub fn robust_degraded_document_pipeline() -> Self {
         Self::new()
-            .with_filter(OxiMediaDenoiseFilter::full_restoration(1))
+            .with_filter(DenoiseFilter::full_restoration(1))
             .with_filter(
-                OxiMediaFilter::new()
+                ContrastFilter::new()
                     .with_contrast(1.3)
                     .with_unsharp_mask(1.0, 1.2, 2.0),
             )
@@ -67,17 +67,17 @@ impl PreprocessingFilterChain {
     /// sensor noise, and slight skew.
     ///
     /// Pipeline order:
-    /// 1. [`OxiMediaClaheFilter`]: CLAHE tile contrast equalization + box blur background illumination leveling.
-    /// 2. [`OxiMediaDenoiseFilter`]: Salt-and-pepper and crease noise removal via morphology.
-    /// 3. [`OxiMediaFilter`]: Unsharp mask edge restoration and contrast tuning.
+    /// 1. [`ClaheFilter`]: CLAHE tile contrast equalization + box blur background illumination leveling.
+    /// 2. [`DenoiseFilter`]: Salt-and-pepper and crease noise removal via morphology.
+    /// 3. [`ContrastFilter`]: Unsharp mask edge restoration and contrast tuning.
     /// 4. [`HoughDeskewFilter`]: Sub-degree text baseline deskewing.
     #[must_use]
     pub fn bad_shape_reconstruction_pipeline() -> Self {
         Self::new()
-            .with_filter(OxiMediaClaheFilter::default())
-            .with_filter(OxiMediaDenoiseFilter::full_restoration(1))
+            .with_filter(ClaheFilter::default())
+            .with_filter(DenoiseFilter::full_restoration(1))
             .with_filter(
-                OxiMediaFilter::new()
+                ContrastFilter::new()
                     .with_contrast(1.25)
                     .with_unsharp_mask(1.0, 1.2, 2.0),
             )

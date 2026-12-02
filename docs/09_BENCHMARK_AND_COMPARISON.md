@@ -8,8 +8,8 @@ To guarantee zero-FFI sovereignty, high throughput, and strict memory safety, ea
 |:---|:---|:---|:---|:---|
 | **PDF Ingestion & Object Tree** | **`lopdf`** (`^0.33`) | `pdfium-render`, `poppler-rs`, `pdf-rs` | `lopdf` is 100% safe Rust, parses PDF 1.5+ object streams, and allows low-level font/xref dictionary inspection. | **Yes (100% Pure Rust)** |
 | **Digital Spatial Extraction & PDF Rasterizer** | **`pdf_oxide`** (`^0.2`, features: `rendering`) | `hayro`, `pdfsink-rs`, `pdfium-render` | `pdf_oxide` provides sub-millisecond digital layout extraction AND includes a pure-Rust rendering pipeline on `tiny-skia`, `fontdb`, and `rustybuzz` for rendering scanned pages to RGBA pixmaps/PNGs without external C dependencies. | **Yes (100% Pure Rust)** |
-| **Computer Vision & Image Preprocessing** | **`oximedia`** (`^0.1`) + `fast_image_resize` | `opencv-rust`, `leptonica-sys` | `opencv-rust` and `leptonica-sys` require complex C++ toolchains and CMake builds. `oximedia` is a pure-Rust OpenCV/FFmpeg alternative (108 crates, zero C FFI), providing native morphological filters, adaptive thresholding, and SIMD color conversion. | **Yes (100% Pure Rust)** |
-| **Multi-Image Keypoint Stitching** | **`oximedia`** (`^0.1`) | `opencv-contrib` Stitcher | `oximedia` provides pure-Rust FAST/ORB corner extraction, RANSAC homography estimation, and alpha blending for continuous receipt and panorama merging. | **Yes (100% Pure Rust)** |
+| **Computer Vision & Image Preprocessing** | **`oxipix`** (git rev until 0.2 is published) | `opencv-rust`, `leptonica-sys` | `opencv-rust` and `leptonica-sys` require complex C++ toolchains and CMake builds. `oxipix` is a pure-Rust OpenCV-style kernel library (zero C FFI) with morphology, median, CLAHE, Hough lines, warps, undistortion, components, contours and perceptual hashes, benchmarked against OpenCV. | **Yes (100% Pure Rust)** |
+| **Multi-Image Keypoint Stitching** | **`oxipix`** (`mosaic`) | `opencv-contrib` Stitcher | `oxipix` provides pure-Rust FAST corners with BRIEF descriptors, RANSAC homography estimation, and feathered blending for continuous receipt and panorama merging. | **Yes (100% Pure Rust)** |
 | **Neural OCR Engine** | **`rusto-rs`** (PP-OCRv6) | `tesseract-rs`, `ocrs`, `easyocr-rs` | `tesseract-rs` requires C++ Clang linking and external Leptonica. `ocrs` is pure-Rust but currently Latin-only. `rusto-rs` supports 50 languages in a unified model pass via pure-safe Rust bindings. | **Yes (100% Pure Rust)** |
 | **Reading Order Clustering** | **in-tree (`docula-ocr`)** | `scikit-learn` (Python), `ndarray` | Line and column clustering over bounding boxes, with no external numeric dependency. | **Yes (100% Pure Rust)** |
 | **General Sovereign LLM Inference** | **`candle`** (Hugging Face) | `oxillama` (removed), `llama-cpp-rs` | `oxillama` was removed due to its 2026-11 licence change. `candle` is pure-Rust, supports Safetensors/GGUF natively, and runs quantized checkpoints. | **Yes (100% Pure Rust)** |
@@ -58,11 +58,11 @@ gantt
     PDF Structure & Font Stream Check (pdf_oxide)     :0, 3
     tiny-skia 300-DPI Page Rasterization              :3, 28
     
-    section 2. Preprocessing & Alignment (oximedia)
-    FAST Corner & Dominant Hough Line Detection (oximedia) :28, 42
-    SIMD Bilinear Deskew & Orientation Correction (oximedia) :42, 54
-    Adaptive Threshold Binarization & Shadow Removal (oximedia) :54, 66
-    fast_image_resize SIMD Scale to Model Dimensions  :66, 75
+    section 2. Preprocessing & Alignment (oxipix)
+    FAST Corner & Dominant Hough Line Detection (oxipix) :28, 42
+    SIMD Bilinear Deskew & Orientation Correction (oxipix) :42, 54
+    Adaptive Threshold Binarization & Shadow Removal (oxipix) :54, 66
+    Scale to Model Dimensions (image)  :66, 75
 
     section 3. Multi-Lingual OCR & Layout
     DBNet Polygonal Text Boundary Detection           :75, 125
@@ -87,7 +87,7 @@ gantt
 
 ## 4. Key Takeaways & Competitive Advantage
 
-1. **Zero-FFI Sovereign Stack:** Standardizing on pure-Rust projects (`oximedia-cv` until DOCULA-53 replaces it with `oxipix`, `candle`, `tract`, `embedag_rag`, `oxrdf`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and `diesel-cte-ext` completely eliminates build-time and runtime failures caused by C/C++ libraries on different host targets (macOS Apple Silicon, Linux x86_64, Windows, Alpine Linux/musl).
+1. **Zero-FFI Sovereign Stack:** Standardizing on pure-Rust projects (`candle`, `tract`, `embedag_rag`, `oxrdf`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and `diesel-cte-ext` completely eliminates build-time and runtime failures caused by C/C++ libraries on different host targets (macOS Apple Silicon, Linux x86_64, Windows, Alpine Linux/musl).
 2. **Sub-2GB Edge Footprint:** Utilizing compact local models via `candle` and `tract` alongside SIMD preprocessors makes it possible to deploy enterprise-grade document extraction on low-cost edge nodes and local developer laptops.
 3. **Formal Verification in RAG:** Incorporating `embedag_rag::VerifiedRagEngine` ensures extracted facts are grounded and verified before reaching the consumer.
 4. **Guaranteed Type Safety:** By using `schemars` and DFA-constrained decoding, user structs are filled without risk of schema drift, missing JSON delimiters, or runtime deserialization crashes.
