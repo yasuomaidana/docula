@@ -7,7 +7,7 @@ use docula::ocr::SpatialLayoutMap;
 use docula::pipeline::sanitize::MASK;
 use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
 use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
-use rstest::rstest;
+use rstest::{fixture, rstest};
 use std::sync::Arc;
 
 mod common;
@@ -29,12 +29,16 @@ fn only_remote_backends_are_refused_and_only_under_zero_egress(
     assert_eq!(kind.check_egress(zero_data_egress).is_ok(), allowed);
 }
 
-fn remote(zero_data_egress: bool) -> Arc<RemoteLlmBackend> {
-    Arc::new(RemoteLlmBackend::new(
-        LlmBackendKind::RemoteOllama,
-        "http://ollama.example:11434",
-        zero_data_egress,
-    ))
+#[fixture]
+fn remote(#[default(false)] zero_data_egress: bool) -> Arc<RemoteLlmBackend> {
+    Arc::new(
+        RemoteLlmBackend::new(
+            LlmBackendKind::RemoteOllama,
+            "http://ollama.example:11434",
+            zero_data_egress,
+        )
+        .expect("a remote kind"),
+    )
 }
 
 fn config(zero_data_egress: bool) -> PipelineConfig {
@@ -72,11 +76,12 @@ fn a_local_backend_is_never_refused() {
     assert!(pipeline.is_ok());
 }
 
+#[rstest]
 #[tokio::test]
-async fn a_remote_backend_refuses_to_run_even_if_the_builder_was_bypassed() {
-    let pipeline = DoculaPipeline::builder()
-        .with_llm_backend(remote(true))
-        .build();
+async fn a_remote_backend_refuses_to_run_even_if_the_builder_was_bypassed(
+    #[with(true)] remote: Arc<RemoteLlmBackend>,
+) {
+    let pipeline = DoculaPipeline::builder().with_llm_backend(remote).build();
     let err = pipeline
         .process::<Doc>(&png(&page()))
         .await
@@ -88,10 +93,13 @@ async fn a_remote_backend_refuses_to_run_even_if_the_builder_was_bypassed() {
     ));
 }
 
+#[rstest]
 #[tokio::test]
-async fn without_zero_egress_a_remote_backend_fails_only_for_the_missing_client() {
+async fn without_zero_egress_a_remote_backend_fails_only_for_the_missing_client(
+    remote: Arc<RemoteLlmBackend>,
+) {
     let schema = schemars::schema_for!(Doc);
-    let err = remote(false)
+    let err = remote
         .generate_constrained("system", "user", &schema)
         .await
         .unwrap_err();
@@ -101,6 +109,7 @@ async fn without_zero_egress_a_remote_backend_fails_only_for_the_missing_client(
 const IBAN: &str = "ES1234567890123456789012";
 const TAX_ID: &str = "XAXX010101000";
 
+#[fixture]
 fn exemplar() -> TemplatePair {
     exemplar_with_vendor("Acme Corp GmbH")
 }
@@ -151,9 +160,9 @@ fn keys(value: &serde_json::Value, prefix: &str, out: &mut Vec<String>) {
     }
 }
 
-#[test]
-fn pii_is_masked_while_boxes_and_keys_stay() {
-    let original = exemplar();
+#[rstest]
+fn pii_is_masked_while_boxes_and_keys_stay(exemplar: TemplatePair) {
+    let original = exemplar;
     let masked = ExemplarSanitizer::default()
         .with_names(["Acme Corp".to_string()])
         .sanitize(&original);
@@ -217,6 +226,62 @@ fn a_name_is_masked_whatever_the_length_of_its_lowercase_neighbours(
 }
 
 #[rstest]
+fn vendor_identity_and_the_local_path_do_not_leave_with_a_shared_exemplar(
+    #[from(exemplar)] mut pair: TemplatePair,
+) {
+    pair.metadata.vendor_name = Some("Acme Corp GmbH".to_string());
+    pair.metadata.vendor_tax_id = Some(TAX_ID.to_string());
+    pair.source_artifact_path = Some("/home/jane/invoices/acme-corp-2026.pdf".into());
+
+    let masked = ExemplarSanitizer::default().sanitize(&pair);
+
+    assert_eq!(masked.metadata.vendor_name.as_deref(), Some(MASK));
+    assert_eq!(masked.metadata.vendor_tax_id.as_deref(), Some(MASK));
+    assert_eq!(masked.source_artifact_path, None);
+    let shown = serde_json::to_string(&masked.metadata).expect("json");
+    assert!(
+        shown.contains("invoice") && shown.contains('7'),
+        "the useful metadata stays: {shown}"
+    );
+    assert_eq!(masked.metadata.exemplar_id, pair.metadata.exemplar_id);
+    assert_eq!(
+        masked.metadata.layout_fingerprint,
+        pair.metadata.layout_fingerprint
+    );
+}
+
+#[rstest]
+#[case::mock(LlmBackendKind::Mock)]
+#[case::candle(LlmBackendKind::Candle)]
+#[case::tract(LlmBackendKind::Tract)]
+fn a_remote_backend_cannot_be_built_from_a_local_kind(#[case] kind: LlmBackendKind) {
+    let err = RemoteLlmBackend::new(kind, "http://localhost", true).unwrap_err();
+    assert!(matches!(err, LlmError::InferenceFailure(m) if m.contains("not a remote backend")));
+}
+
+#[rstest]
+#[tokio::test]
+async fn the_pipeline_refuses_a_remote_backend_whatever_flag_the_backend_carries(
+    remote: Arc<RemoteLlmBackend>,
+) {
+    // The backend was told egress is fine, the pipeline configuration says it is not, and the unchecked
+    // `build()` was used: the pipeline's own setting still decides.
+    let pipeline = DoculaPipeline::builder()
+        .with_config(config(true))
+        .with_llm_backend(remote)
+        .build();
+    let err = pipeline
+        .process::<Doc>(&png(&page()))
+        .await
+        .map(|_| ())
+        .unwrap_err();
+    assert!(
+        matches!(err, DoculaPipelineError::Llm(LlmError::EgressDenied(_))),
+        "{err}"
+    );
+}
+
+#[rstest]
 #[case::zero_egress(true, false)]
 #[case::egress_allowed(false, true)]
 fn exemplars_can_only_be_exported_masked_and_only_when_egress_is_allowed(
@@ -267,7 +332,7 @@ fn after_the_ttl_the_pixels_are_gone_and_only_the_encrypted_diff_remains() {
 }
 
 #[test]
-fn ciphertext_depends_on_the_key_and_an_unknown_id_is_an_error() {
+fn a_diff_is_stored_as_random_ciphertext_and_an_unknown_id_is_an_error() {
     let mut store = EphemeralStore::new(&KEY, 10);
     store.put("a", vec![], &diff(), 0).expect("put");
     let bytes = store.ciphertext("a").expect("ciphertext").to_vec();

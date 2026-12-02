@@ -54,13 +54,25 @@ pub struct RemoteLlmBackend {
 
 impl RemoteLlmBackend {
     /// A backend of the remote `kind` at `endpoint`.
-    #[must_use]
-    pub fn new(kind: LlmBackendKind, endpoint: impl Into<String>, zero_data_egress: bool) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// Returns [`LlmError::InferenceFailure`] when `kind` is a local backend: the egress check would pass
+    /// for it, so a remote backend must not be made from one.
+    pub fn new(
+        kind: LlmBackendKind,
+        endpoint: impl Into<String>,
+        zero_data_egress: bool,
+    ) -> Result<Self, LlmError> {
+        if !kind.is_remote() {
+            return Err(LlmError::InferenceFailure(format!(
+                "{kind:?} is not a remote backend"
+            )));
+        }
+        Ok(Self {
             kind,
             endpoint: endpoint.into(),
             zero_data_egress,
-        }
+        })
     }
 }
 

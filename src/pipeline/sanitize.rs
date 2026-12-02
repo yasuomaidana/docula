@@ -2,11 +2,12 @@
 //!
 //! An exemplar is a document layout plus the JSON read from it, so it carries what the document carries:
 //! IBANs, tax IDs, names. [`ExemplarSanitizer`] replaces those values with `[MASKED]` and keeps everything
-//! that makes the example useful: the bounding boxes, the page size, and every JSON key.
+//! that makes the example useful: the bounding boxes, the page size, and every JSON key. The vendor name and
+//! tax id of the metadata are masked and the path of the source file is dropped.
 
 use docula_compliance::CensorPattern;
 use docula_core::SpatialSpan;
-use docula_exemplar::TemplatePair;
+use docula_exemplar::{ExemplarMetadata, TemplatePair};
 use docula_ocr::SpatialLayoutMap;
 use serde_json::Value;
 
@@ -97,10 +98,18 @@ impl ExemplarSanitizer {
             line.text = self.mask_text(&line.text);
             line.spans = line.spans.iter().map(|s| self.mask_span(s)).collect();
         }
+        let masked = |value: &Option<String>| value.as_ref().map(|_| MASK.to_string());
         TemplatePair {
+            metadata: ExemplarMetadata {
+                exemplar_id: self.mask_text(&pair.metadata.exemplar_id),
+                vendor_name: masked(&pair.metadata.vendor_name),
+                vendor_tax_id: masked(&pair.metadata.vendor_tax_id),
+                ..pair.metadata.clone()
+            },
+            // A path on this machine says who the customer is and is of no use anywhere else.
+            source_artifact_path: None,
             spatial_layout: layout,
             ground_truth_json: self.mask_json(&pair.ground_truth_json),
-            ..pair.clone()
         }
     }
 }
