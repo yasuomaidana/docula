@@ -1,11 +1,10 @@
 use docula_preprocess::{
-    AdaptiveBinarizeFilter, HoughDeskewFilter, ImageFilter, OxiMediaClaheFilter,
-    OxiMediaDenoiseFilter, OxiMediaFilter, OxiMediaLensUndistortFilter, OxiMediaMotionDeblurFilter,
-    OxiMediaPerspectiveDewarpFilter, OxiMediaStitcher, PreprocessedImage, PreprocessingFilterChain,
-    ResizeMode, SimdResizeFilter,
+    AdaptiveBinarizeFilter, ClaheFilter, ContrastFilter, DenoiseFilter, HoughDeskewFilter,
+    ImageFilter, LensUndistortFilter, PageStitcher, PerspectiveDewarpFilter, PreprocessedImage,
+    PreprocessingFilterChain, ResizeMode, SimdResizeFilter,
 };
 use image::{Rgba, RgbaImage};
-use oximedia_cv::transform::{AffineTransform, warp_affine_image};
+use oxipix::imgproc::warp::warp_affine;
 use rstest::{fixture, rstest};
 
 /// Helper to generate a test image with clean horizontal dark lines on white background.
@@ -33,35 +32,25 @@ fn create_horizontal_lines_image(
 /// Rotates an image around its center by `angle_deg` degrees with white background fill.
 fn rotate_test_image(img: &RgbaImage, angle_deg: f32) -> RgbaImage {
     let (width, height) = img.dimensions();
-    let radians = (angle_deg as f64).to_radians();
-    let cx = width as f64 / 2.0;
-    let cy = height as f64 / 2.0;
+    // The picture is rotated by `angle_deg`; `warp_affine` wants the map from the result back to `img`,
+    // which is the rotation by `-angle_deg` around the centre.
+    let (sin, cos) = (-angle_deg).to_radians().sin_cos();
+    let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
+    let inverse = [
+        cos,
+        -sin,
+        cx - cos * cx + sin * cy,
+        sin,
+        cos,
+        cy - sin * cx - cos * cy,
+    ];
+    let mut warped = warp_affine(img, &inverse, (width, height));
 
-    let forward = AffineTransform::rotation_around(radians, cx, cy);
-    let inv = forward.inverse().expect("affine rotation is invertible");
-    let [[a, b, c], [d, e, f], _] = inv.as_matrix();
-
-    let mut warped = warp_affine_image(
-        img.as_raw(),
-        width as usize,
-        height as usize,
-        4,
-        [[a, b, c], [d, e, f]],
-        width as usize,
-        height as usize,
-    )
-    .expect("warp should succeed");
-
-    for pixel in warped
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .filter(|p| p[3] == 0)
-    {
-        pixel.fill(255);
+    for pixel in warped.pixels_mut().filter(|p| p[3] == 0) {
+        *pixel = Rgba([255, 255, 255, 255]);
     }
 
-    RgbaImage::from_raw(width, height, warped).expect("valid RgbaImage buffer")
+    warped
 }
 
 /// Helper to generate a degraded document with salt-and-pepper scanner noise.
@@ -383,18 +372,18 @@ fn test_preprocessed_image_dimensions() {
 }
 
 #[test]
-fn test_oximedia_filter_and_stitcher() {
+fn test_filter_and_stitcher() {
     let mut img = RgbaImage::from_pixel(80, 80, Rgba([128, 128, 128, 255]));
     img.put_pixel(10, 10, Rgba([200, 200, 200, 255]));
 
-    let filter = OxiMediaFilter::new().with_contrast(1.5);
-    assert_eq!(filter.name(), "OxiMediaCvFilter");
-    filter.apply(&mut img).expect("oximedia filter applied");
+    let filter = ContrastFilter::new().with_contrast(1.5);
+    assert_eq!(filter.name(), "ContrastFilter");
+    filter.apply(&mut img).expect("contrast filter applied");
 
     // Stitching two images
     let top = RgbaImage::from_pixel(50, 40, Rgba([100, 100, 100, 255]));
     let bottom = RgbaImage::from_pixel(50, 40, Rgba([200, 200, 200, 255]));
-    let stitched = OxiMediaStitcher::stitch_vertical(&top, &bottom, 10).expect("stitched");
+    let stitched = PageStitcher::stitch_vertical(&top, &bottom, 10).expect("stitched");
     assert_eq!(stitched.dimensions(), (50, 70));
 }
 
@@ -405,7 +394,7 @@ fn test_degraded_document_salt_pepper_noise_handling() {
     // Verify initial degraded condition
     assert_eq!(noisy_img.get_pixel(50, 20), &Rgba([15, 15, 15, 255]));
 
-    let denoise_filter = OxiMediaDenoiseFilter::salt_and_pepper(1);
+    let denoise_filter = DenoiseFilter::salt_and_pepper(1);
     let mut cleaned_img = noisy_img;
     denoise_filter
         .apply(&mut cleaned_img)
@@ -427,7 +416,7 @@ fn test_degraded_document_blur_contrast_enhancement() {
     let mut enhanced_img = blurred_img;
 
     // Use unsharp mask sharpening filter
-    let sharpen_filter = OxiMediaFilter::new().with_unsharp_mask(2.0, 0.7, 0.0);
+    let sharpen_filter = ContrastFilter::new().with_unsharp_mask(2.0, 0.7, 0.0);
     sharpen_filter
         .apply(&mut enhanced_img)
         .expect("sharpen filter must succeed");
@@ -549,7 +538,7 @@ fn test_robust_degraded_document_pipeline_end_to_end(
 }
 
 #[test]
-fn test_oximedia_clahe_and_illumination_filter() {
+fn test_clahe_and_illumination_filter() {
     let mut img = RgbaImage::from_pixel(100, 100, Rgba([100, 100, 100, 255]));
     // Add artificial shadow gradient
     for y in 0..100 {
@@ -568,25 +557,23 @@ fn test_oximedia_clahe_and_illumination_filter() {
         }
     }
 
-    let filter = OxiMediaClaheFilter::new()
-        .with_tiles(4, 4)
-        .with_clip_limit(2.0);
-    assert_eq!(filter.name(), "OxiMediaClaheFilter");
+    let filter = ClaheFilter::new().with_tiles(4, 4).with_clip_limit(2.0);
+    assert_eq!(filter.name(), "ClaheFilter");
     filter.apply(&mut img).expect("clahe filter must succeed");
     assert_eq!(img.dimensions(), (100, 100));
 }
 
 #[test]
-fn test_oximedia_lens_undistort_filter() {
+fn test_lens_undistort_filter() {
     let mut img = RgbaImage::from_pixel(64, 64, Rgba([200, 200, 200, 255]));
-    let filter = OxiMediaLensUndistortFilter::new(60.0, 0.15);
-    assert_eq!(filter.name(), "OxiMediaLensUndistortFilter");
+    let filter = LensUndistortFilter::new(60.0, 0.15);
+    assert_eq!(filter.name(), "LensUndistortFilter");
     filter.apply(&mut img).expect("lens undistort must succeed");
     assert_eq!(img.dimensions(), (64, 64));
 }
 
 #[test]
-fn test_oximedia_perspective_dewarp_filter() {
+fn test_perspective_dewarp_filter() {
     let mut img = RgbaImage::from_pixel(100, 100, Rgba([30, 30, 30, 255]));
     // Draw a bright document sheet in center
     for y in 20..80 {
@@ -595,35 +582,28 @@ fn test_oximedia_perspective_dewarp_filter() {
         }
     }
 
-    let filter = OxiMediaPerspectiveDewarpFilter::new(0.15);
-    assert_eq!(filter.name(), "OxiMediaPerspectiveDewarpFilter");
+    let filter = PerspectiveDewarpFilter::new(0.15);
+    assert_eq!(filter.name(), "PerspectiveDewarpFilter");
     filter
         .apply(&mut img)
         .expect("perspective dewarp must succeed");
-    assert_eq!(img.dimensions(), (100, 100));
+    // The sheet is found and cropped to: 60x60, and nothing of the dark background is left.
+    assert_eq!(img.dimensions(), (60, 60));
+    assert!(img.pixels().all(|p| *p == Rgba([240, 240, 240, 255])));
 }
 
 #[test]
-fn test_oximedia_motion_deblur_filter() {
-    let mut img = RgbaImage::from_pixel(32, 32, Rgba([150, 150, 150, 255]));
-    let filter = OxiMediaMotionDeblurFilter::default();
-    assert_eq!(filter.name(), "OxiMediaMotionDeblurFilter");
-    filter.apply(&mut img).expect("motion deblur must succeed");
-    assert_eq!(img.dimensions(), (32, 32));
-}
-
-#[test]
-fn test_oximedia_stitch_horizontal_and_feathered() {
+fn test_stitch_horizontal_and_feathered() {
     let left = RgbaImage::from_pixel(50, 40, Rgba([120, 120, 120, 255]));
     let right = RgbaImage::from_pixel(50, 40, Rgba([220, 220, 220, 255]));
 
-    let stitched = OxiMediaStitcher::stitch_horizontal(&left, &right, 10)
-        .expect("horizontal stitch must succeed");
+    let stitched =
+        PageStitcher::stitch_horizontal(&left, &right, 10).expect("horizontal stitch must succeed");
     assert_eq!(stitched.dimensions(), (90, 40));
 
     // Test feathered multi-frame stitcher
     let frames = [(&left, 0i64, 0i64), (&right, 40i64, 0i64)];
-    let feathered = OxiMediaStitcher::stitch_frames_feathered(&frames, 10)
+    let feathered = PageStitcher::stitch_frames_feathered(&frames, 10)
         .expect("feathered panorama stitch must succeed");
     assert_eq!(feathered.dimensions(), (90, 40));
 }

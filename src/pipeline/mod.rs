@@ -10,12 +10,14 @@ pub mod code_routing;
 pub mod config;
 pub mod error;
 pub mod exemplars;
+pub mod sanitize;
 pub mod stages;
 
 pub use builder::DoculaPipelineBuilder;
 pub use code_routing::{CodeRouter, RoutedCodes};
 pub use config::PipelineConfig;
 pub use error::DoculaPipelineError;
+pub use sanitize::ExemplarSanitizer;
 
 use docula_compliance::ComplianceRedactor;
 use docula_core::{DocumentSource, ImageCrop, SpatialSpan};
@@ -89,6 +91,30 @@ impl DoculaPipeline {
             llm_backend: Arc::new(MockLlmBackend::new()),
             rag_retriever: None,
         }
+    }
+
+    /// The exemplars of this pipeline's pool, with PII masked, for sharing outside the machine. Refused while
+    /// `zero_data_egress` is set: then nothing leaves, masked or not.
+    ///
+    /// # Errors
+    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` when `zero_data_egress` is on.
+    pub fn export_shareable_exemplars(
+        &self,
+        sanitizer: &ExemplarSanitizer,
+    ) -> Result<Vec<TemplatePair>, DoculaPipelineError> {
+        if self.config.zero_data_egress {
+            return Err(docula_llm::LlmError::EgressDenied(
+                "exemplars may not leave the machine while `zero_data_egress` is enabled"
+                    .to_string(),
+            )
+            .into());
+        }
+        Ok(self
+            .exemplar_pool
+            .all()
+            .iter()
+            .map(|pair| sanitizer.sanitize(pair))
+            .collect())
     }
 
     #[must_use]

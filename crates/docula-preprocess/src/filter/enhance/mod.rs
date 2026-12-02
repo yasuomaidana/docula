@@ -1,18 +1,17 @@
-//! OxiMedia pure-Rust computer vision integration for docula preprocessing.
+//! Contrast, CLAHE, denoising, sharpening, lens correction, dewarping and stitching for docula
+//! preprocessing, built on the `oxipix` image-processing kernels.
 
 pub mod clahe;
+pub mod contrast;
 pub mod denoise;
-pub mod enhance;
 pub mod geometry;
 
-pub use clahe::OxiMediaClaheFilter;
+pub use clahe::{ClaheConfig, ClaheFilter};
+pub use contrast::{ContrastFilter, UnsharpMaskConfig};
 pub use denoise::{
-    DenoiseMode, MorphologyDenoiseConfig, MorphologyOp, MorphologyShape, OxiMediaDenoiseFilter,
+    DenoiseFilter, DenoiseMode, MorphologyDenoiseConfig, MorphologyOp, MorphologyShape,
 };
-pub use enhance::{OxiMediaFilter, UnsharpMaskConfig};
-pub use geometry::{
-    OxiMediaLensUndistortFilter, OxiMediaMotionDeblurFilter, OxiMediaPerspectiveDewarpFilter,
-};
+pub use geometry::{LensUndistortFilter, PerspectiveDewarpFilter};
 
 use crate::error::PreprocessError;
 use image::RgbaImage;
@@ -21,15 +20,15 @@ use oxipix::mosaic::{stitch_frames_feathered, stitch_pair_horizontal, stitch_pai
 /// Wraps a stitching failure as a filter execution error.
 fn stitch_error(error: impl ToString) -> PreprocessError {
     PreprocessError::FilterExecution {
-        filter: "OxiMediaStitcher",
+        filter: "PageStitcher",
         reason: error.to_string(),
     }
 }
 
 /// Pure-Rust image stitcher utilizing CV mosaic primitives.
-pub struct OxiMediaStitcher;
+pub struct PageStitcher;
 
-impl OxiMediaStitcher {
+impl PageStitcher {
     /// Merges two vertically overlapping document image sections into a unified canvas.
     pub fn stitch_vertical(
         top: &RgbaImage,
@@ -68,7 +67,7 @@ impl OxiMediaStitcher {
     ) -> Result<RgbaImage, PreprocessError> {
         stitch_frames_feathered(frames, blend_width_px).map_err(|e| {
             PreprocessError::FilterExecution {
-                filter: "OxiMediaStitcher",
+                filter: "PageStitcher",
                 reason: e.to_string(),
             }
         })

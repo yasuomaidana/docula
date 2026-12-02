@@ -8,8 +8,8 @@ Handling multi-image sets presents two major challenges:
 1. **Geometric & Visual Distortion:** Photos have slight perspective shifts, uneven zoom, shadows, and angular skew.
 2. **Duplicate Line Items & Hallucinated Repeats:** Overlapping regions capture identical line items twice. If fed blindly into Step 2, the LLM will duplicate financial entries (e.g., doubling the invoice total or repeating line items).
 
-`Docula` solves this using a **Dual-Layer Merge Strategy** powered by `oximedia-cv` (replaced by `oxipix::mosaic` in DOCULA-53):
-1. **Layer A: Geometric / Visual Keypoint Stitching** (Pixel Level via `oximedia`)
+`Docula` solves this using a **Dual-Layer Merge Strategy** powered by `oxipix`:
+1. **Layer A: Geometric / Visual Keypoint Stitching** (Pixel Level via `oxipix`)
 2. **Layer B: Fuzzy Spatial Text Overlap & Line-Item Deduplication** (OCR & Spatial Level)
 
 ```mermaid
@@ -20,10 +20,10 @@ flowchart TD
         Img3["Image 3 (Bottom Section)"]
     end
 
-    subgraph StrategyA["Strategy A: Visual Stitching (Pixel-Level via oximedia)"]
-        FAST["FAST / ORB Keypoint Detection (oximedia)"]
-        RANSAC["Affine Homography & Vertical Overlap Estimation (oximedia)"]
-        SeamBlend["Seam Blending & Vertical Mosaic Stitch (oximedia)"]
+    subgraph StrategyA["Strategy A: Visual Stitching (Pixel-Level via oxipix)"]
+        FAST["FAST / ORB Keypoint Detection (oxipix)"]
+        RANSAC["Affine Homography & Vertical Overlap Estimation (oxipix)"]
+        SeamBlend["Seam Blending & Vertical Mosaic Stitch (oxipix)"]
     end
 
     subgraph OCRStage["OCR Extraction"]
@@ -55,7 +55,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 | :--- | :--- | :--- | :--- |
-| **`oximedia-cv`** | `^0.2` | FAST/ORB corner detection, RANSAC homography estimation and panorama registration. Being replaced by `oxipix::mosaic` (DOCULA-53). | **100% Pure Rust** |
+| **`oxipix`** | `^0.2` | FAST/ORB corner detection, RANSAC homography estimation and panorama registration. Being replaced by `oxipix::mosaic` (DOCULA-53). | **100% Pure Rust** |
 | **`imageproc`** | `^0.25` | Auxiliary pixel math and geometric coordinate manipulation. | **100% Pure Rust** |
 | **`strsim`** | `^0.11` | Pure-Rust fuzzy string matching (Levenshtein, Jaro-Winkler, Damerau-Levenshtein) for text overlap scoring. | **100% Pure Rust** |
 | **`rayon`** | `^1.10` | Parallel per-image OCR and pairwise string alignment across multi-image sets. | **100% Pure Rust** |
@@ -64,11 +64,11 @@ flowchart TD
 
 ## 3. Dual-Layer Merging & Deduplication Mechanisms
 
-### 3.1 Layer A: Visual Keypoint Stitching via `oximedia` (Pixel Level)
+### 3.1 Layer A: Visual Keypoint Stitching via `oxipix` (Pixel Level)
 
-When consecutive camera captures have sufficient visual overlap (>15%), `Docula` uses `oximedia` to stitch them into a single continuous vertical canvas before running OCR:
+When consecutive camera captures have sufficient visual overlap (>15%), `Docula` uses `oxipix` to stitch them into a single continuous vertical canvas before running OCR:
 
-1. **Feature Extraction:** `oximedia`'s pure-Rust FAST/ORB corner detector extracts distinctive keypoints in the bottom $30\%$ of Image $N$ and the top $30\%$ of Image $N+1$.
+1. **Feature Extraction:** `oxipix`'s pure-Rust FAST/ORB corner detector extracts distinctive keypoints in the bottom $30\%$ of Image $N$ and the top $30\%$ of Image $N+1$.
 2. **Homography Estimation:** A pure-Rust RANSAC algorithm fits a vertical affine transformation matrix:
    $$\begin{bmatrix} x' \\ y' \\ 1 \end{bmatrix} = \begin{bmatrix} 1 & 0 & t_x \\ 0 & 1 & t_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} x \\ y \\ 1 \end{bmatrix}$$
 3. **Linear Alpha Blending:** At the estimated seam boundary $y_{\text{seam}}$, an alpha ramp smoothly blends the pixel transitions, eliminating hard exposure edges and lighting differences between camera shots.

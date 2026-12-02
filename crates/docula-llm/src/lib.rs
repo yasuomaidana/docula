@@ -11,10 +11,12 @@ pub mod backend;
 pub mod candle;
 pub mod error;
 pub mod mock;
+pub mod remote;
 pub mod tract;
 
 pub use backend::LlmBackend;
 pub use candle::CandleBackend;
 pub use error::LlmError;
 pub use mock::MockLlmBackend;
+pub use remote::{LlmBackendKind, RemoteLlmBackend};
 pub use tract::TractBackend;

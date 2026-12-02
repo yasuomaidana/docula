@@ -2,9 +2,8 @@
 
 use crate::error::PreprocessError;
 use crate::filter::ImageFilter;
-use image::RgbaImage;
-use oximedia_core::pixel_format::PixelFormat;
-use oximedia_cv::enhance::sharpening::{UnsharpMaskParams, laplacian_sharpen, unsharp_mask};
+use image::{GrayImage, RgbaImage};
+use oxipix::imgproc::sharpen::{laplacian_sharpen, unsharp_mask};
 use oxipix::mosaic::map_rgb_channels;
 
 use super::denoise::{MorphologyDenoiseConfig, apply_morphology};
@@ -28,9 +27,10 @@ impl Default for UnsharpMaskConfig {
     }
 }
 
-/// Preprocessing filter utilizing pure-Rust OxiMedia CV contrast, sharpening, and color compliance.
+/// Preprocessing filter for contrast, sharpening and colour compliance, on the `oxipix` image-processing
+/// kernels.
 #[derive(Debug, Clone)]
-pub struct OxiMediaFilter {
+pub struct ContrastFilter {
     pub contrast_factor: f32,
     pub enforce_color_compliance: bool,
     pub unsharp_mask: Option<UnsharpMaskConfig>,
@@ -38,13 +38,26 @@ pub struct OxiMediaFilter {
     pub morphological_denoise: Option<MorphologyDenoiseConfig>,
 }
 
-impl Default for OxiMediaFilter {
+/// Runs `op` on one colour plane as a grey picture and returns the new plane.
+pub(super) fn plane_op(
+    plane: &[u8],
+    width: usize,
+    height: usize,
+    op: impl FnOnce(&GrayImage) -> GrayImage,
+) -> Vec<u8> {
+    match GrayImage::from_raw(width as u32, height as u32, plane.to_vec()) {
+        Some(grey) => op(&grey).into_raw(),
+        None => plane.to_vec(),
+    }
+}
+
+impl Default for ContrastFilter {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl OxiMediaFilter {
+impl ContrastFilter {
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -100,9 +113,9 @@ impl OxiMediaFilter {
     }
 }
 
-impl ImageFilter for OxiMediaFilter {
+impl ImageFilter for ContrastFilter {
     fn name(&self) -> &'static str {
-        "OxiMediaCvFilter"
+        "ContrastFilter"
     }
 
     fn apply(&self, img: &mut RgbaImage) -> Result<(), PreprocessError> {
@@ -111,18 +124,11 @@ impl ImageFilter for OxiMediaFilter {
             return Err(PreprocessError::InvalidDimensions {
                 width,
                 height,
-                reason: "Dimensions must be non-zero for OxiMedia processing".to_string(),
+                reason: "Dimensions must be non-zero for contrast processing".to_string(),
             });
         }
 
         if self.enforce_color_compliance {
-            let expected_depth = PixelFormat::Rgba32.bit_depth();
-            if expected_depth != 8 {
-                return Err(PreprocessError::FilterExecution {
-                    filter: self.name(),
-                    reason: format!("Unexpected pixel bit depth {expected_depth} for Rgba32"),
-                });
-            }
             let expected_len = (width as usize) * (height as usize) * 4;
             if img.as_raw().len() != expected_len {
                 return Err(PreprocessError::FilterExecution {
@@ -160,18 +166,21 @@ impl ImageFilter for OxiMediaFilter {
         }
 
         if let Some(unsharp_cfg) = self.unsharp_mask {
-            let params = UnsharpMaskParams {
-                radius: unsharp_cfg.radius,
-                amount: unsharp_cfg.amount,
-                threshold: unsharp_cfg.threshold,
-            };
-
-            map_rgb_channels(img, |_c, chan, w, h| unsharp_mask(chan, w, h, &params));
+            // `radius` is the Gaussian spread; `oxipix` allows at most 64 and a threshold of whole grey levels.
+            let sigma = unsharp_cfg.radius.clamp(0.1, 64.0) as f32;
+            let threshold = unsharp_cfg.threshold.round().clamp(0.0, 255.0) as u8;
+            map_rgb_channels(img, |_c, chan, w, h| {
+                plane_op(chan, w, h, |plane| {
+                    unsharp_mask(plane, sigma, unsharp_cfg.amount as f32, threshold)
+                })
+            });
         }
 
         if let Some(lap_strength) = self.laplacian_strength {
             map_rgb_channels(img, |_c, chan, w, h| {
-                laplacian_sharpen(chan, w, h, lap_strength)
+                plane_op(chan, w, h, |plane| {
+                    laplacian_sharpen(plane, lap_strength as f32)
+                })
             });
         }
 

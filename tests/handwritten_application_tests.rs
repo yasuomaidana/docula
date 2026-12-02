@@ -11,7 +11,7 @@ use rstest::{fixture, rstest};
 use chrono::NaiveDate;
 use docula::llm::MockLlmBackend;
 use docula::ocr::MockOcrEngine;
-use docula::preprocess::{ImageFilter, OxiMediaFilter};
+use docula::preprocess::{ContrastFilter, ImageFilter};
 use docula::schema::{DocuValidate, ValidationError, Validator};
 use docula::{BoundingBox, DoculaPipeline, DocumentSource, SpatialSpan};
 use schemars::JsonSchema;
@@ -528,7 +528,7 @@ async fn test_handwritten_application_itemized_table_extraction(fixture_applicat
 }
 
 #[rstest]
-fn test_handwritten_application_oximedia_preprocessing(fixture_application_path: PathBuf) {
+fn test_handwritten_application_preprocessing(fixture_application_path: PathBuf) {
     let path = fixture_application_path;
     let bytes = fs::read(&path).expect("read application.png");
     let dyn_img = image::load_from_memory(&bytes).expect("decode application.png");
@@ -539,7 +539,7 @@ fn test_handwritten_application_oximedia_preprocessing(fixture_application_path:
     assert_eq!(h, 418);
 
     // Apply sovereign pure-Rust contrast enhancement
-    let filter = OxiMediaFilter::new().with_contrast(1.25);
+    let filter = ContrastFilter::new().with_contrast(1.25);
     filter.apply(&mut rgba).expect("apply filter");
 
     assert_eq!(rgba.dimensions(), (800, 418));

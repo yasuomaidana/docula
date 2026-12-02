@@ -138,7 +138,7 @@ Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layo
 
 Consumers ship on iOS, Android, desktop and web.
 
-**Request:** a `lite` profile containing domains, vision-codes, ingest and the HTTP LLM, with no `tokio/full`, oximedia, candle or memmap2.
+**Request:** a `lite` profile containing domains, vision-codes, ingest and the HTTP LLM, with no `tokio/full`, oxipix, candle or memmap2.
 
 **Acceptance criteria:**
 - CI builds `aarch64-apple-ios`, `aarch64-linux-android` and `wasm32-unknown-unknown` (domains + ingest).

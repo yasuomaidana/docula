@@ -1,9 +1,9 @@
 use docula_core::DocumentSource;
 use docula_preprocess::PageRasterBuffer;
 use image::{ImageFormat, RgbaImage};
-use oximedia_cv::registration::panorama as reg_pano;
 use oxipix::mosaic::{
     OverlapAxis, detect_strip_overlap_zmad, estimate_orthogonal_drift_ecc, stitch_frames_feathered,
+    stitch_panorama,
 };
 use serde::{Deserialize, Serialize};
 
@@ -164,6 +164,12 @@ impl DocumentReconstructor {
             return Self::single_fragment_document(&fragments[0], dpi);
         }
 
+        if self.config.stitch_mode == StitchMode::PlanarHomography
+            && let Some(document) = Self::panorama_document(fragments, dpi)?
+        {
+            return Ok(document);
+        }
+
         let (offsets, alignments) = self.compute_alignments(fragments)?;
         let (normalized_offsets, stitched_width, stitched_height) =
             Self::normalize_offsets_and_dimensions(fragments, &offsets);
@@ -180,6 +186,34 @@ impl DocumentReconstructor {
             fragment_count: fragments.len(),
             estimated_coverage_ratio,
         })
+    }
+
+    /// Stitches the fragments into one canvas with feature matching and homographies (`oxipix`), or `None`
+    /// when the fragments do not overlap enough for that. The canvas comes straight from the stitcher, so
+    /// there are no pairwise offsets to report: `alignments` is empty.
+    fn panorama_document(
+        fragments: &[RgbaImage],
+        dpi: u32,
+    ) -> Result<Option<ReconstructedDocument>, ComposerError> {
+        let frames: Vec<&RgbaImage> = fragments.iter().collect();
+        let Ok(canvas) = stitch_panorama(&frames) else {
+            return Ok(None);
+        };
+        let (stitched_width, stitched_height) = canvas.dimensions();
+        let buffer = PageRasterBuffer::new(0, canvas, dpi)
+            .map_err(|e| ComposerError::Preprocessing(e.to_string()))?;
+        Ok(Some(ReconstructedDocument {
+            buffer,
+            stitched_width,
+            stitched_height,
+            alignments: Vec::new(),
+            fragment_count: fragments.len(),
+            estimated_coverage_ratio: Self::estimate_coverage_ratio(
+                fragments,
+                stitched_width,
+                stitched_height,
+            ),
+        }))
     }
 
     /// Creates a reconstructed document wrapper for an isolated single fragment.
@@ -212,7 +246,10 @@ impl DocumentReconstructor {
             StitchMode::HorizontalStrip => {
                 self.align_strip_sequence(fragments, OverlapAxis::Horizontal)
             }
-            StitchMode::PlanarHomography => self.align_planar_homography(fragments),
+            // The panorama stitcher is tried first (see `reconstruct_from_rgba`); strips are the fallback.
+            StitchMode::PlanarHomography => {
+                self.align_strip_sequence(fragments, OverlapAxis::Vertical)
+            }
             StitchMode::Auto => self.align_auto(fragments),
         }
     }
@@ -361,49 +398,6 @@ impl DocumentReconstructor {
         }
 
         Ok((offsets, alignments))
-    }
-
-    fn align_planar_homography(
-        &self,
-        fragments: &[RgbaImage],
-    ) -> Result<AlignmentResult, ComposerError> {
-        let grays: Vec<Vec<u8>> = fragments
-            .iter()
-            .map(oxipix::mosaic::rgba_to_luma_vec)
-            .collect();
-
-        let image_slices: Vec<(&[u8], u32, u32)> = grays
-            .iter()
-            .zip(fragments.iter())
-            .map(|(gray, img)| (gray.as_slice(), img.width(), img.height()))
-            .collect();
-
-        let stitcher = reg_pano::PanoramaStitcher::new();
-        match stitcher.compute_chain_homographies(&image_slices) {
-            Ok(homographies) if homographies.len() == fragments.len() => {
-                let mut offsets = Vec::with_capacity(fragments.len());
-                let mut alignments = Vec::with_capacity(fragments.len().saturating_sub(1));
-
-                for (idx, h) in homographies.iter().enumerate() {
-                    let ox = h.data[2].round() as i64;
-                    let oy = h.data[5].round() as i64;
-                    offsets.push((ox, oy));
-
-                    if idx > 0 {
-                        alignments.push(PairwiseAlignment {
-                            reference_index: idx - 1,
-                            target_index: idx,
-                            offset_x: ox,
-                            offset_y: oy,
-                            overlap_px: (ox.unsigned_abs().min(oy.unsigned_abs())) as u32,
-                            confidence: 0.85,
-                        });
-                    }
-                }
-                Ok((offsets, alignments))
-            }
-            _ => self.align_strip_sequence(fragments, OverlapAxis::Vertical),
-        }
     }
 }
 

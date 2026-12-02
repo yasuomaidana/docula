@@ -7,6 +7,10 @@ pub enum ComplianceError {
     #[error("Invalid regex pattern: {0}")]
     InvalidPattern(String),
 
+    /// A retained schema diff could not be encrypted or decrypted.
+    #[error("Encryption error: {0}")]
+    Encryption(String),
+
     /// Image processing failure.
     #[error("Image processing error: {0}")]
     ImageError(String),

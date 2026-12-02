@@ -11,10 +11,7 @@ readme = "README.md"
 docula-core = { path = "../docula-core" }
 docula-preprocess = { path = "../docula-preprocess" }
 docula-vision-codes = { path = "../docula-vision-codes" }
-oximedia-core = "0.2.1"
-oximedia = "0.2.1"
-oximedia-cv = "0.2.1"
-oxipix = { version = "0.1", default-features = false, features = ["mosaic"] }
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "584a62c4f62d592c20aa63af0a9f95e52cf4e382", default-features = false, features = ["mosaic", "imgproc"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 sha2 = "0.10"
 serde = { version = "1.0", features = ["derive"] }

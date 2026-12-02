@@ -34,4 +34,13 @@ deny = [
     { crate = "oxillama" },
     { crate = "oxillama-runtime" },
     { crate = "oxibonsai" },
+    # The COOLJAPAN image stack, removed in DOCULA-53 (docula uses `oxipix` kernels instead).
+    { crate = "oximedia" },
+    { crate = "oximedia-core" },
+    { crate = "oximedia-cv" },
+    { crate = "oximedia-codec" },
+    { crate = "oximedia-simd" },
+    { crate = "oxifft" },
+    { crate = "oxiarc-core" },
+    { crate = "oxiarc-deflate" },
 ]

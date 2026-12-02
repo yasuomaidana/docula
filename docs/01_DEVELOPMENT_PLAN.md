@@ -2,7 +2,7 @@
 
 ## 1. Executive Roadmap & Workspace Blueprint
 
-This document specifies the end-to-end development roadmap for `docula`. The implementation is organized into an **11-Milestone phased execution model** across a 14-crate Cargo Monorepo Workspace, standardizing on pure-Rust open-source crates (`candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxrdf`, `oxipix`, and `oximedia-cv` until its replacement by `oxipix` lands in DOCULA-53; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
+This document specifies the end-to-end development roadmap for `docula`. The implementation is organized into an **11-Milestone phased execution model** across a 14-crate Cargo Monorepo Workspace, standardizing on pure-Rust open-source crates (`candle`, `tract`, `embedag_rag::VerifiedRagEngine`, `oxrdf`, `oxipix`; `oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 licence change) and **`diesel-cte-ext`**.
 
 Optical Code Detection (QR / 1D Barcodes) and Visual Region Cropping (Document Screenshots / ROI Crops) are scheduled for **Milestone 7 (Advanced Vision)** as the latest functional capabilities. However, all foundational abstractions (`BoundingBox` pixel projection, `ImageCrop` value objects, `RegionCropper` trait, and schema reflection tags) are engineered **from Day 0 in Milestone 1 and Milestone 2** to guarantee zero breaking changes or hard refactoring when Milestone 7 lands.
 
@@ -19,7 +19,7 @@ gantt
 
     section Milestone 2 Preprocess & Ingestion
     "DOC-201 Tiny-Skia Pure-Rust Rasterizer (docula-preprocess)" :done, m2_1, after m1_3, 6d
-    "DOC-202 oximedia Filter Chain - Deskew & Binarize"           :done, m2_2, after m2_1, 6d
+    "DOC-202 oxipix Filter Chain - Deskew & Binarize"           :done, m2_2, after m2_1, 6d
     "DOC-203 PDF Inspector & Routing Heuristics (docula-ingest)" :done, m2_3, after m2_2, 5d
 
     section Milestone 3 OCR, Spatial & Compliance
@@ -43,7 +43,7 @@ gantt
 
     section Milestone 7 Advanced Vision (Codes & Cropping)
     "DOC-701 Pure-Rust Optical Code Mapper (docula-vision-codes)" :done, m7_1, after m6_2, 6d
-    "DOC-702 Document Screenshots & oximedia Cropper (docula-preprocess)" :done, m7_2, after m7_1, 6d
+    "DOC-702 Document Screenshots & oxipix Cropper (docula-preprocess)" :done, m7_2, after m7_1, 6d
 
     section Milestone 8 Developer Surface, CLI & Benchmarks
     "DOC-801 High-Level DoculaPipeline & Self-Repair (docula)"   :done, m8_1, after m7_2, 6d
@@ -104,7 +104,7 @@ docula/
 │   └── examples/               # Tier 2: Curated Few-Shot Pool
 ├── crates/
 │   ├── docula-core/            # Core primitives, BoundingBox, ImageCrop, NonStored<T>, DoculaConfig
-│   ├── docula-preprocess/      # oximedia CV, tiny-skia rendering, Hough deskew, binarization, stitching, region crops
+│   ├── docula-preprocess/      # oxipix CV, tiny-skia rendering, Hough deskew, binarization, stitching, region crops
 │   ├── docula-vision-codes/    # Pure-Rust rxing 1D & QR barcode detector (Milestone 7)
 │   ├── docula-schema/          # schemars JSON Schema reflection, typedlm DFA masking
 │   ├── docula-ingest/          # lopdf hierarchy inspection, routing heuristics
@@ -182,19 +182,19 @@ docula/
   * `test_render_single_page_pdf`: Render 1-page sample at 300 DPI; assert resulting dimensions match expected pixels.
   * `test_render_invalid_pdf_bytes`: Pass random bytes; assert graceful error return.
 
-#### Ticket DOC-202: Image Filter Chain powered by `oximedia` (Deskew, Binarize, SIMD Resize)
+#### Ticket DOC-202: Image Filter Chain powered by `oxipix` (Deskew, Binarize, SIMD Resize)
 * **Reference Spec:** [`04_RASTERIZATION_AND_PREPROCESSING.md`](04_RASTERIZATION_AND_PREPROCESSING.md), [`10_IMAGE_STITCHING_AND_DEDUPLICATION.md`](10_IMAGE_STITCHING_AND_DEDUPLICATION.md)
-* **Single Responsibility:** Implement modular image filter passes using `oximedia-cv` (being replaced by `oxipix` in DOCULA-53) and the `image` crate.
+* **Single Responsibility:** Implement modular image filter passes using `oxipix` and the `image` crate.
 * **Design Pattern:** **Chain of Responsibility Pattern**.
 * **Acceptance Criteria:**
-  1. `HoughDeskewFilter` using `oximedia` detects angles between $-45^\circ$ and $+45^\circ$ and rotates within $\pm 0.5^\circ$ accuracy.
-  2. `AdaptiveBinarizeFilter` via `oximedia` removes shadows and normalizes uneven lighting with local Otsu/Bradley-Roth algorithms.
+  1. `HoughDeskewFilter` using `oxipix` detects angles between $-45^\circ$ and $+45^\circ$ and rotates within $\pm 0.5^\circ$ accuracy.
+  2. `AdaptiveBinarizeFilter` via `oxipix` removes shadows and normalizes uneven lighting with local Otsu/Bradley-Roth algorithms.
   3. `SimdResizeFilter` rescales images using AVX2/NEON intrinsics without memory leaks.
-  4. Multi-image visual stitching executes pure-Rust FAST/ORB keypoint matching and RANSAC homography via `oximedia`.
+  4. Multi-image visual stitching executes pure-Rust FAST/ORB keypoint matching and RANSAC homography via `oxipix`.
 * **Test Scenarios:**
   * `test_deskew_rotated_image`: Pass image rotated by $15^\circ$; assert detected angle is $15^\circ \pm 0.5^\circ$.
   * `test_simd_resize_aspect_ratio`: Scale $1920\times 1080$ to width 960; verify height is 540.
-  * `test_oximedia_adaptive_binarize`: Verify high-contrast binary output on shadow-degraded receipt.
+  * `test_adaptive_binarize`: Verify high-contrast binary output on shadow-degraded receipt.
 
 #### Ticket DOC-203: PDF Object Tree Inspector & Routing Classifier (`docula-ingest`)
 * **Reference Spec:** [`03_INGESTION_AND_ROUTING.md`](03_INGESTION_AND_ROUTING.md)
@@ -373,12 +373,12 @@ docula/
   * `test_detect_sepa_epc_qr`: Decode SEPA EPC QR code and verify IBAN.
   * `test_detect_no_barcode`: Pass plain text image; assert empty result vector without error.
 
-#### Ticket DOC-702: Document Screenshot & `oximedia` Visual Region Cropping Engine (`docula-preprocess`)
+#### Ticket DOC-702: Document Screenshot & `oxipix` Visual Region Cropping Engine (`docula-preprocess`)
 * **Reference Spec:** [`18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md`](18_DOCUMENT_SCREENSHOTS_AND_REGION_CROPPING.md)
-* **Single Responsibility:** Implement full-page raster screenshot captures and sub-image ROI cropping (`ImageCrop`) implementing the `RegionCropper` trait using **`oximedia`**.
+* **Single Responsibility:** Implement full-page raster screenshot captures and sub-image ROI cropping (`ImageCrop`) implementing the `RegionCropper` trait using **`oxipix`**.
 * **Design Pattern:** **Strategy Pattern** & **Sub-Image Memory Slicing**.
 * **Acceptance Criteria:**
-  1. Full-page capture generates lossless PNG, WebP, or JPEG byte buffers at user-defined DPI (72, 150, 300) via `oximedia`.
+  1. Full-page capture generates lossless PNG, WebP, or JPEG byte buffers at user-defined DPI (72, 150, 300) via `oxipix`.
   2. Sub-image cropping extracts precise pixel bounding boxes with configurable fractional padding (e.g. 5% margin for signatures).
   3. Binds visual crops directly to fields marked with `/// @crop` or `/// @screenshot`.
   4. Redaction precedence: any region marked `/// @censor` returns a pure black pixel buffer, guaranteeing zero PII leakage.
@@ -393,7 +393,7 @@ docula/
 
 #### Ticket DOC-801: High-Level `DoculaPipeline` Facade & Self-Repair Loop (`docula`)
 * **Reference Spec:** [`00_MASTER_SPECIFICATION.md`](00_MASTER_SPECIFICATION.md)
-* **Single Responsibility:** Provide `DoculaPipeline` and `extract_structure::<T>()` coordinating ingestion, OCR, LLMs (`candle` / `tract`), optical codes, visual crops (`oximedia`), validation, and self-repair.
+* **Single Responsibility:** Provide `DoculaPipeline` and `extract_structure::<T>()` coordinating ingestion, OCR, LLMs (`candle` / `tract`), optical codes, visual crops (`oxipix`), validation, and self-repair.
 * **Design Pattern:** **Facade Pattern**, **Typestate Pattern**, and **Template Method (Self-Repair)**.
 * **Acceptance Criteria:**
   1. Orchestrates end-to-end two-step pipeline.

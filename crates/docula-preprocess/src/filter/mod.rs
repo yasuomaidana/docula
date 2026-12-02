@@ -5,26 +5,26 @@
 //! - [`PreprocessingFilterChain`]: Chain of Responsibility pipeline executing filter passes sequentially.
 //! - [`HoughDeskewFilter`]: Dominant orientation detection via Hough line transform and affine deskew rotation.
 //! - [`AdaptiveBinarizeFilter`]: Local window adaptive thresholding for shadow removal and high contrast.
-//! - [`SimdResizeFilter`]: SIMD-accelerated image scaling preserving aspect ratio.
-//! - [`OxiMediaFilter`]: Pure-Rust OpenCV-style filter for contrast, unsharp sharpening, and morphology.
-//! - [`OxiMediaDenoiseFilter`]: Mathematical morphology filter for salt-and-pepper noise and speckle removal.
-//! - [`OxiMediaStitcher`]: Pure-Rust multi-image vertical seam stitcher and alpha blender.
+//! - [`SimdResizeFilter`]: Bilinear image scaling preserving aspect ratio (name kept from earlier releases).
+//! - [`ContrastFilter`]: Contrast, unsharp sharpening and morphology on the `oxipix` kernels.
+//! - [`DenoiseFilter`]: Mathematical morphology filter for salt-and-pepper noise and speckle removal.
+//! - [`PageStitcher`]: Pure-Rust multi-image vertical seam stitcher and alpha blender.
 //! - [`PreprocessedImage`]: Normalized output structure containing processed buffers and OCR-ready tensors.
 
 pub mod binarize;
 pub mod chain;
 pub mod deskew;
-pub mod oximedia;
+pub mod enhance;
 pub mod preprocessed;
 pub mod resize;
 
 pub use binarize::{AdaptiveBinarizeFilter, compute_otsu_level, rgba_to_grayscale};
 pub use chain::PreprocessingFilterChain;
 pub use deskew::HoughDeskewFilter;
-pub use oximedia::{
-    DenoiseMode, MorphologyDenoiseConfig, MorphologyOp, MorphologyShape, OxiMediaClaheFilter,
-    OxiMediaDenoiseFilter, OxiMediaFilter, OxiMediaLensUndistortFilter, OxiMediaMotionDeblurFilter,
-    OxiMediaPerspectiveDewarpFilter, OxiMediaStitcher, UnsharpMaskConfig,
+pub use enhance::{
+    ClaheConfig, ClaheFilter, ContrastFilter, DenoiseFilter, DenoiseMode, LensUndistortFilter,
+    MorphologyDenoiseConfig, MorphologyOp, MorphologyShape, PageStitcher, PerspectiveDewarpFilter,
+    UnsharpMaskConfig,
 };
 pub use preprocessed::PreprocessedImage;
 pub use resize::{ResizeMode, SimdResizeFilter};
