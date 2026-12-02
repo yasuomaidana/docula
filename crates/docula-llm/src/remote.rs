@@ -1,7 +1,10 @@
-//! Remote backends (`remote-ollama`, `remote-openai`) and the zero-egress guard.
+//! Remote backends (`remote-ollama`, `remote-openai`).
 //!
-//! The HTTP clients are not implemented (real inference is DOC-1201); what is here is the policy: a remote
-//! backend never runs while `zero_data_egress` is set, before any request could be built.
+//! The HTTP clients are not implemented (real inference is DOC-1201). Whether a remote backend may run at all
+//! is not decided here: the pipeline's `zero_data_egress` setting is the single gate
+//! (`docula::PipelineConfig::check_backend`), applied to every backend that says it
+//! [`is_remote`](LlmBackend::is_remote), at build time and before every generation. A caller that drives a
+//! backend directly, without a pipeline, makes that decision itself.
 
 use crate::backend::LlmBackend;
 use crate::error::LlmError;
@@ -28,41 +31,22 @@ impl LlmBackendKind {
     pub const fn is_remote(self) -> bool {
         matches!(self, Self::RemoteOllama | Self::RemoteOpenAi)
     }
-
-    /// Fails with [`LlmError::EgressDenied`] when this backend is remote and `zero_data_egress` is set.
-    ///
-    /// # Errors
-    /// Returns the denial, naming the backend.
-    pub fn check_egress(self, zero_data_egress: bool) -> Result<(), LlmError> {
-        if zero_data_egress && self.is_remote() {
-            return Err(LlmError::EgressDenied(format!(
-                "{self:?} is a remote backend and `zero_data_egress` is enabled"
-            )));
-        }
-        Ok(())
-    }
 }
 
-/// A remote backend that has not got an HTTP client yet: it enforces the egress policy and otherwise
-/// reports that inference is not implemented.
+/// A remote backend that has not got an HTTP client yet: it reports that inference is not implemented.
 #[derive(Clone, Debug)]
 pub struct RemoteLlmBackend {
     kind: LlmBackendKind,
     endpoint: String,
-    zero_data_egress: bool,
 }
 
 impl RemoteLlmBackend {
     /// A backend of the remote `kind` at `endpoint`.
     ///
     /// # Errors
-    /// Returns [`LlmError::InferenceFailure`] when `kind` is a local backend: the egress check would pass
-    /// for it, so a remote backend must not be made from one.
-    pub fn new(
-        kind: LlmBackendKind,
-        endpoint: impl Into<String>,
-        zero_data_egress: bool,
-    ) -> Result<Self, LlmError> {
+    /// Returns [`LlmError::InferenceFailure`] when `kind` is a local backend: it would be reported as remote
+    /// while running nothing of that kind.
+    pub fn new(kind: LlmBackendKind, endpoint: impl Into<String>) -> Result<Self, LlmError> {
         if !kind.is_remote() {
             return Err(LlmError::InferenceFailure(format!(
                 "{kind:?} is not a remote backend"
@@ -71,7 +55,6 @@ impl RemoteLlmBackend {
         Ok(Self {
             kind,
             endpoint: endpoint.into(),
-            zero_data_egress,
         })
     }
 }
@@ -95,7 +78,6 @@ impl LlmBackend for RemoteLlmBackend {
         _user_prompt: &str,
         _schema: &schemars::Schema,
     ) -> Result<String, LlmError> {
-        self.kind.check_egress(self.zero_data_egress)?;
         Err(LlmError::InferenceFailure(format!(
             "no HTTP client for {} yet (DOC-1201)",
             self.endpoint
