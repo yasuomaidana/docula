@@ -35,7 +35,8 @@ impl EphemeralStore {
         }
     }
 
-    /// Stores `pixels` and the encrypted `schema_diff` of item `id` at time `now` (Unix seconds).
+    /// Stores `pixels` and the encrypted `schema_diff` of item `id` at time `now` (Unix seconds). An item that is
+    /// already stored is replaced, pixels, diff and clock together, so the newest data is the one that is kept.
     ///
     /// # Errors
     /// Returns [`ComplianceError::Encryption`] if the diff cannot be serialised or encrypted.
@@ -53,13 +54,17 @@ impl EphemeralStore {
             .cipher
             .encrypt(&nonce, plain.as_slice())
             .map_err(|e| ComplianceError::Encryption(e.to_string()))?;
-        self.entries.push(Entry {
+        let entry = Entry {
             id: id.to_string(),
             stored_at: now,
             pixels: Some(pixels),
             nonce: nonce.to_vec(),
             encrypted_diff,
-        });
+        };
+        match self.entries.iter_mut().find(|e| e.id == id) {
+            Some(existing) => *existing = entry,
+            None => self.entries.push(entry),
+        }
         Ok(())
     }
 
@@ -107,5 +112,46 @@ impl EphemeralStore {
             )
             .map_err(|e| ComplianceError::Encryption(e.to_string()))?;
         serde_json::from_slice(&plain).map_err(|e| ComplianceError::Encryption(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn diff(value: f64) -> serde_json::Value {
+        serde_json::json!([{"op": "replace", "path": "/total", "value": value}])
+    }
+
+    #[test]
+    fn putting_an_id_again_replaces_the_old_entry() {
+        let mut store = EphemeralStore::new(&[1; 32], 100);
+        store.put("a", vec![1], &diff(1.0), 0).expect("first put");
+        store.put("a", vec![2], &diff(2.0), 50).expect("second put");
+
+        assert_eq!(
+            store.pixels("a"),
+            Some(&[2][..]),
+            "the newer pixels are the visible ones"
+        );
+        assert_eq!(store.schema_diff("a").expect("decrypt"), diff(2.0));
+        assert_eq!(store.entries.len(), 1, "no stale duplicate is kept");
+        // The clock restarts with the new entry: the first one alone would be purged at 100.
+        assert_eq!(store.purge_expired(100), 0);
+        assert_eq!(store.purge_expired(150), 1);
+    }
+
+    #[test]
+    fn another_key_cannot_decrypt_a_stored_diff() {
+        let mut owner = EphemeralStore::new(&[1; 32], 100);
+        owner.put("a", vec![], &diff(1.0), 0).expect("put");
+        let stolen = owner.entries.remove(0);
+
+        let mut other = EphemeralStore::new(&[2; 32], 100);
+        other.entries.push(stolen);
+        assert!(matches!(
+            other.schema_diff("a"),
+            Err(ComplianceError::Encryption(_))
+        ));
     }
 }

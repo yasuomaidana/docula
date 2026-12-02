@@ -1,6 +1,8 @@
 //! Operational settings of the pipeline.
 
+use super::DoculaPipelineError;
 use docula_core::{DoculaConfig, ExemplarConfig, OpticalCodeAction};
+use docula_llm::{LlmBackend, LlmError};
 use docula_schema::ValidationMode;
 use std::path::PathBuf;
 
@@ -48,6 +50,23 @@ impl Default for PipelineConfig {
 }
 
 impl PipelineConfig {
+    /// Refuses a remote backend while `zero_data_egress` is set. This is the pipeline's own decision: it does
+    /// not depend on any flag the backend carries, and it runs both when the pipeline is built and before
+    /// every generation, so an unchecked `build()` cannot bypass it.
+    ///
+    /// # Errors
+    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` for a remote backend under zero egress.
+    pub fn check_backend(&self, backend: &dyn LlmBackend) -> Result<(), DoculaPipelineError> {
+        if self.zero_data_egress && backend.is_remote() {
+            return Err(LlmError::EgressDenied(format!(
+                "backend `{}` is remote and `zero_data_egress` is enabled",
+                backend.name()
+            ))
+            .into());
+        }
+        Ok(())
+    }
+
     /// The pipeline settings a `Docula.toml` implies: DPI from `[ocr]`, the triage confidence from `[hitl]`
     /// and the exemplar switches from `[exemplars]`; everything else keeps its default.
     #[must_use]
