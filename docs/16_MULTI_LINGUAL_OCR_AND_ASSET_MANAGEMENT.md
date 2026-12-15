@@ -16,13 +16,13 @@
 
 ```mermaid
 flowchart TD
-    DocImg[Document Image / Rendered PDF Pixmap] --> Detect[1. DBNet Text Detection (Language Agnostic)]
+    DocImg[Document Image / Rendered PDF Pixmap] --> Detect["1. DBNet Text Detection (Language Agnostic)"]
     Detect --> Boxes[Polygonal Bounding Contours & Vatti Unclip]
     
     Boxes --> ScriptCheck{"Language Hint or Digital Unicode Range Available?"}
     
-    ScriptCheck -- "Latin-Only Hint" --> FastLatin[2a. Lightweight Latin CRNN Model (~10 MB, ocrs/RTen)]
-    ScriptCheck -- "Multi-Lingual / Unknown" --> UnifiedCRNN[2b. PP-OCRv6 Multi-Script CRNN (~80 MB, rusto-rs)]
+    ScriptCheck -- "Latin-Only Hint" --> FastLatin["2a. Lightweight Latin CRNN Model (~10 MB, ocrs/RTen)"]
+    ScriptCheck -- "Multi-Lingual / Unknown" --> UnifiedCRNN["2b. PP-OCRv6 Multi-Script CRNN (~80 MB, rusto-rs)"]
     
     subgraph AssetManager["Language Asset Manager (mmap & Lazy Loading)"]
         Mmap["memmap2 Zero-Copy File Mapping"]

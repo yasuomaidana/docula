@@ -102,15 +102,15 @@ where
 
 To prevent prompt bloat, high token costs, and inference latency, the system never injects an entire library of examples into a prompt. Instead, it utilizes a **Dual-Stage Retrieval Strategy** capped at a maximum of 1–2 exemplars:
 
-```
-Incoming Document ──► [Stage 1: Fast Deterministic (<1ms)] ──► Match Found? ──► YES ──► Inject Top Exemplar
-                                 │
-                                 └──► NO / Ambiguous
-                                        │
-                                        ▼
-                             [Stage 2: HNSW Vector Search] ──► Cosine >= 0.82? ──► YES ──► Inject Exemplar
-                                        │
-                                        └──► NO ──► Zero-Shot Fallback
+```mermaid
+flowchart TD
+    Incoming["Incoming Document"] --> Stage1["Stage 1: Fast Deterministic (<1ms)"]
+    Stage1 --> MatchFound{"Match Found?"}
+    MatchFound -->|YES| InjectTop["Inject Top Exemplar"]
+    MatchFound -->|"NO / Ambiguous"| Stage2["Stage 2: HNSW Vector Search"]
+    Stage2 --> CosineCheck{"Cosine >= 0.82?"}
+    CosineCheck -->|YES| InjectExemplar["Inject Exemplar"]
+    CosineCheck -->|NO| ZeroShot["Zero-Shot Fallback"]
 ```
 
 ### 4.1 Stage 1: Fast Deterministic Matching (<1 ms)

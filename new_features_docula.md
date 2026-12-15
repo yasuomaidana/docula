@@ -24,16 +24,12 @@ tuning, which will save context tokens and reduce inference latency for standard
 In modern Document AI pipelines, handling edge cases and incorrect extractions rely on an active learning flywheel
 structured into four stages:
 
-```
-[Inference Pipeline] ──► [Confidence & Rule Gates] ──┬──► Valid ──► Downstream Systems
-                                                     │
-                                                     └──► Failed/Rejected
-                                                              │
-                                                              ▼
-                                                     [Review Queue (HITL)]
-                                                              │
-                                                              ▼
-                                                   [Curated Triad Ingestion]
+```mermaid
+flowchart TD
+    Inference["Inference Pipeline"] --> Gates["Confidence & Rule Gates"]
+    Gates -->|Valid| Downstream["Downstream Systems"]
+    Gates -->|"Failed/Rejected"| ReviewQueue["Review Queue (HITL)"]
+    ReviewQueue --> Curated["Curated Triad Ingestion"]
 ```
 
 1. Automated Triage Gates: Run the LLM's output through deterministic checks (such as verifying invoice arithmetic
