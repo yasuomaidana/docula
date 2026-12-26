@@ -1,14 +1,32 @@
 # docula-ocr
 
-Multi-lingual PP-OCRv6 text detection (DBNet), character recognition (CRNN), language asset management and spatial reading-order clustering.
+Text recognition with boxes and confidences, language asset management and spatial reading-order clustering.
 
-## Status
+## Features
 
-Detection is heuristic (Otsu threshold plus connected components) and recognition returns pre-registered text per region. Neural PP-OCRv6 inference is specified but not implemented yet.
+- `native-ocr`: `NativeOcrEngine`, PP-OCRv6 small on the `rten` runtime. No C or C++ in its dependency tree.
+- `region-detector` (default): `DbNetDetector`, which finds dark regions with a threshold and reads no text.
+- `ocr-latin` (default), `ocr-multilingual`: language profiles of `LanguageAssetManager`.
 
-## Key types
+Without a configured engine a pipeline fails on scanned pages (`UnconfiguredOcrEngine`). `MockOcrEngine` returns
+the spans a test gives it.
 
-`OcrEngine`, `NeuralOcrEngine`, `MockOcrEngine`, `DbNetDetector`, `CrnnRecognizer`, `LanguageAssetManager`, `TextLine`
+## Use
+
+```sh
+docula ocr-models download   # once, 31 MB, pinned SHA-256
+```
+
+```rust,ignore
+let engine = NativeOcrEngine::load(&ModelStore::default_dir()?)?;
+let page = engine.read(&image::open("receipt.png")?.to_rgb8())?;
+for line in &page.lines {
+    println!("{:.2} {}", line.confidence, line.text);
+}
+```
+
+The models are by the PaddleOCR authors (PaddlePaddle), Apache License 2.0. Origin, accuracy and limits:
+[Module 03](../../docs/05_OCR_AND_SPATIAL_EXTRACTION.md).
 
 ## Specification
 
@@ -17,6 +35,6 @@ Detection is heuristic (Otsu threshold plus connected components) and recognitio
 
 ## Internal dependencies
 
-`docula-core`, `docula-preprocess`
+`docula-core`, `docula-preprocess` (feature `region-detector`)
 
 Part of the [docula](../../README.md) workspace. Licensed under MIT OR Apache-2.0.

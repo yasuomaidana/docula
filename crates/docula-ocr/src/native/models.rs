@@ -51,6 +51,11 @@ pub struct ModelStore {
 }
 
 impl ModelStore {
+    /// Origin and licence of the files, to show or ship wherever they are redistributed.
+    pub const ATTRIBUTION: &str = "PP-OCRv6 small text detection and recognition models by the PaddleOCR \
+        authors (PaddlePaddle), https://github.com/PaddlePaddle/PaddleOCR, Apache License 2.0 \
+        (https://www.apache.org/licenses/LICENSE-2.0), used unmodified.";
+
     /// Every file the engine needs.
     pub const FILES: [ModelFile; 3] = [DETECTOR, RECOGNIZER, ALPHABET];
 
@@ -90,15 +95,29 @@ impl ModelStore {
 
     /// Downloads the files that are missing or damaged, checks them, and returns the names it fetched.
     ///
-    /// This is the only place that uses the network. It runs the system's `curl`, so that no TLS stack with
-    /// C code gets linked; the SHA-256 check does not depend on it. To install without a network, put the
+    /// Nothing in this crate calls it; only a caller who wants the download does. It runs the system's `curl`,
+    /// because the usual Rust TLS stacks (`ring`, `aws-lc-rs`) contain C. Windows 10 and later and macOS have
+    /// `curl`; small Linux images often do not. Use [`ModelStore::download_with`] there, or put the
     /// [`ModelStore::FILES`] into the directory under their `name`s.
     ///
     /// # Errors
     /// [`OcrError::ModelDownload`] when `curl` is missing or fails, [`OcrError::ModelCorrupt`] when the
     /// content is not the pinned one (nothing is installed then).
     pub fn download(&self) -> Result<Vec<&'static str>, OcrError> {
-        self.install(Self::FILES.iter(), fetch_with_curl)
+        self.download_with(fetch_with_curl)
+    }
+
+    /// Like [`ModelStore::download`] with the caller's own HTTP client: `fetch` gets an address and the file to
+    /// write its content to. The content is checked against the pinned SHA-256 whatever `fetch` does.
+    ///
+    /// # Errors
+    /// [`OcrError::ModelDownload`] with the reason `fetch` returned, [`OcrError::ModelCorrupt`] when the content
+    /// is not the pinned one.
+    pub fn download_with(
+        &self,
+        fetch: impl Fn(&str, &Path) -> Result<(), String>,
+    ) -> Result<Vec<&'static str>, OcrError> {
+        self.install(Self::FILES.iter(), fetch)
     }
 
     fn install<'a>(
@@ -178,8 +197,12 @@ fn default_dir_from(variable: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBu
 }
 
 fn fetch_with_curl(url: &str, target: &Path) -> Result<(), String> {
+    fetch_with("curl", url, target)
+}
+
+fn fetch_with(program: &str, url: &str, target: &Path) -> Result<(), String> {
     // `-q` first: ignore the user's curlrc. HTTPS only, also after a redirect.
-    let output = Command::new("curl")
+    let output = Command::new(program)
         .args(["-q", "--fail", "--location", "--silent", "--show-error"])
         .args([
             "--proto",
@@ -193,7 +216,9 @@ fn fetch_with_curl(url: &str, target: &Path) -> Result<(), String> {
         .arg(target)
         .arg(url)
         .output()
-        .map_err(|error| format!("cannot run curl: {error}"))?;
+        .map_err(|error| {
+            format!("cannot run {program}: {error}; install it, or save the file yourself as described in docs/05")
+        })?;
     if output.status.success() {
         return Ok(());
     }
@@ -251,6 +276,14 @@ mod tests {
             Err(_) => assert!(matches!(result, Err(OcrError::ModelDownload { .. }))),
         }
         assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 0);
+    }
+
+    #[test]
+    fn a_missing_curl_is_an_error_that_says_what_to_do() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let error = fetch_with("no-such-curl", SAMPLE.url, &dir.path().join("x")).unwrap_err();
+        assert!(error.contains("cannot run no-such-curl"), "{error}");
+        assert!(error.contains("docs/05"), "{error}");
     }
 
     #[test]

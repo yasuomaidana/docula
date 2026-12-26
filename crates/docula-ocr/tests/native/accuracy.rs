@@ -80,7 +80,7 @@ fn reads_tilted_pages(
     let page = ENGINE.read(&image).expect("read");
     let score = Score::of(&page, &rows);
     report(&format!("{} turned {degrees}", fixture.1), &score);
-    assert!(score.error_rate() <= 6.0, "CER {}", score.error_rate());
+    assert!(score.error_rate() <= 3.0, "CER {}", score.error_rate());
 }
 
 /// What sends a damaged field to a person: at the pipeline's triage threshold few wrong lines pass.

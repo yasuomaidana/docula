@@ -82,7 +82,7 @@ The crates must be created in strict topological order to guarantee zero circula
 3. **`docula-vision-codes`**: Pure-Rust QR and 1D barcode detection via `rxing` and spatial coordinate mapping.
 4. **`docula-schema`**: `schemars` JSON Schema AST reflection, `typedlm` DFA state machine compiler, and logits masking.
 5. **`docula-ingest`**: PDF object inspection via `lopdf`, digital vs. raster routing heuristics, born-digital extraction.
-6. **`docula-ocr`**: PP-OCRv6 neural text detection (DBNet) and 50-language character recognition (CRNN), in-tree spatial reading-order line clustering.
+6. **`docula-ocr`**: PP-OCRv6 small text detection and recognition on `rten` (feature `native-ocr`), in-tree spatial reading-order line clustering.
 7. **`docula-compliance`**: Spatial pixel blackout, PII sanitization regex, `@censor`/`@ignore`/`@non-storing` schema directives.
 8. **`docula-llm`**: Sovereign LLM engines: `candle` and `tract`.
 9. **`docula-rag`** *(optional)*: Verified RAG engine via `embedag_rag::VerifiedRagEngine` and GraphRAG over an `oxrdf` knowledge graph for large document packets (10–100+ pages).

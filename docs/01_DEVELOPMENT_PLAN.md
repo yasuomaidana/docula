@@ -214,7 +214,7 @@ docula/
 
 #### Ticket DOC-301: PP-OCRv6 Neural Text Detection & Recognition (`docula-ocr`)
 * **Reference Spec:** [`05_OCR_AND_SPATIAL_EXTRACTION.md`](05_OCR_AND_SPATIAL_EXTRACTION.md)
-* **Single Responsibility:** Execute DBNet text detection and CRNN character recognition across 50 languages using `rusto-rs` and `rayon`.
+* **Single Responsibility:** Execute DBNet text detection and CRNN character recognition across 50 languages (implemented by DOC-1202 with PP-OCRv6 small on `rten`).
 * **Design Pattern:** **Strategy Pattern** (concrete `OcrEngine` implementation).
 * **Acceptance Criteria:**
   1. DBNet detects text bounding polygons and returns unclipped bounding boxes.

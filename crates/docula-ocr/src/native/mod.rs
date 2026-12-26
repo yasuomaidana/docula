@@ -17,6 +17,9 @@
 //!
 //! Lines may be tilted by up to about 45 degrees. Pages lying on their side or upside down are not turned
 //! upright.
+//!
+//! The recogniser's alphabet has no `¡`: `¡Gracias!` comes back as `iGracias!`, with nothing in the confidence
+//! to show it. It is returned as read.
 
 mod detect;
 mod geometry;

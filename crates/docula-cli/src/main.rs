@@ -1,3 +1,5 @@
+mod ocr;
+
 use clap::{Parser, Subcommand};
 use docula::ingest::DocumentRouter;
 use docula::pipeline::PipelineConfig;
@@ -8,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 #[derive(Parser, Debug)]
 #[command(name = "docula")]
@@ -36,7 +39,14 @@ enum Commands {
         /// Disables optical code scanning
         #[arg(long)]
         no_codes: bool,
+
+        /// Directory of the OCR models used for scanned pages (see `ocr-models`)
+        #[arg(long)]
+        ocr_models: Option<PathBuf>,
     },
+
+    /// Installs or checks the OCR models
+    OcrModels(ocr::ModelsArgs),
 
     /// Inspects PDF object trees and routing heuristics (born-digital vs scanned)
     Inspect {
@@ -84,7 +94,17 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             dpi,
             no_redaction,
             no_codes,
-        } => handle_extract(input, dpi, no_redaction, no_codes).await,
+            ocr_models,
+        } => {
+            let config = PipelineConfig {
+                dpi,
+                enable_redaction: !no_redaction,
+                enable_vision_codes: !no_codes,
+                ..Default::default()
+            };
+            handle_extract(input, config, ocr_models).await
+        }
+        Commands::OcrModels(args) => Ok(ocr::handle_models(args)?),
         Commands::Inspect { input } => handle_inspect(input),
         Commands::Codes { input } => handle_codes(input),
     }
@@ -92,22 +112,18 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
 async fn handle_extract(
     input: PathBuf,
-    dpi: u32,
-    no_redaction: bool,
-    no_codes: bool,
+    config: PipelineConfig,
+    ocr_models: Option<PathBuf>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !input.exists() {
         return Err(format!("Input file not found: {}", input.display()).into());
     }
 
-    let config = PipelineConfig {
-        dpi,
-        enable_redaction: !no_redaction,
-        enable_vision_codes: !no_codes,
-        ..Default::default()
-    };
-
-    let pipeline = DoculaPipeline::builder().with_config(config).build();
+    let engine = ocr::LazyOcrEngine::new(ocr::store(ocr_models)?);
+    let pipeline = DoculaPipeline::builder()
+        .with_config(config)
+        .with_ocr_engine(Arc::new(engine))
+        .build();
     let source = DocumentSource::from(input);
     let result = pipeline.process::<GenericDocumentOutput>(&source).await?;
 

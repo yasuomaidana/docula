@@ -4,7 +4,7 @@ Sovereign, pure-Rust (zero-FFI) document intelligence: turn PDFs, scans, photos 
 
 You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has a local LLM fill in only what that schema allows. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`, so it builds wherever Rust builds.
 
-Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real; the OCR and LLM inference stages are still scaffolds (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
+Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
 ## How it works
 
@@ -43,7 +43,7 @@ The full design is in [docs/00_MASTER_SPECIFICATION.md](docs/00_MASTER_SPECIFICA
 | [`docula-ingest`](crates/docula-ingest/README.md) | Step 1 | PDF object-tree inspection, font `ToUnicode` checks, born-digital vs scanned routing |
 | [`docula-preprocess`](crates/docula-preprocess/README.md) | Step 1 | `tiny-skia` PDF rasterization, office-suite rasterization, deskew/binarize filters, stitching |
 | [`docula-composer`](crates/docula-composer/README.md) | Step 1 | Multi-shot document reconstruction and single-shot multi-document segmentation |
-| [`docula-ocr`](crates/docula-ocr/README.md) | Step 1 | `OcrEngine` trait, DBNet-style detection and CRNN-style recognition (heuristic today), language assets, reading-order clustering |
+| [`docula-ocr`](crates/docula-ocr/README.md) | Step 1 | `OcrEngine` trait, native OCR (`native-ocr`: PP-OCRv6 small on `rten`), language assets, reading-order clustering |
 | [`docula-vision-codes`](crates/docula-vision-codes/README.md) | Step 1 | QR / 1D barcode detection (`rxing`) and SEPA, Swiss QR and CFDI payload parsing |
 | [`docula-compliance`](crates/docula-compliance/README.md) | Cross-cutting | Action tags, spatial pixel blackout, deterministic PII sanitization |
 | [`docula-schema`](crates/docula-schema/README.md) | Step 2 | JSON Schema to DFA compiler, logits masking, the `DocuValidate` trait |
@@ -123,7 +123,7 @@ Every setting has an in-memory default. Override them with a TOML file, a string
 | Core geometry, config loader, `NonStored<T>` | **Implemented** | `docula-core` |
 | PDF routing, `tiny-skia` rasterization, filters, stitching | **Implemented** | Pure Rust; acceleration optional via `oxipix` |
 | Office suite ingestion (`.xlsx`, `.csv`, `.docx`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`, `.txt`) | **Implemented** | [docs/19](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md) |
-| OCR detection, recognition and language assets | **Partial** | Detection is heuristic (Otsu + connected components) and recognition uses pre-registered text; neural PP-OCRv6 is specified in [docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) and [docs/16](docs/16_MULTI_LINGUAL_OCR_AND_ASSET_MANAGEMENT.md) |
+| OCR detection, recognition and language assets | **Implemented** for Latin script | Feature `native-ocr`: PP-OCRv6 small on `rten`, no C or C++; run `docula ocr-models download` once. Accuracy and limits: [docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md). Per-script models ([docs/16](docs/16_MULTI_LINGUAL_OCR_AND_ASSET_MANAGEMENT.md)) are planned |
 | Optical codes (QR, 1D, SEPA, Swiss QR, CFDI) | **Implemented** | `rxing` |
 | Schema DFA, logits masking, `DocuValidate` | **Implemented** | `docula-schema` |
 | LLM backends | **Scaffolded** | `CandleBackend` and `TractBackend` validate the schema DFA but return canned output or `{}`; real inference is DOC-1201 in [docs/22](docs/22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md). `oxillama`, `oxibonsai` removed |

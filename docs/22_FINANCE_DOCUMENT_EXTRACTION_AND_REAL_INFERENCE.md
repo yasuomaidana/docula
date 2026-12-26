@@ -50,6 +50,8 @@ Every current `LlmBackend` returns canned output or `"{}"` (`docula-llm/src/cand
 
 ### DOC-1202: Wire the specified neural OCR backends (rusto-rs PP-OCRv6 primary, ocrs optional) into docula-ocr
 
+> **Implemented** with PP-OCRv6 small on `rten` instead of `rusto-rs`/`ocrs`; the comparison is in `docs/05` §2.1. Open: the CER on photographed Mexican receipts, for which there are no fixtures. The text below is the original request.
+
 `docs/05_OCR_AND_SPATIAL_EXTRACTION.md` §2 specifies `rusto-rs` (pure-Rust RapidOCR / PP-OCRv6 on MNN) as the primary engine and `ocrs` (RTen) as an optional one. Neither is a dependency today:
 - `DbNetDetector` is Otsu thresholding plus connected components.
 - `CrnnRecognizer::recognize_crop` returns pre-registered strings (`crnn.rs:76-110`).

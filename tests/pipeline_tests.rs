@@ -62,6 +62,18 @@ fn create_test_image_source() -> DocumentSource {
 
 #[rstest]
 #[tokio::test]
+async fn a_scan_without_an_ocr_engine_is_an_error(create_test_image_source: DocumentSource) {
+    let llm = Arc::new(MockLlmBackend::with_canned_response("{}"));
+    let pipeline = DoculaPipeline::builder().with_llm_backend(llm).build();
+    let result = pipeline
+        .process_document::<TestInvoice>("doc", &create_test_image_source)
+        .await;
+    let error = result.map(|_| ()).unwrap_err().to_string();
+    assert!(error.contains("No OCR engine is configured"), "{error}");
+}
+
+#[rstest]
+#[tokio::test]
 async fn test_pipeline_end_to_end_mock_success(create_test_image_source: DocumentSource) {
     let invoice = TestInvoice {
         invoice_number: "INV-2026-001".to_string(),

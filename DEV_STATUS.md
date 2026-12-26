@@ -58,7 +58,7 @@ Integration tests consuming **real PDF files** and **real raster images** (PNG, 
 - [x] DOC-203 PDF Inspector & Routing Heuristics (`docula-ingest`) — Low-level `lopdf` font stream inspection routing born-digital vector text vs scanned rasters.
 
 ### Milestone 3: OCR, Spatial & Compliance
-- [x] DOC-301 PP-OCRv6 DBNet & CRNN Multi-Lingual (`docula-ocr`) — 50-language text detection and recognition with Rayon batch parallelism.
+- [x] DOC-301 / DOC-1202 Native OCR (`docula-ocr`, feature `native-ocr`) — PP-OCRv6 small on `rten`, no C or C++. Reads Latin script (tested) and CJK (untested). Accuracy per fixture and known limits are in `docs/05` §3.2; a CER below 5% on photographed Mexican receipts is not shown, because there are no such fixtures.
 - [x] DOC-302 Spatial Reading-Order Clustering (`docula-ocr`) — In-tree spatial statistics and tabular alignment algorithms.
 - [x] DOC-303 Compliance Action Tags & Redactor (`docula-compliance`) — `@censor` blackout, `@ignore`, and PII sanitization with strict cropping precedence.
 - [x] DOC-304 Multi-Lingual Mmap Asset Manager (`docula-ocr`) — Zero-copy `memmap2` weight caching with `ocr-latin` vs `ocr-multilingual` feature gates.

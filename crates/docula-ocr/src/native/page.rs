@@ -121,6 +121,9 @@ impl OcrPage {
     /// moved along the tilt of the lines around it, as if the page had been turned level around its vertical
     /// middle axis. The boxes no longer point at the pixels of the image; use [`OcrPage::spans`] for those,
     /// which come in the same order.
+    ///
+    /// Crumpled or curled paper can still leave a column up to a row off, because its rows do not follow the
+    /// tilt of the text.
     #[must_use]
     pub fn level_spans(&self) -> Vec<SpatialSpan> {
         let (width, height) = (self.width as f32, self.height as f32);

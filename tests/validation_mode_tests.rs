@@ -1,3 +1,4 @@
+use docula::ocr::MockOcrEngine;
 use docula::{DoculaPipeline, DocumentSource, ExtractionResult, ValidationMode, docula_model};
 use docula_llm::MockLlmBackend;
 use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage, codecs::png::PngEncoder};
@@ -66,6 +67,7 @@ async fn test_pipeline_strict_vs_soft_modes(create_test_image_source: DocumentSo
 
     let mock_llm_valid = Arc::new(MockLlmBackend::with_canned_response(valid_json));
     let pipeline_strict = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(mock_llm_valid)
         .build();
 
@@ -95,6 +97,7 @@ async fn test_pipeline_strict_vs_soft_modes(create_test_image_source: DocumentSo
         imbalanced_json.clone(),
     ));
     let pipeline_strict_imbalanced = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(mock_llm_imbalanced)
         .build();
 
@@ -118,6 +121,7 @@ async fn test_pipeline_strict_vs_soft_modes(create_test_image_source: DocumentSo
 
     let pipeline_soft = DoculaPipeline::builder()
         .with_config(config_soft)
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(mock_llm_soft)
         .build();
 
@@ -142,6 +146,7 @@ async fn test_pipeline_syntax_error_outcome(create_test_image_source: DocumentSo
     let mock_llm_corrupt = Arc::new(MockLlmBackend::with_raw_response(corrupt_json));
 
     let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(mock_llm_corrupt)
         .build();
 

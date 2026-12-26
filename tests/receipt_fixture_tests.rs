@@ -194,7 +194,7 @@ async fn test_extract_receipt_v2_tonys_pizzeria(
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
 
     // Both the text and the model's answer are given: this covers the pipeline around them. That the text can
-    // really be read from the picture is checked in `native_ocr_tests.rs`.
+    // really be read from the picture is checked in `crates/docula-ocr/tests/native/accuracy.rs`.
     let total = SpatialSpan::new(
         "Total $13.77",
         BoundingBox::from_coords_clamped(0.1, 0.5, 0.7, 0.53),

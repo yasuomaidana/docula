@@ -2,21 +2,21 @@
 
 ## 1. Overview & Purpose
 
-The **Multi-Lingual OCR & Spatial Extraction** module is the text recognition core of Step 1. It receives normalized image tensors, detects text polygon boundaries across complex layouts (dense invoice tables, multi-column bank statements), and recognizes character sequences across global languages.
+The **Multi-Lingual OCR & Spatial Extraction** module is the text recognition core of Step 1. It receives normalized image tensors, detects text polygon boundaries across complex layouts (dense invoice tables, multi-column bank statements), and recognizes character sequences in Latin and CJK scripts.
 
 Key operational requirements:
-1. **Multi-Lingual Coverage:** Support 50+ languages simultaneously (Latin, Cyrillic, CJK, Devanagari, Arabic) in a single model pass without requiring manual language switching.
+1. **Multi-Lingual Coverage:** Latin and CJK scripts in one model pass, without choosing a language. Only Latin script is tested here.
 2. **Dense Tabular Detection:** Accurately delineate micro-fonts in line-item tables adjacent to large header titles.
 3. **Spatial Preservation:** Maintain exact 2D bounding boxes $(x_0, y_0, x_1, y_1)$ to preserve spatial layout (e.g. proximity of "Total Due" to "$1,250.00").
 
 ```mermaid
 flowchart TD
-    PreImg[Preprocessed Image Tensor] --> DBNet[1. Text Detection: DBNet Differentiable Binarization]
+    PreImg[Page Image] --> DBNet[1. Text Detection: PP-OCRv6 small]
     
-    DBNet --> BBoxes[Polygon Bounding Contours & Unclip]
+    DBNet --> BBoxes[Rotated Rectangles & Unclip]
     BBoxes --> CropSort[Crop Text Regions & Top-to-Bottom / Left-to-Right Sort]
     
-    CropSort --> CRNN[2. Text Recognition: CRNN with 50-Language Dictionary]
+    CropSort --> CRNN[2. Text Recognition: PP-OCRv6 small]
     
     CRNN --> Recognized[Recognized Text Tokens + Confidence Scores]
     Recognized --> SpatialMap[Spatial Layout Reconstruction & Serialization]
@@ -24,73 +24,102 @@ flowchart TD
 
 ---
 
-## 2. Technical Stack & Pure-Rust Dependencies
+## 2. Engine
 
-| Crate      | Version Target            | Purpose                                                                                                                               |
-|:-----------|:--------------------------|:--------------------------------------------------------------------------------------------------------------------------------------|
-| `rusto-rs` | `^0.3`                    | Pure-Rust RapidOCR/PP-OCRv6 engine, zero-OpenCV, powered by Alibaba MNN lightweight inference backend. Native 50-language dictionary. |
-| `ocrs`     | `^0.8` (Optional feature) | Pure-Rust lightweight OCR engine running on RTen backend (optimized for Latin-script fast inference).                                 |
-| `rayon`    | `^1.10`                   | Concurrent batch inference across cropped text bounding boxes.                                                                        |
+The native engine (`docula-ocr`, feature `native-ocr`) runs the official PP-OCRv6 small ONNX models on
+[`rten`](https://github.com/robertknight/rten), a runtime written in Rust. The pipeline around the two networks
+is in `crates/docula-ocr/src/native`. Hard rule: the feature's normal and build dependencies contain no C or C++
+code, bindings, or prebuilt libraries; `scripts/check-ocr-native-rust.sh` enforces it in CI.
+
+`DbNetDetector` (Otsu threshold and connected components, feature `region-detector`) only finds regions and reads
+nothing. A pipeline without an engine fails with `OcrError::NotConfigured` on a page that needs OCR.
+
+### 2.1 Why this one
+
+Compared on 2026-12-26 on five fixtures with hand-checked transcripts (character error rate, CER; key fields read
+exactly), with prototypes:
+
+| Candidate | CER | Fields | Verdict |
+|---|---|---|---|
+| `rten` 0.28 and PP-OCRv6 small, pipeline here | 5.19 % | 76/95 | chosen |
+| `rusto-core` 0.4.1, same models | 6.92 % | 72/95 | its own inference runtime was a few weeks old; its confidences separate right from wrong lines less well |
+| `ocrs` 0.14.0 | 11.64 % | 44/95 | the alphabet has no accented letters, the API has no confidences, and the weights are CC-BY-SA-4.0 |
+| `tract-onnx` 0.23.12, `pure-onnx-ocr` 0.3.2 | not run | | `cc` in the build tree |
+| `ffai-carmenta` 0.14.2 | not run | | `aws-lc-sys`, `cmake` and `cc` in the tree |
+| `ocr` 0.1.6 | not run | | `cc` in the tree |
+| `pagesift-ocr` 1.8.1 | not run | | made for PDF pages; two months old |
+
+Other model sizes on the same pipeline: tiny 5.82 % (67/95 fields), medium 6.87 % (77/95) at 139 MB instead of 31 MB.
+
+### 2.2 Models
+
+| File | Source and revision | SHA-256 |
+|---|---|---|
+| `ppocrv6-small-det.onnx` | huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx @ `28fe5895c24fd108c19eb3e8479f4ab385fbfc62` | `d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e` |
+| `ppocrv6-small-rec.onnx` | huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx @ `b8f84f0b80c529de40b4fbb3544b84fa7233a513` | `5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634` |
+| `ppocrv6-small-rec.yml` | same as above | `ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1` |
+
+**Licence and attribution.** PP-OCRv6 small text detection and recognition models by the PaddleOCR authors
+(PaddlePaddle), <https://github.com/PaddlePaddle/PaddleOCR>, Apache License 2.0, used unmodified. Whoever ships the
+files with a product has to include a copy of that licence and keep this notice (`ModelStore::ATTRIBUTION`).
+
+The files are neither in git nor in a package. `docula ocr-models download`, or a call of `ModelStore::download`,
+fetches them and installs a file only when its SHA-256 matches; every load checks it again. Loading or running the
+engine, `docula extract` included, never downloads: missing models are an error.
+
+The download runs the system's `curl`. `ring` and `aws-lc-rs`, the usual TLS providers of Rust HTTP clients, contain C;
+`rustls-rustcrypto` is a pre-release; `graviola` needs no C compiler but calls itself very new and supports only
+`x86_64` and `aarch64` processors with certain features. The SHA-256 decides whether a file is accepted, so the client
+is not trusted with that. Windows 10 and later and macOS come with `curl`; small Linux images often do not, and then
+the command fails with a message and installs nothing. `ModelStore::download_with` takes another HTTP client. The directory is `[ocr] model_dir` (`ModelStore::from_config`), else `$DOCULA_OCR_MODELS`,
+else `docula/ocr` in the user's cache directory. Without a network, copy the files there under the names above.
 
 ---
 
 ## 3. Detailed Architecture & Mechanisms
 
-### 3.1 Two-Stage PP-OCRv6 Neural Pipeline
+### 3.1 From pixels to lines
 
-The PP-OCRv6 architecture decouples detection from recognition:
+1. **Detection.** The page is scaled so that its short side has at least 736 and its long side at most 2560 pixels
+   (`with_max_detection_side`). The network gives a text probability per pixel; connected regions become rotated
+   rectangles (`Quad`), widened to the full glyph height.
+2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
+   read. Regions much taller than wide are also tried as text running upwards.
+3. **Confidence.** `OcrLine::confidence` is that of the *weakest glyph*. The usual mean hides one wrong digit in a
+   long line; it is available as `mean_confidence`.
+4. **Tilt.** `OcrPage::level_spans()` returns the lines as if the page were level, which grouping into rows needs:
+   on a page tilted by a few degrees a price can be a whole row higher than its item.
 
-#### Stage 1: Text Detection (DBNet)
-- **Model:** `det.mnn` (Differentiable Binarization Network).
-- **Mechanism:** Computes a probability map and a threshold map across the full image. By applying differentiable binarization, it predicts precise polygonal bounding boxes around text of arbitrary aspect ratios and angles.
-- **Post-processing:** Polygon contours are unclipped using Vatti clipping algorithms in pure safe Rust to recover full word boundaries.
+### 3.2 Accuracy
 
-#### Stage 2: Text Recognition (CRNN)
-- **Model:** `rec.mnn` (Convolutional Recurrent Neural Network).
-- **Unified Dictionary:** Includes 50+ scripts in `ppocrv6_dict.txt`.
-- **Parallel Batching:** Cropped text strips are batched into a contiguous tensor and processed in parallel across available CPU threads using `rayon`.
+Measured on 2026-12-26 with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
+worse than the limits set there. The transcripts are in `tests/fixtures/ocr`. Lines a person cannot read are left out.
 
-```rust
-use rusto_rs::{OcrEngine, OcrConfig, OcrResult};
+| Fixture | CER | Key fields |
+|---|---|---|
+| `receipt.png`, photograph, German | 0.25 % | 14/15 |
+| `receipt-v2.png`, crumpled and tilted, English | 1.35 % | 16/16 |
+| `receipt-v3.png`, badly damaged, Dutch | 20.19 % | 11/22 |
+| `invoice_example.png`, digital, English | 0.20 % | 22/22 |
+| `application.png`, form filled in by hand, English | 7.27 % | 13/20 |
+| `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 |
 
-pub struct SpatialOcrService {
-    engine: OcrEngine,
-}
+`receipt`, `invoice_example` and `recibo-sintetico` turned by 8 and 20 degrees either way: at most 1.74 %.
 
-impl SpatialOcrService {
-    pub fn new(det_model_path: &str, rec_model_path: &str, dict_path: &str) -> Result<Self, OcrError> {
-        let config = OcrConfig {
-            det_model: det_model_path.into(),
-            rec_model: rec_model_path.into(),
-            dict_file: dict_path.into(),
-            use_gpu: false, // Default pure-CPU portable execution
-            num_threads: num_cpus::get(),
-        };
-        let engine = OcrEngine::init(config)?;
-        Ok(Self { engine })
-    }
+At a confidence of 0.85, 3 of the 32 wrong lines of the first five pictures pass ("312 EK Rotterdam", "6,01", "0.00"),
+and 18 of the 154 right ones are sent to a person.
 
-    pub fn process_image(&self, img: &image::DynamicImage) -> Result<SpatialLayoutMap, OcrError> {
-        let results: Vec<OcrResult> = self.engine.detect_and_recognize(img)?;
-        
-        let mut text_blocks = Vec::new();
-        for item in results {
-            text_blocks.push(SpatialTextBlock {
-                text: item.text,
-                confidence: item.confidence,
-                bbox: BoundingBox {
-                    top_left: (item.polygon[0].x, item.polygon[0].y),
-                    bottom_right: (item.polygon[2].x, item.polygon[2].y),
-                },
-            });
-        }
-        
-        Ok(SpatialLayoutMap::from_blocks(text_blocks))
-    }
-}
-```
+Known limits:
 
-### 3.2 Spatial Layout Reconstruction (`SpatialLayoutMap`)
+- The alphabet has `¿`, `ñ` and accented vowels but no `¡`, which is read as `i`; the confidence does not show it.
+- Lines may be tilted by up to about 45 degrees. A page lying on its side or upside down is not turned upright.
+- On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
+- Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
+- A wrong character can still have a high confidence. Amounts need the arithmetic check too.
+- There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
+  not shown; the only Mexican one is drawn.
+
+### 3.3 Spatial Layout Reconstruction (`SpatialLayoutMap`)
 
 To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are converted into a layout-preserving, 2D-aligned representation:
 

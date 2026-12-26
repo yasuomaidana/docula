@@ -10,6 +10,8 @@
 3. **Mixed-Script Invoices**: Real-world documents frequently mix scripts on a single page (e.g. an English invoice header with a Japanese vendor address and an Arabic bank name).
 4. **Zero-FFI Pure Rust Constraint**: Inference must execute without linking to dynamic C libraries (no Tesseract, Poppler, or OpenCV).
 
+> **Status.** What exists today is the single PP-OCRv6 small model of [05](05_OCR_AND_SPATIAL_EXTRACTION.md) (feature `native-ocr`, 31 MB, Latin and CJK) behind `NativeOcrEngine`. The per-script models, `rusto-rs` and `ocrs` features described below are a plan and not implemented.
+
 ---
 
 ## 2. Multi-Lingual Architecture & Pipeline
