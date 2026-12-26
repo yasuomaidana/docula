@@ -29,10 +29,10 @@ flowchart TD
         CloudAPI["Cloud Endpoints: OpenAI/Anthropic (rig-core/openai)"]
     end
 
-    EngineRouter -->|feature = 'local-candle' (default)| Candle
-    EngineRouter -->|feature = 'local-onnx'| Tract
-    EngineRouter -->|feature = 'remote-ollama'| Ollama
-    EngineRouter -->|feature = 'remote-openai'| CloudAPI
+    EngineRouter -->|"feature = 'local-candle' (default)"| Candle
+    EngineRouter -->|"feature = 'local-onnx'"| Tract
+    EngineRouter -->|"feature = 'remote-ollama'"| Ollama
+    EngineRouter -->|"feature = 'remote-openai'"| CloudAPI
 ```
 
 ---
