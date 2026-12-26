@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional few-shot prompting in `DoculaPipeline`: examples in `[exemplars] pool_directory` (`name.png|jpg|pdf` plus `name.json`) are preprocessed, OCR'd (PDFs rendered by `pdf_oxide`) and shown to the model as instruction, example OCR text, expected JSON, then the new document. With `enabled = false` or no examples the prompt is zero-shot and shorter. `max_injected_exemplars` is capped to 1..=8. New: `PipelineConfig::from_docula_config`, `DoculaPipelineBuilder::with_docula_config`, `DoculaPipeline::{load_exemplar_pool, with_configured_exemplars}`, `FewShotPromptBuilder::examples_section`, `ExemplarPool::{with_max_injected, max_injected, all}`, `MockLlmBackend::{prompts, last_user_prompt}`.
 
 ### Security
+- `serde_json` is 1.0.157, clearing RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659. The yanked `serde`, `serde_core` and `serde_derive` 1.0.229, `pin-project-lite` 0.2.17 and `owned_ttf_parser` 0.25.1 are replaced by 1.0.230, 0.2.19 and 0.25.3, and `ab_glyph` is 0.2.33 because 0.2.32 does not compile against `owned_ttf_parser` 0.25.3. Lock file only, with no advisory ignore entries.
 - Cleared every `cargo audit` advisory: `zip` 8.6 is gone (`candle-core` 0.11.1 and `office_oxide` 0.1.17 use `zip` 9), `docula-ingest` reads office files with `zip` 9, `rustls`, `tokio` and related crates are on patched releases, and Diesel is 2.4 so `libsqlite3-sys` resolves to a fixed release. The repository no longer carries an advisory ignore list.
 
 ### Changed
