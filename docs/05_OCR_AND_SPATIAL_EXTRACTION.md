@@ -144,7 +144,7 @@ Known limits:
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
-- Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
+- Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
 - A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
   TIFF with several pages and an animated PNG, GIF or WebP. The second picture inside a JPEG (MPO) is not looked for.
@@ -157,7 +157,17 @@ Known limits:
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
-### 3.3 Spatial Layout Reconstruction (`SpatialLayoutMap`)
+### 3.3 Line items without a model
+
+`docula_domains::parse_receipt` (feature `line-items`, DOC-1207) turns `level_spans()` into items (description,
+quantity, unit price, amount), subtotal, taxes, total, folio and date. Amounts are fixed-point integers
+(`fair_split::Scaled`), never floating point. It does not guess: a row that fits no rule comes back in `unparsed` with
+a reason, a number such as `1,234` is only read when the rest of the document shows which separator marks decimals,
+a price without a name withdraws every item that quantity and unit price do not confirm, because names and prices may
+be off by a row (this happens on the crumpled `receipt-v2.png` and `receipt-v3.png`, whose items all go to a
+person), and `reconcile()` compares the sums to the cent. `needs_review(min_confidence)` combines all of this.
+
+### 3.4 Spatial Layout Reconstruction (`SpatialLayoutMap`)
 
 To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are converted into a layout-preserving, 2D-aligned representation:
 

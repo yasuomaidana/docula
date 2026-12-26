@@ -101,7 +101,7 @@ The technical specification is organized into the following single-responsibilit
 | **[02. Design Patterns & Architecture](02_DESIGN_PATTERNS_AND_ARCHITECTURE.md)** | Rust design patterns evaluation, crate topology, consumer integration & justification | docula monorepo design, diesel-cte-ext |
 | **[03. Ingestion and Intelligent Routing](03_INGESTION_AND_ROUTING.md)** | PDF parsing, text-vs-image routing, multi-file and multi-page batch handling | pdf_oxide, lopdf, image, rayon |
 | **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, resizing | oxipix, pdf_oxide, image, tiny-skia |
-| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Text detection & recognition, spatial mapping | rten, PP-OCRv6 small |
+| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Text detection & recognition, spatial mapping, line items without a model | rten, PP-OCRv6 small |
 | **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, rig-core |
 | **[07. Structured Extraction and Constrained Decoding](07_STRUCTURED_EXTRACTION_AND_CONSTRAINED_DECODING.md)** | Compile-time schema extraction, logits processors, DFA token masking, self-repair loops | schemars, typedlm, serde, serde_json |
 | **[08. End-to-End Invoice Example](08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md)** | Complete Rust code walkthrough using InvoiceData, custom schemas, and multi-image processing | End-to-end integration and API consumption |

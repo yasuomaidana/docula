@@ -8,23 +8,28 @@ description = "Standard domain vertical schemas, DocuValidate rules, extensible 
 readme = "README.md"
 
 [dependencies]
+docula-core = { path = "../docula-core", optional = true }
 docula-schema = { path = "../docula-schema" }
 docula-vision-codes = { path = "../docula-vision-codes", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = "1.0"
 thiserror = "2.0"
+fair-split = { version = "0.2", optional = true }
 chrono = { version = "0.4", features = ["serde"], optional = true }
 
 [features]
-default = ["invoice", "bank", "receipt", "logistics", "vision-codes"]
+default = ["invoice", "bank", "receipt", "logistics", "line-items", "vision-codes"]
 invoice = []
 bank = []
 receipt = []
 logistics = []
+# `parse_receipt`: line items and totals from OCR spans, without a model.
+line-items = ["dep:docula-core", "dep:fair-split"]
 vision-codes = ["dep:docula-vision-codes"]
-full = ["invoice", "bank", "receipt", "logistics", "vision-codes"]
+full = ["invoice", "bank", "receipt", "logistics", "line-items", "vision-codes"]
 
 [dev-dependencies]
+docula-core = { path = "../docula-core" }
 rstest = "0.28.0"
 serde_json = "1.0"

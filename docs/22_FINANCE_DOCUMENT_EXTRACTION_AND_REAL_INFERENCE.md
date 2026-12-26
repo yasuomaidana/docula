@@ -118,6 +118,10 @@ A consumer highlights each extracted value on the image and records user correct
 
 ### DOC-1207: Deterministic line-item parser for Mexican thermal receipts
 
+> **Implemented** as `docula_domains::parse_receipt` (`docs/05` §3.3). Open: the field accuracy on fixtures of 5 chains, which do not exist yet. The text below is the original request.
+>
+> Libraries considered: `fair-split` (ours) provides the scaled integers and exact arithmetic, and is used. `chobo` (ours, private, not published) has ledger postings and nothing for receipts. Neither reads numbers from text; deciding whether `1,234` is a thousand depends on the rest of the document, so that part is OCR interpretation and stays here.
+
 Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layouts.
 
 **Request:** a heuristic parser that works on the OCR layout text. It should extract line items (qty, description, unit price, amount), subtotal, IVA/IEPS, total, folio and the date, with a confidence score, *before* falling back to the LLM. That way the AI-off profile still extracts receipts.

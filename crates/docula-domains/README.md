@@ -1,10 +1,10 @@
 # docula-domains
 
-Standard vertical schemas with arithmetic integrity rules (`DocuValidate`) and extension macros: invoices (with SEPA, CFDI and Swiss QR adapters), receipts, bank statements and bills of lading.
+Standard vertical schemas with arithmetic integrity rules (`DocuValidate`) and extension macros: invoices (with SEPA, CFDI and Swiss QR adapters), receipts, bank statements and bills of lading. `parse_receipt` (feature `line-items`) reads receipt rows from OCR spans by fixed rules, without a model.
 
 ## Key types
 
-`InvoiceData`, `ReceiptData`, `BankStatementData`, `BillOfLadingData`, `LineItem`, `DiscountPolicy`, `docula_invoice!`, `docula_receipt!`, `docula_bank_statement!`, `docula_bill_of_lading!`
+`parse_receipt`, `ParsedReceipt`, `Money`, `InvoiceData`, `ReceiptData`, `BankStatementData`, `BillOfLadingData`, `LineItem`, `DiscountPolicy`, `docula_invoice!`, `docula_receipt!`, `docula_bank_statement!`, `docula_bill_of_lading!`
 
 ## Specification
 
@@ -14,6 +14,6 @@ Standard vertical schemas with arithmetic integrity rules (`DocuValidate`) and e
 
 ## Internal dependencies
 
-`docula-schema`, `docula-vision-codes`
+`docula-core` (feature `line-items`), `docula-schema`, `docula-vision-codes`
 
 Part of the [docula](../../README.md) workspace. Licensed under MIT OR Apache-2.0.
