@@ -12,7 +12,7 @@ Requested by: downstream personal-finance consumers (their reviews and specifica
 2. **The LLM backends are stubs.** `CandleBackend::generate_constrained` and `TractBackend::generate_constrained` ignore their prompts and return canned output or `"{}"` (the former `OxiLlamaBackend` was removed in DOCULA-46). The `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
 3. **Money is `f64`** in `ReceiptData`, `InvoiceData` and `BankStatementData`, and the validators compare with an epsilon.
 4. **CFDI support covers the QR URL only** (`MexicanSatCfdiPayload`). The `cfdi:Comprobante` XML is not parsed, even though `quick-xml` is already a dependency.
-5. **Portability:** `docula-rag` depends on `../../../embedag` through a relative path, and there is no mobile or wasm profile.
+5. **Portability:** there is no mobile or wasm profile.
 6. **Board hygiene:** Plane lists Milestones 9, 10 and 11 twice, with and without the crate suffix.
 7. **What already works and is valuable:** lopdf text extraction, CSV/XLSX/DOCX ingestion, rxing QR decoding with SEPA/CFDI-QR parsers, the domain validators, deskew/binarize filters, and BM25.
 
@@ -126,7 +126,7 @@ Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layo
 
 ### DOC-1208: Replace relative `../../../embedag` path dependency with optional git/workspace dependency
 
-`docula-rag` cannot build unless embedag sits next to it on disk, which breaks downstream consumers.
+`docula-rag` used a relative path to embedag, so it could not build on its own, which broke downstream consumers. It now uses an optional git dependency pinned to the embedag 0.2.1 commit, behind the `embedag-integration` feature. The lean build in the acceptance criteria needs the feature profile of DOC-1209.
 
 **Request:** make embedag an optional git dependency behind an `embedag` feature.
 

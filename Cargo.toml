@@ -21,6 +21,8 @@ members = [
 [workspace.dependencies]
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
+# oxipix v0.2.1; crates pick their own features.
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "f6eac6cf0eb80baeec009a2b13febad0cc000949", default-features = false }
 
 [package]
 name = "docula"

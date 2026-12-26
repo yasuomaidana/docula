@@ -43,10 +43,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
 
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -70,10 +66,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
-
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -149,10 +141,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
 
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
-
       - name: Install native database libraries
         uses: ./.github/actions/native-db-libs
         if: steps.scope.outputs.code == 'true'
@@ -189,10 +177,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
 
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.code == 'true'
@@ -224,10 +208,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
-
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable

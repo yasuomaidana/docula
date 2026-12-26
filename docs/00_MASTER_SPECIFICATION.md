@@ -81,10 +81,10 @@ flowchart TD
 
 | Component / Crate | Upstream Repository | Architectural Role in `docula` | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | crates.io | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
+| **`oxipix`** | [`oxipix`](https://github.com/yasuomaidana/oxipix) (git, 0.2.1) | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
 | **`candle`** | [`huggingface/candle`](https://github.com/huggingface/candle) | Pure-Rust Hugging Face tensor and LLM inference engine. | 100% Pure Rust |
 | **`tract`** | [`sonos/tract`](https://github.com/sonos/tract) | Pure-Rust neural runtime engine. | 100% Pure Rust |
-| **`embedag_rag`** | [`embedag`](https://github.com/cool-japan/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
+| **`embedag_rag`** | [`embedag`](https://github.com/yasuomaidana/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
 | **`oxrdf`** | [`oxigraph/oxrdf`](https://github.com/oxigraph/oxigraph/tree/main/lib/oxrdf) | RDF data model used by the in-memory Document Knowledge Graph. | 100% Pure Rust |
 | **`oxixml`** | [`cool-japan/oxixml`](https://github.com/cool-japan/oxixml) | Pure-Rust XML / XSD / Schematron / JSON-LD / SVG library for validating structured e-invoicing standards (Factur-X, ZUGFeRD, UBL 2.1). | 100% Pure Rust (`fail0 + Clippy0`) |
 | **`diesel-cte-ext`** | [`leynos/diesel-cte-ext`](https://github.com/leynos/diesel-cte-ext) | Recursive Common Table Expressions (CTEs) for Diesel (`RecursiveCTEExt`, `RecursiveParts`, `with_recursive`). Drives hierarchical document ASTs and HITL correction lineage DAGs. | 100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`) |

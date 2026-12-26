@@ -39,7 +39,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | `^0.1` | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
+| **`oxipix`** | `0.2.1` (git) | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | `docula-core` | Workspace | Core geometry (`BoundingBox`), `ImageCrop` value object, and `RegionCropper` trait. | 100% Pure Rust |
 | `docula-preprocess`| Workspace | `PageRasterBuffer`, `tiny-skia` rasterization, and zero-copy sub-image slicing. | 100% Pure Rust |
 | `base64` | `^0.23` | Base64 serialization for JSON schema embedding. | 100% Pure Rust |
