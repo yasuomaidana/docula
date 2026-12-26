@@ -135,7 +135,7 @@ let answer = retriever.query_verified("What is the total amount?").await?;
 
 ## 7. Cross-Workspace Graph-RAG Architecture: Integration with `embedag-rag`
 
-`docula-rag` integrates directly with sibling crate **`embedag-rag`** via the [`EmbedagGraphRetriever`](../crates/docula-rag/src/embedag_adapter.rs) adapter.
+`docula-rag` integrates directly with the **`embedag-rag`** crate (a git dependency) via the [`EmbedagGraphRetriever`](../crates/docula-rag/src/embedag_adapter.rs) adapter.
 
 ```mermaid
 flowchart TD

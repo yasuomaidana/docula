@@ -44,3 +44,12 @@ deny = [
     { crate = "oxiarc-core" },
     { crate = "oxiarc-deflate" },
 ]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/yasuomaidana/diesel-cte-ext",
+    "https://github.com/yasuomaidana/embedag",
+    "https://github.com/yasuomaidana/oxipix",
+]

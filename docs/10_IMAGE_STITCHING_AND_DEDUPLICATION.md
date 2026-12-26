@@ -55,7 +55,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 | :--- | :--- | :--- | :--- |
-| **`oxipix`** | `^0.2` | FAST/ORB corner detection, RANSAC homography estimation and panorama registration. Being replaced by `oxipix::mosaic` (DOCULA-53). | **100% Pure Rust** |
+| **`oxipix`** | `0.2.1` (git) | `oxipix::mosaic`: strip overlap detection, drift estimation, feathered stitching and panorama registration (FAST corners, BRIEF descriptors, RANSAC homographies). | **100% Pure Rust** |
 | **`imageproc`** | `^0.25` | Auxiliary pixel math and geometric coordinate manipulation. | **100% Pure Rust** |
 | **`strsim`** | `^0.11` | Pure-Rust fuzzy string matching (Levenshtein, Jaro-Winkler, Damerau-Levenshtein) for text overlap scoring. | **100% Pure Rust** |
 | **`rayon`** | `^1.10` | Parallel per-image OCR and pairwise string alignment across multi-image sets. | **100% Pure Rust** |
