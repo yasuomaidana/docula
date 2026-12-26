@@ -28,7 +28,7 @@ use docula_exemplar::{ExemplarPool, FewShotPromptBuilder, TemplatePair};
 use docula_hitl::{TriageDecision, TriageGate, TriageItem, TriageQueue};
 use docula_ingest::{DocumentRouter, PageRoute};
 use docula_llm::{LlmBackend, MockLlmBackend};
-use docula_ocr::{MockOcrEngine, OcrEngine, SpatialLayoutMap};
+use docula_ocr::{OcrEngine, SpatialLayoutMap, UnconfiguredOcrEngine};
 use docula_preprocess::{OfficeRasterizer, PageRasterBuffer};
 use docula_rag::{DocumentChunk, RagRetriever};
 use docula_schema::{DocuValidate, ValidationError, ValidationMode, ValidationOutcome};
@@ -85,7 +85,7 @@ impl DoculaPipeline {
             config: PipelineConfig::default(),
             router: DocumentRouter::new(),
             office_rasterizer: OfficeRasterizer::new(),
-            ocr_engine: Arc::new(MockOcrEngine::new()),
+            ocr_engine: Arc::new(UnconfiguredOcrEngine),
             code_detector: OpticalCodeDetector::new(),
             compliance_redactor: ComplianceRedactor::default(),
             exemplar_pool: ExemplarPool::new(),

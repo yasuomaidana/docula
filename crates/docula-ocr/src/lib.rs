@@ -1,30 +1,33 @@
 //! # docula-ocr
 //!
-//! Multi-lingual PP-OCRv6 neural text detection (DBNet), character recognition (CRNN),
-//! and spatial reading-order clustering for the `docula` document intelligence engine.
+//! Optical character recognition and spatial reading-order clustering for the `docula` document
+//! intelligence engine.
 //!
 //! This crate provides:
-//! - [`OcrEngine`]: Abstract strategy trait for optical character recognition.
-//! - [`NeuralOcrEngine`]: End-to-end multi-lingual OCR pipeline with Rayon batching.
-//! - [`MockOcrEngine`]: Deterministic mock OCR engine for hermetic testing.
-//! - [`DbNetDetector`]: Differentiable Binarization Network for text polygon detection and unclip.
-//! - [`DetectionBox`]: Polygonal and axis-aligned bounding box detection representation.
-//! - [`CrnnRecognizer`]: Multi-lingual convolutional recurrent character recognizer.
+//! - [`OcrEngine`]: strategy trait for optical character recognition.
+//! - `native::NativeOcrEngine` (feature `native-ocr`): real OCR in native Rust, PP-OCRv6 on `rten`.
+//! - [`UnconfiguredOcrEngine`]: fails with a clear error; what a pipeline uses when it was given no engine.
+//! - [`MockOcrEngine`]: returns the spans it was given, for tests.
+//! - `DbNetDetector` (feature `region-detector`): heuristic text region detection. It reads no text.
 //! - [`SpatialLayoutMap`]: 2D layout map clustering text spans into lines and tables.
-//! - [`TextLine`]: Horizontal text line grouping with coordinate bounding box.
-//! - [`LanguageAssetManager`]: Memory-mapped asset manager for weights and dictionaries.
-//! - [`OcrError`]: Strongly typed OCR error hierarchy.
+//! - [`TextLine`]: horizontal text line grouping with coordinate bounding box.
+//! - [`LanguageAssetManager`]: memory-mapped asset manager for weights and dictionaries.
+//! - [`OcrError`]: strongly typed OCR error hierarchy.
 
 pub mod assets;
-pub mod crnn;
+#[cfg(feature = "region-detector")]
 pub mod dbnet;
 pub mod engine;
 pub mod error;
 pub mod layout;
+#[cfg(feature = "native-ocr")]
+pub mod native;
 
 pub use assets::LanguageAssetManager;
-pub use crnn::CrnnRecognizer;
+#[cfg(feature = "region-detector")]
 pub use dbnet::{DbNetDetector, DetectionBox};
-pub use engine::{MockOcrEngine, NeuralOcrEngine, OcrEngine};
+pub use engine::{MockOcrEngine, OcrEngine, UnconfiguredOcrEngine};
 pub use error::OcrError;
 pub use layout::{SpatialLayoutMap, TextLine};
+#[cfg(feature = "native-ocr")]
+pub use native::{ModelStore, NativeOcrEngine};

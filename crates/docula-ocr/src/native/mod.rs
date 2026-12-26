@@ -1,0 +1,159 @@
+//! OCR in native Rust: PP-OCRv6 small (Apache-2.0 weights) on the `rten` runtime.
+//!
+//! ```no_run
+//! use docula_ocr::native::{ModelStore, NativeOcrEngine};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let store = ModelStore::default_dir()?;
+//! store.download()?; // once; the only step that uses the network
+//! let engine = NativeOcrEngine::load(&store)?;
+//! let page = engine.read(&image::open("receipt.png")?.to_rgb8())?;
+//! for line in &page.lines {
+//!     println!("{:.2} {}", line.confidence, line.text);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Lines may be tilted by up to about 45 degrees. Pages lying on their side or upside down are not turned
+//! upright.
+
+mod detect;
+mod geometry;
+mod models;
+mod page;
+mod recognize;
+
+pub use geometry::{PixelPoint, Quad};
+pub use models::{ALPHABET, DETECTOR, MODEL_DIR_VARIABLE, ModelFile, ModelStore, RECOGNIZER};
+pub use page::{OcrLine, OcrPage, OcrWord};
+
+use crate::engine::OcrEngine;
+use crate::error::OcrError;
+use detect::SideLimits;
+use docula_core::SpatialSpan;
+use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
+use recognize::Glyph;
+use rten::Model;
+
+/// Regions this much taller than wide may hold text running bottom to top, so both readings are tried.
+const UPRIGHT_RATIO: f32 = 1.5;
+
+fn inference_error(error: impl std::fmt::Display) -> OcrError {
+    OcrError::InferenceFailure(error.to_string())
+}
+
+/// Reads printed text, and handwriting with less success, in Latin and CJK scripts.
+pub struct NativeOcrEngine {
+    detector: Model,
+    recognizer: Model,
+    alphabet: Vec<String>,
+    limits: SideLimits,
+}
+
+impl NativeOcrEngine {
+    /// Loads the models from disk after checking their SHA-256. Never uses the network.
+    ///
+    /// # Errors
+    /// [`OcrError::ModelNotFound`] when the models were not downloaded, [`OcrError::ModelCorrupt`] when a
+    /// file is not the pinned one, [`OcrError::InferenceFailure`] when the runtime rejects a model.
+    pub fn load(store: &ModelStore) -> Result<Self, OcrError> {
+        let model = |file| Model::load(store.read(file)?).map_err(inference_error);
+        let config = String::from_utf8_lossy(&store.read(&ALPHABET)?).into_owned();
+        Ok(Self {
+            detector: model(&DETECTOR)?,
+            recognizer: model(&RECOGNIZER)?,
+            alphabet: recognize::parse_alphabet(&config),
+            limits: SideLimits {
+                min_short: 736,
+                max_long: 2560,
+            },
+        })
+    }
+
+    /// Longest image side used to find lines (2560 by default). Larger finds smaller print on big
+    /// photographs and takes more time and memory. The text is always read from the original pixels.
+    #[must_use]
+    pub fn with_max_detection_side(mut self, pixels: u32) -> Self {
+        self.limits.max_long = pixels.max(1);
+        self
+    }
+
+    /// Reads every line of an image. Doubtful lines are returned with their low confidence, not dropped.
+    ///
+    /// # Errors
+    /// [`OcrError::EmptyImage`] for an image without pixels, [`OcrError::InferenceFailure`] when a network fails.
+    pub fn read(&self, image: &RgbImage) -> Result<OcrPage, OcrError> {
+        let (width, height) = image.dimensions();
+        if width == 0 || height == 0 {
+            return Err(OcrError::EmptyImage { width, height });
+        }
+        let mut lines = Vec::new();
+        for quad in detect::detect(&self.detector, image, self.limits)? {
+            let (glyphs, quad) = self.read_region(image, quad)?;
+            lines.extend(OcrLine::from_glyphs(&glyphs, quad));
+        }
+        Ok(OcrPage::new(lines, (width, height)))
+    }
+
+    fn read_region(&self, image: &RgbImage, quad: Quad) -> Result<(Vec<Glyph>, Quad), OcrError> {
+        let read = |quad: &Quad| recognize::read(&self.recognizer, &self.alphabet, image, quad);
+        let glyphs = read(&quad)?;
+        if quad.height() <= UPRIGHT_RATIO * quad.width() {
+            return Ok((glyphs, quad));
+        }
+        let turned = quad.turned();
+        let other = read(&turned)?;
+        if page::mean(&other) > page::mean(&glyphs) {
+            return Ok((other, turned));
+        }
+        Ok((glyphs, quad))
+    }
+}
+
+/// Puts an image with transparency on white, as paper would show it.
+fn on_white(image: &RgbaImage) -> RgbImage {
+    if image.pixels().all(|pixel| pixel[3] == u8::MAX) {
+        return DynamicImage::ImageRgba8(image.clone()).into_rgb8();
+    }
+    RgbImage::from_fn(image.width(), image.height(), |x, y| {
+        let [r, g, b, a] = image.get_pixel(x, y).0.map(u16::from);
+        Rgb([r, g, b].map(|channel| ((channel * a + 255 * (255 - a)) / 255) as u8))
+    })
+}
+
+impl OcrEngine for NativeOcrEngine {
+    /// One span per line; see [`OcrPage`] for words, corners and levelled spans.
+    fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
+        Ok(self.read(&on_white(image))?.spans())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::opaque([10, 20, 30, 255], [10, 20, 30])]
+    #[case::clear([0, 0, 0, 0], [255, 255, 255])]
+    #[case::half([0, 0, 0, 128], [127, 127, 127])]
+    fn transparency_shows_white_paper(#[case] pixel: [u8; 4], #[case] expected: [u8; 3]) {
+        let image = RgbaImage::from_pixel(2, 2, Rgba(pixel));
+        assert_eq!(on_white(&image).get_pixel(1, 1).0, expected);
+    }
+
+    #[test]
+    fn missing_models_are_an_error_that_says_what_to_do() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let error = NativeOcrEngine::load(&ModelStore::new(dir.path()))
+            .err()
+            .expect("no models");
+        assert!(matches!(error, OcrError::ModelNotFound { .. }));
+        assert!(
+            error.to_string().contains("docula ocr-models download"),
+            "{error}"
+        );
+    }
+}
