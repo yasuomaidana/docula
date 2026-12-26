@@ -1,4 +1,5 @@
 use docula::llm::MockLlmBackend;
+use docula::ocr::MockOcrEngine;
 use docula::preprocess::{PageRasterBuffer, VectorizedRegion, VisualRegion};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{BoundingBox, CropFormat, DoculaPipeline, DocumentSource, ImageCrop};
@@ -515,7 +516,10 @@ async fn test_end_to_end_invoice_example_pipeline_extraction(
     let canned_json = serde_json::to_string_pretty(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
 
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline

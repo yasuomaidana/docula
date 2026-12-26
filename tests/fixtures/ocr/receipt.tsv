@@ -1,0 +1,31 @@
+# kind	x0	y0	x1	y1	text   (= text, * key field, ? unreadable to a person; coordinates: centre line in pixels)
+*	149	75	229	75	Berghotel
+*	124	91	263	91	Grosse Scheidegg
+=	142	105	235	105	3818 Grindelwald
+=	141	120	235	120	Familie R.Müller
+*	57	151	134	151	Rech.Nr. 4572
+*	192	151	301	151	30.07.2007/13:29:17
+=	55	166	79	166	Bar
+=	230	167	302	167	Tisch 7/01
+*	63	198	164	198	2xLatte Macchiato
+=	175	198	252	198	à 4.50 CHF
+*	269	198	296	198	9.00
+*	64	214	105	214	1xGloki
+=	175	214	252	214	à 5.00 CHF
+*	269	214	297	214	5.00
+*	64	229	169	229	1xSchweinschnitzel
+=	175	229	252	229	à 22.00 CHF
+*	264	229	297	229	22.00
+*	64	244	139	244	1xChässpätzli
+=	175	244	252	244	à 18.50 CHF
+*	266	244	297	244	18.50
+=	130	277	214	277	Total : CHF
+*	242	276	289	276	54.50
+=	57	307	219	307	Incl. 7.6% MwSt 54.50 CHF:
+*	238	307	265	307	3.85
+=	56	340	237	340	Entspricht in Euro 36.33 EUR
+=	56	356	192	356	Es bediente Sie: Ursula
+*	141	388	242	388	MwSt Nr.: 430 234
+=	130	404	243	404	Tel.: 033 853 67 16
+=	130	420	243	420	Fax.: 033 853 67 19
+=	73	436	272	436	E-mail: grossescheidegg@bluewin.ch

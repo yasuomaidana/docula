@@ -274,6 +274,7 @@ async fn a_poisoned_one_off_is_never_retrieved_but_the_recurring_layout_is() {
             max_repair_attempts: 1,
             ..PipelineConfig::default()
         })
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(Arc::new(backend.clone()))
         .build()
         .with_configured_exemplars()

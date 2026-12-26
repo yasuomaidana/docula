@@ -10,6 +10,7 @@
 use rstest::{fixture, rstest};
 
 use docula::llm::MockLlmBackend;
+use docula::ocr::MockOcrEngine;
 use docula::preprocess::{
     ContrastFilter, ImageFilter, PageStitcher, PdfRegionCropper, Rasterizer, TinySkiaRasterizer,
 };
@@ -670,7 +671,10 @@ async fn test_real_pdf_end_to_end_pipeline_extraction(
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_pdf_path(pdf_path);
     let result = pipeline
@@ -753,7 +757,10 @@ async fn test_scenario_1_large_document_multishot_reconstruction_and_extraction(
     );
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     // A. Verify direct Stage-by-Stage API access
     // 1. Stage 1: Image Merging
@@ -826,7 +833,10 @@ async fn test_scenario_2_singleshot_multidocument_segmentation_identity_and_batc
     );
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let seg_config = docula::composer::SegmentationConfig {
         min_area_ratio: 0.05,

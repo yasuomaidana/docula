@@ -3,7 +3,7 @@
 use docula::compliance::EphemeralStore;
 use docula::exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair};
 use docula::llm::{LlmBackend, LlmBackendKind, LlmError, MockLlmBackend, RemoteLlmBackend};
-use docula::ocr::SpatialLayoutMap;
+use docula::ocr::{MockOcrEngine, SpatialLayoutMap};
 use docula::pipeline::sanitize::MASK;
 use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
 use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
@@ -242,6 +242,7 @@ async fn the_pipeline_setting_alone_decides_even_through_the_unchecked_build(
 ) {
     let pipeline = DoculaPipeline::builder()
         .with_config(config(zero_data_egress))
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(remote)
         .build();
     let err = pipeline

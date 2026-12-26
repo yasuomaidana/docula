@@ -1,9 +1,9 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use docula::llm::MockLlmBackend;
-use docula::ocr::{NeuralOcrEngine, OcrEngine};
+use docula::ocr::MockOcrEngine;
 use docula::pipeline::DoculaPipelineError;
 use docula::schema::{DocuValidate, ValidationError};
-use docula::{DoculaPipeline, DocumentSource, ExtractionResult};
+use docula::{BoundingBox, DoculaPipeline, DocumentSource, ExtractionResult, SpatialSpan};
 use rstest::{fixture, rstest};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -193,12 +193,19 @@ async fn test_extract_receipt_v2_tonys_pizzeria(
     let canned_json = serde_json::to_string_pretty(&expected_receipt).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
 
-    // Neural OCR engine executes real image inference (DBNet text detection & CRNN sequence recognition)
-    // over the actual image pixels of receipt-v2.png, rather than static mock spans.
-    let neural_ocr = Arc::new(NeuralOcrEngine::new());
+    // Both the text and the model's answer are given: this covers the pipeline around them. That the text can
+    // really be read from the picture is checked in `native_ocr_tests.rs`.
+    let total = SpatialSpan::new(
+        "Total $13.77",
+        BoundingBox::from_coords_clamped(0.1, 0.5, 0.7, 0.53),
+        0,
+        0.99,
+    )
+    .expect("span");
+    let ocr = Arc::new(MockOcrEngine::with_spans(vec![total]));
 
     let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(neural_ocr)
+        .with_ocr_engine(ocr)
         .with_llm_backend(mock_llm)
         .build();
 
@@ -212,11 +219,7 @@ async fn test_extract_receipt_v2_tonys_pizzeria(
     assert!(!result.routed_to_triage);
     assert!(result.confidence >= 0.85);
 
-    // Verify real image inference produced formatted spatial layout text from the image pixels
-    assert!(
-        !result.formatted_text.is_empty(),
-        "Neural OCR image inference must extract spatial layout from the image pixels"
-    );
+    assert!(result.formatted_text.contains("Total $13.77"));
 
     let extracted = result.data.expect("parsed TicketReceipt payload");
 
@@ -317,22 +320,5 @@ async fn test_fixture_pipeline_supports_any_fixture_image() {
             inferred_id, expected_stem,
             "Inferred ID must match file stem for {fixture}"
         );
-    }
-}
-
-#[test]
-fn test_neural_ocr_image_inference_on_receipt_v2() {
-    let path = fixture_image_path("receipt-v2.png");
-    let dyn_img = image::open(&path).expect("open image");
-    let rgba = dyn_img.to_rgba8();
-    let engine = NeuralOcrEngine::new();
-    let spans = engine.extract_spans(&rgba).expect("extract spans");
-    assert!(
-        !spans.is_empty(),
-        "NeuralOcrEngine must detect real text regions on receipt-v2.png"
-    );
-    for span in &spans {
-        assert!(span.bbox.width() > 0.0);
-        assert!(span.bbox.height() > 0.0);
     }
 }

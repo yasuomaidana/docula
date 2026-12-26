@@ -1,4 +1,5 @@
 use docula::llm::MockLlmBackend;
+use docula::ocr::MockOcrEngine;
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeType;
 use docula::{DoculaPipeline, DocumentSource};
@@ -79,7 +80,10 @@ async fn test_pipeline_end_to_end_mock_success(create_test_image_source: Documen
     let canned_json = serde_json::to_string(&invoice).unwrap();
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = create_test_image_source;
     let result = pipeline
@@ -110,7 +114,10 @@ async fn test_pipeline_self_repair_and_triage_on_failure(create_test_image_sourc
     let canned_json = serde_json::to_string(&invalid_invoice).unwrap();
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = create_test_image_source;
     let result = pipeline
@@ -163,7 +170,10 @@ async fn test_pipeline_optical_code_enrichment() {
     let canned_json = serde_json::to_string(&empty_invoice).unwrap();
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let result = pipeline
         .process_document::<TestInvoice>("doc-qr-1", &source)

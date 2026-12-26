@@ -1,4 +1,5 @@
 use docula::llm::MockLlmBackend;
+use docula::ocr::MockOcrEngine;
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{DoculaPipeline, DocumentSource};
 use image::{ImageEncoder, Rgba, RgbaImage};
@@ -57,7 +58,10 @@ async fn test_ergonomic_process_infers_document_id_from_file_path(
     };
     let canned_json = serde_json::to_string(&receipt).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let temp_file = NamedTempFile::with_prefix("receipt_coffee_101").unwrap();
     let path = temp_file.path().with_extension("png");
@@ -94,7 +98,10 @@ async fn test_ergonomic_process_infers_deterministic_id_from_bytes(
     };
     let canned_json = serde_json::to_string(&receipt).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let bytes = create_test_image_bytes;
     let source = DocumentSource::from_image_bytes(bytes, Some("png"));
@@ -122,7 +129,10 @@ async fn test_explicit_process_document_preserves_caller_id(create_test_image_by
     };
     let canned_json = serde_json::to_string(&receipt).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let bytes = create_test_image_bytes;
     let source = DocumentSource::from_image_bytes(bytes, Some("png"));
