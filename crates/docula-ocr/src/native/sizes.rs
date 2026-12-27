@@ -1,40 +1,51 @@
 //! Finds digits of two sizes side by side in one line, such as the raised cents of "$1" and "99".
 //!
 //! The recognition network reads such a line as "$199", and is sure of it. It can also lose a digit where the size
-//! changes. So the heights of the digits are measured in the picture.
+//! changes. So the heights of the digits are measured in the picture. Only a plain change from one size to another is
+//! taken for two parts. An amount whose digits differ in another way is unclear, unless its cents are printed behind a
+//! separator: then it is complete, and the digits are those of a font with old-style figures, or creased.
 
 use super::geometry::Quad;
 use super::recognize::Glyph;
-use image::{RgbImage, imageops};
+use image::{DynamicImage, GrayImage, RgbImage};
+use oxipix::imgproc::arith::convert_scale;
+use oxipix::imgproc::components::{ComponentStats, Connectivity, connected_components_with_stats};
+use oxipix::imgproc::threshold::{histogram, otsu_level, threshold_binary};
+use oxipix::mosaic::rgba_to_luma_vec;
 use std::ops::Range;
 
 /// The height at which a line is measured.
 const STRIP_HEIGHT: u32 = 64;
 /// Marks lower than this part of the line are points, accents or dirt.
 const MIN_HEIGHT: f32 = 0.17;
-/// Digits whose heights have a ratio above this have one size. On creased paper it goes down to 0.8.
-const SAME_SIZE: f32 = 0.78;
-/// Digits whose upper and lower ends are both this much higher, in parts of the height of the larger, are raised.
-const SHIFT: f32 = 0.2;
+/// All distances below are in parts of the height of the larger digits.
+///
+/// Small digits are not higher than this.
+const SMALL: f32 = 0.78;
+/// Digits lower than this are not of the same size.
+const SAME_SIZE: f32 = 0.88;
 /// Digits stand on one line if their lower ends differ by less than this.
 const LEVEL: f32 = 0.12;
-/// Digits further apart than this, in parts of the height of the larger, are two numbers.
+/// Digits whose lower ends are this much higher are raised.
+const RAISED: f32 = 0.2;
+/// The space around a digit is up to this, and a blank between words is wider.
+const WORD_GAP: f32 = 0.35;
+/// Digits further apart than this are two numbers, whatever was read.
 const MAX_GAP: f32 = 0.7;
-/// The width of a digit in parts of its height is below the first number, that of a "1" below the second.
-const MAX_WIDTH: f32 = 0.88;
-const MAX_WIDTH_OF_ONE: f32 = 0.6;
-/// In fonts with old-style figures 0, 1 and 2 are only as high as "x", at least this part of the others.
-const OLD_STYLE_RATIO: f32 = 0.6;
-/// The others are as high as each other there, up to this ratio.
-const OLD_STYLE_HEIGHT: f32 = 0.9;
-/// The width of a low 0 or 2 there is above this; it is 0.84 or more in Georgia and Hoefler, and 0.80 in Verdana Bold.
-const MIN_OLD_STYLE_WIDTH: f32 = 0.82;
+/// The space that a digit has on each side.
+const MARGIN: f32 = 0.1;
+/// Digits are not wider than this, in parts of their own height. Wider ones are two that touch, or low 0, 1 and 2 of a
+/// font with old-style figures, which look like small cents.
+const MAX_WIDTH: f32 = 0.8;
+const MAX_WIDTH_OF_ONE: f32 = 0.58;
+const MAX_WIDTH_OF_FOUR: f32 = 0.9;
 
 /// What the digits of a line look like.
 #[derive(Debug, PartialEq)]
 pub(super) enum Sizes {
     One,
-    /// The parts of the line, each with digits of one size.
+    /// The parts of the line, each with digits of one size. Their edges are those of the digits, so that the gap
+    /// between them is the printed one.
     Several(Vec<Quad>),
     /// They seem to have several, but where one ends cannot be told.
     Unclear,
@@ -42,28 +53,27 @@ pub(super) enum Sizes {
 
 /// Measures the digits of the line in `quad`, which was read as `glyphs`.
 pub(super) fn measure(image: &RgbImage, quad: &Quad, glyphs: &[Glyph]) -> Sizes {
-    let is_pair = |pair: &[Glyph]| pair.iter().all(is_digit);
-    let has_neighbours = glyphs.windows(2).any(is_pair)
-        || glyphs
-            .windows(3)
-            .any(|three| is_digit(&three[0]) && is_space(&three[1]) && is_digit(&three[2]));
-    if !has_neighbours {
+    if glyphs.iter().filter(|glyph| is_digit(glyph)).count() < 2 {
         return Sizes::One;
     }
     let ratio = quad.width() / quad.height().max(1.0);
     let width = (STRIP_HEIGHT as f32 * ratio).ceil().clamp(8.0, 8192.0) as u32;
     let strip = quad.crop(image, width, STRIP_HEIGHT);
     let size = (width as f32, STRIP_HEIGHT as f32);
-    let mut marks = marks(&strip);
-    marks.retain(|mark| {
-        let glyph = nearest(glyphs, mark, size.0);
-        !glyph.is_some_and(|glyph| is_separator(&glyphs[glyph]))
-    });
+    let marks: Vec<Mark> = marks(strip)
+        .into_iter()
+        .map(|mark| mark.with_glyph(glyphs, size.0))
+        .filter(|mark| !mark.glyph.is_some_and(|glyph| is_separator(&glyphs[glyph])))
+        .collect();
+    let numbers = numbers(&marks, glyphs);
+    if has_lost_digits(&marks, glyphs) {
+        return Sizes::Unclear;
+    }
     let mut small: Vec<Range<usize>> = Vec::new();
-    for number in numbers(&marks, glyphs, size.0) {
-        match small_part(&marks, number, glyphs, size.0) {
+    for number in numbers {
+        match small_part(&Number::of(&marks[number.clone()], glyphs)) {
             Change::None => {}
-            Change::To(run) => small.push(run),
+            Change::To(run) => small.push(number.start + run.start..number.start + run.end),
             Change::Unclear => return Sizes::Unclear,
         }
     }
@@ -85,6 +95,43 @@ fn is_space(glyph: &Glyph) -> bool {
     glyph.text.trim().is_empty()
 }
 
+fn is_currency(glyph: &Glyph) -> bool {
+    matches!(glyph.text.as_str(), "$" | "€" | "£" | "¥")
+}
+
+/// Whether a number was read behind this glyph, a currency.
+fn is_amount_behind(glyphs: &[Glyph], at: usize) -> bool {
+    glyphs[..at]
+        .iter()
+        .rfind(|glyph| !is_space(glyph))
+        .is_some_and(is_currency)
+}
+
+/// Whether an amount without printed cents has not one mark for each of its digits: some touch, or were not read.
+fn has_lost_digits(marks: &[Mark], glyphs: &[Glyph]) -> bool {
+    let of_number = |glyph: &Glyph| is_digit(glyph) || is_separator(glyph);
+    let mut start = 0;
+    glyphs
+        .chunk_by(|a, b| of_number(a) == of_number(b))
+        .any(|run| {
+            let place = start..start + run.len();
+            start = place.end;
+            let digits = run.iter().filter(|glyph| is_digit(glyph)).count();
+            let printed = marks
+                .iter()
+                .filter(|mark| mark.glyph.is_some_and(|glyph| place.contains(&glyph)));
+            digits > 1
+                && is_amount_behind(glyphs, place.start)
+                && !has_cents(run.iter().map(is_separator))
+                && printed.count() < digits
+        })
+}
+
+/// Whether the last separator of a number has two digits behind it.
+fn has_cents(is_separator: impl DoubleEndedIterator<Item = bool> + ExactSizeIterator) -> bool {
+    is_separator.rev().position(|is_separator| is_separator) == Some(2)
+}
+
 /// The box of connected ink in the strip, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Mark {
@@ -98,36 +145,43 @@ struct Mark {
     has_gap: bool,
     /// It holds characters side by side and another one above or below them.
     is_stacked: bool,
+    /// The glyph that was read there.
+    glyph: Option<usize>,
 }
 
 impl Mark {
+    fn of(component: &ComponentStats) -> Self {
+        let (left, top, width, height) = component.bbox;
+        Self {
+            left: left as f32,
+            top: top as f32,
+            right: (left + width) as f32,
+            bottom: (top + height) as f32,
+            widest: width as f32,
+            count: 1,
+            has_gap: false,
+            is_stacked: false,
+            glyph: None,
+        }
+    }
+
+    /// Finds the glyph whose centre is nearest in a line of this width.
+    fn with_glyph(self, glyphs: &[Glyph], width: f32) -> Self {
+        let at = (self.left + self.right) / 2.0 / width;
+        let printed = glyphs
+            .iter()
+            .enumerate()
+            .filter(|(_, glyph)| !is_space(glyph));
+        let distance = |glyph: &Glyph| (glyph.at - at).abs();
+        let nearest = printed.min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)));
+        Self {
+            glyph: nearest.map(|(i, _)| i),
+            ..self
+        }
+    }
+
     fn height(&self) -> f32 {
         self.bottom - self.top
-    }
-
-    /// Whether it is smaller than another one and ends higher.
-    fn is_raised_beside(&self, other: &Self) -> bool {
-        self.height() < SAME_SIZE * other.height()
-            && other.bottom - self.bottom >= SHIFT * other.height()
-    }
-
-    /// Whether it stands higher than another one, with both ends.
-    fn is_shifted(&self, other: &Self, by: f32) -> bool {
-        other.top - self.top >= by && other.bottom - self.bottom >= by
-    }
-
-    /// Whether two digits differ in size or height.
-    fn differs(&self, other: &Self) -> bool {
-        let larger = self.height().max(other.height());
-        let by = SHIFT * larger;
-        self.height().min(other.height()) < SAME_SIZE * larger
-            || self.is_shifted(other, by)
-            || other.is_shifted(self, by)
-    }
-
-    /// The width in parts of the height.
-    fn shape(&self) -> f32 {
-        (self.right - self.left) / self.height()
     }
 
     fn is_above_or_below(&self, other: &Self) -> bool {
@@ -147,25 +201,29 @@ impl Mark {
         self.top = self.top.min(other.top);
         self.bottom = self.bottom.max(other.bottom);
     }
+
+    /// Whether it is a single digit, and not a low one of a font with old-style figures.
+    fn is_slim(&self, glyphs: &[Glyph]) -> bool {
+        let limit = match self.glyph.map(|glyph| glyphs[glyph].text.as_str()) {
+            Some("1") => MAX_WIDTH_OF_ONE,
+            Some("4") => MAX_WIDTH_OF_FOUR,
+            _ => MAX_WIDTH,
+        };
+        self.right - self.left <= limit * self.height()
+    }
 }
 
 /// The marks of the size of characters, from left to right.
-fn marks(strip: &RgbImage) -> Vec<Mark> {
-    let (width, height) = strip.dimensions();
-    let mut ink = ink(strip);
-    let mut marks: Vec<Mark> = Vec::new();
-    for x in 0..width {
-        for y in 0..height {
-            let Some(mark) = take_mark(&mut ink, (width, height), (x, y)) else {
-                continue;
-            };
-            // What reaches the edge belongs to the rows above and below, or is a border.
-            let is_inside = mark.top > 0.0 && mark.bottom < height as f32;
-            if is_inside && mark.height() >= MIN_HEIGHT * height as f32 {
-                marks.push(mark);
-            }
-        }
-    }
+fn marks(strip: RgbImage) -> Vec<Mark> {
+    let height = strip.height() as f32;
+    let (_, components) = connected_components_with_stats(&ink(strip), Connectivity::Eight);
+    let mut marks: Vec<Mark> = components
+        .iter()
+        .map(Mark::of)
+        // What reaches the edge belongs to the rows above and below, or is a border.
+        .filter(|mark| mark.top > 0.0 && mark.bottom < height)
+        .filter(|mark| mark.height() >= MIN_HEIGHT * height)
+        .collect();
     marks.sort_by(|a, b| a.left.total_cmp(&b.left));
     let mut columns: Vec<Mark> = Vec::with_capacity(marks.len());
     for mark in marks {
@@ -180,93 +238,43 @@ fn marks(strip: &RgbImage) -> Vec<Mark> {
     columns
 }
 
-/// Which pixels hold ink: the fewer ones of the dark and the bright.
-fn ink(strip: &RgbImage) -> Vec<bool> {
-    let grey = imageops::grayscale(strip).into_raw();
-    let limit = threshold(&grey);
-    let dark = grey.iter().filter(|value| **value <= limit).count();
-    let is_dark = dark * 2 <= grey.len();
-    grey.iter()
-        .map(|value| (*value <= limit) == is_dark)
-        .collect()
-}
-
-/// The value that divides the pixels best into dark and bright ones (Otsu).
-fn threshold(grey: &[u8]) -> u8 {
-    let mut counts = [0.0_f64; 256];
-    for value in grey {
-        counts[usize::from(*value)] += 1.0;
+/// White where the strip has ink: on the fewer ones of the dark and the bright pixels.
+fn ink(strip: RgbImage) -> GrayImage {
+    let (width, height) = strip.dimensions();
+    let grey = rgba_to_luma_vec(&DynamicImage::ImageRgb8(strip).into_rgba8());
+    let grey = GrayImage::from_raw(width, height, grey).expect("one grey level per pixel");
+    let level = otsu_level(&grey);
+    let bright = threshold_binary(&grey, level);
+    let dark = histogram(&bright)[0];
+    if dark * 2 <= width * height {
+        convert_scale(&bright, -1.0, 255.0)
+    } else {
+        bright
     }
-    let all: f64 = counts.iter().sum();
-    let sum: f64 = (0..).zip(&counts).map(|(i, n)| f64::from(i) * n).sum();
-    let (mut dark, mut dark_sum) = (0.0, 0.0);
-    let mut best = (0.0, 0);
-    for (value, count) in (0..=u8::MAX).zip(&counts) {
-        dark += count;
-        dark_sum += f64::from(value) * count;
-        let bright = all - dark;
-        if dark == 0.0 || bright == 0.0 {
-            continue;
-        }
-        let contrast = dark * bright * (dark_sum / dark - (sum - dark_sum) / bright).powi(2);
-        if contrast > best.0 {
-            best = (contrast, value);
-        }
-    }
-    best.1
-}
-
-/// Removes the connected ink around a pixel and gives its box.
-fn take_mark(ink: &mut [bool], (width, height): (u32, u32), start: (u32, u32)) -> Option<Mark> {
-    let at = |(x, y): (u32, u32)| (y * width + x) as usize;
-    if !std::mem::take(&mut ink[at(start)]) {
-        return None;
-    }
-    let (mut min, mut max) = (start, start);
-    let mut open = vec![start];
-    while let Some((x, y)) = open.pop() {
-        min = (min.0.min(x), min.1.min(y));
-        max = (max.0.max(x), max.1.max(y));
-        for near_y in y.saturating_sub(1)..=(y + 1).min(height - 1) {
-            for near_x in x.saturating_sub(1)..=(x + 1).min(width - 1) {
-                if std::mem::take(&mut ink[at((near_x, near_y))]) {
-                    open.push((near_x, near_y));
-                }
-            }
-        }
-    }
-    Some(Mark {
-        left: min.0 as f32,
-        top: min.1 as f32,
-        right: (max.0 + 1) as f32,
-        bottom: (max.1 + 1) as f32,
-        widest: (max.0 + 1 - min.0) as f32,
-        count: 1,
-        has_gap: false,
-        is_stacked: false,
-    })
 }
 
 enum Change {
     None,
-    /// These marks are the smaller digits.
+    /// These digits are the smaller ones.
     To(Range<usize>),
     Unclear,
 }
 
 /// The marks of each number with at least two digits.
-fn numbers(marks: &[Mark], glyphs: &[Glyph], width: f32) -> Vec<Range<usize>> {
+fn numbers(marks: &[Mark], glyphs: &[Glyph]) -> Vec<Range<usize>> {
     let goes_on = |a: &Mark, b: &Mark| {
-        let (Some(from), Some(to)) = (nearest(glyphs, a, width), nearest(glyphs, b, width)) else {
+        let (Some(from), Some(to)) = (a.glyph, b.glyph) else {
             return false;
         };
         let between = glyphs.get(from + 1..to).unwrap_or_default();
         let is_of_number =
             |glyph: &Glyph| is_digit(glyph) || is_separator(glyph) || is_space(glyph);
+        let has_blank = between.iter().any(is_space);
+        let max_gap = if has_blank { WORD_GAP } else { MAX_GAP };
         is_digit(&glyphs[from])
             && is_digit(&glyphs[to])
             && between.iter().all(is_of_number)
-            && b.left - a.right <= MAX_GAP * a.height().max(b.height())
+            && b.left - a.right <= max_gap * a.height().max(b.height())
     };
     let mut start = 0;
     let mut numbers = Vec::new();
@@ -280,191 +288,136 @@ fn numbers(marks: &[Mark], glyphs: &[Glyph], width: f32) -> Vec<Range<usize>> {
     numbers
 }
 
-/// Looks for small digits at one end of a number. Digits that differ in other ways are badly printed or creased.
-fn small_part(marks: &[Mark], number: Range<usize>, glyphs: &[Glyph], width: f32) -> Change {
-    // "99" above "EUR". Stacked marks in other places are the halves of broken digits.
-    if marks[number.end - 1].is_stacked && !marks[number.end - 2].is_stacked {
-        return Change::Unclear;
-    }
-    let glyph_of = |mark: &Mark| nearest(glyphs, mark, width);
-    let is_printed = |at: usize| {
-        glyph_of(&marks[at - 1])
-            .zip(glyph_of(&marks[at]))
-            .and_then(|(from, to)| glyphs.get(from + 1..to))
-            .is_some_and(|between| between.iter().any(is_separator))
-    };
-    let digits: Vec<Digit> = marks[number.clone()]
-        .iter()
-        .map(|mark| Digit {
-            mark: *mark,
-            text: glyph_of(mark).map_or("", |glyph| glyphs[glyph].text.as_str()),
-        })
-        .collect();
-    let differs = |i: &usize| digits[i - 1].mark.differs(&digits[*i].mark);
-    let changes: Vec<usize> = (1..digits.len()).filter(differs).collect();
-    match changes[..] {
-        [] => Change::None,
-        [at] if is_printed(number.start + at) => Change::None,
-        [at] => match has_old_style(&digits) {
-            Some(true) => Change::None,
-            Some(false) => Change::Unclear,
-            None => change_at(&digits, at, number.start),
-        },
-        _ if fits_old_style(&digits) => Change::None,
-        // In a font with old-style figures the raised digits differ too.
-        _ => match raised_end(&digits) {
-            Some(at) if is_printed(number.start + at) => Change::None,
-            Some(at) if digits[at..].iter().all(Digit::is_slim) => {
-                Change::To(number.start + at..number.end)
-            }
-            Some(_) => Change::Unclear,
-            None => Change::None,
-        },
-    }
+struct Number<'a> {
+    digits: &'a [Mark],
+    glyphs: &'a [Glyph],
 }
 
-struct Digit<'a> {
-    mark: Mark,
-    text: &'a str,
+/// Digits of one size on one line.
+struct Group {
+    height: f32,
+    bottom: f32,
+    is_even: bool,
 }
 
-impl Digit<'_> {
-    /// Whether it is no two digits that touch.
-    fn is_single(&self) -> bool {
-        self.is_slim() || self.text != "1" && self.mark.shape() <= MAX_WIDTH
+impl<'a> Number<'a> {
+    fn of(digits: &'a [Mark], glyphs: &'a [Glyph]) -> Self {
+        Self { digits, glyphs }
     }
 
-    /// Whether it is also narrower than in a font with old-style figures.
-    fn is_slim(&self) -> bool {
-        let limit = match self.text {
-            "1" => MAX_WIDTH_OF_ONE,
-            "0" | "2" => MIN_OLD_STYLE_WIDTH,
-            _ => MAX_WIDTH,
-        };
-        self.mark.shape() <= limit
-    }
-
-    /// How far its top and bottom are from those of a low digit in a font with old-style figures.
-    fn old_style_ends(&self) -> Option<(i32, i32)> {
-        match self.text {
-            "0" | "1" | "2" => Some((0, 0)),
-            "6" | "8" => Some((1, 0)),
-            "3" | "4" | "5" | "7" | "9" => Some((0, 1)),
-            _ => None,
+    fn group(&self, range: Range<usize>) -> Group {
+        let digits = &self.digits[range];
+        let count = digits.len() as f32;
+        let (mut low, mut high) = ((f32::MAX, f32::MAX), (0.0_f32, 0.0_f32));
+        for digit in digits {
+            low = (low.0.min(digit.height()), low.1.min(digit.bottom));
+            high = (high.0.max(digit.height()), high.1.max(digit.bottom));
+        }
+        Group {
+            height: digits.iter().map(Mark::height).sum::<f32>() / count,
+            bottom: digits.iter().map(|digit| digit.bottom).sum::<f32>() / count,
+            is_even: low.0 >= SAME_SIZE * high.0 && high.1 - low.1 <= LEVEL * high.0,
         }
     }
-}
 
-/// Judges a number whose digits differ at one place.
-fn change_at(digits: &[Digit], at: usize, start: usize) -> Change {
-    let (before, behind) = (&digits[at - 1].mark, &digits[at].mark);
-    let is_first = before.height() < behind.height();
-    let (small, digit, large) = if is_first {
-        (0..at, before, behind)
-    } else {
-        (at..digits.len(), behind, before)
-    };
-    let rise = (large.bottom - digit.bottom) / large.height();
-    let is_raised = rise >= SHIFT;
-    // A single low digit on the line, or low ones in front, are not whole.
-    if !is_raised && (small.len() == 1 || is_first) {
-        return Change::None;
+    /// The gap before a digit.
+    fn gap(&self, at: usize) -> f32 {
+        let (before, behind) = (&self.digits[at - 1], &self.digits[at]);
+        (behind.left - before.right) / before.height().max(behind.height())
     }
-    // Two digits that have the same places in every font.
-    let is_same_kind = digits[at - 1].old_style_ends() == digits[at].old_style_ends();
-    let is_whole = digits[small.clone()].iter().all(|digit| {
-        if is_same_kind {
-            digit.is_single()
+
+    fn has_separator_before(&self, at: usize) -> bool {
+        let glyph = |at: usize| self.digits[at].glyph;
+        let between = glyph(at - 1).zip(glyph(at));
+        let between = between.and_then(|(from, to)| self.glyphs.get(from + 1..to));
+        between.is_some_and(|between| between.iter().any(is_separator))
+    }
+
+    /// Whether cents were read behind a separator, so that no digit can be missing one.
+    fn has_cents(&self) -> bool {
+        let (first, last) = (
+            self.digits[0].glyph,
+            self.digits[self.digits.len() - 1].glyph,
+        );
+        let read = first
+            .zip(last)
+            .and_then(|(first, last)| self.glyphs.get(first..=last));
+        read.is_some_and(|read| has_cents(read.iter().map(is_separator)))
+    }
+
+    fn has_currency(&self) -> bool {
+        let first = self.digits[0].glyph;
+        first.is_some_and(|first| is_amount_behind(self.glyphs, first))
+    }
+
+    fn is_slim(&self, range: Range<usize>) -> bool {
+        self.digits[range]
+            .iter()
+            .all(|digit| digit.is_slim(self.glyphs))
+    }
+
+    /// Judges the digits before and from `at` on. `None` if they are not two groups of different size.
+    fn change(&self, at: usize) -> Option<Change> {
+        let count = self.digits.len();
+        let (before, behind) = (self.group(0..at), self.group(at..count));
+        let is_first = before.height < behind.height;
+        let (run, small, large) = if is_first {
+            (0..at, before, behind)
         } else {
-            digit.is_slim()
+            (at..count, behind, before)
+        };
+        if !small.is_even || !large.is_even {
+            return None;
         }
-    });
-    if is_whole && (is_raised || rise.abs() <= LEVEL) {
-        Change::To(start + small.start..start + small.end)
-    } else {
-        Change::Unclear
+        // Two words that were read as one number.
+        if self.gap(at) > WORD_GAP && small.height < SAME_SIZE * large.height {
+            return Some(Change::To(run));
+        }
+        if small.height > SMALL * large.height || self.has_separator_before(at) {
+            return None;
+        }
+        let rise = (large.bottom - small.bottom) / large.height;
+        // A single low digit on the line, or low ones in front, are not whole.
+        if rise < RAISED && (run.len() == 1 || is_first) {
+            return None;
+        }
+        let is_plain = (rise >= RAISED || rise.abs() <= LEVEL) && self.is_slim(run.clone());
+        if is_plain {
+            Some(Change::To(run))
+        } else {
+            (!is_first && !self.has_cents()).then_some(Change::Unclear)
+        }
     }
-}
 
-/// Where the digits begin that are smaller and higher than those before them.
-fn raised_end(digits: &[Digit]) -> Option<usize> {
-    (1..digits.len()).find(|at| {
-        let (before, behind) = digits.split_at(*at);
-        let (last, first) = (&digits[at - 1], &digits[*at]);
-        // Digits of one kind have the same places in every font.
-        let is_raised_in_kind = last.old_style_ends() == first.old_style_ends()
-            && first.mark.is_raised_beside(&last.mark)
-            && fits_old_style(before)
-            && fits_old_style(behind);
-        let marks = before.iter().map(|digit| digit.mark);
-        let height = marks.clone().map(|mark| mark.height()).fold(0.0, f32::max);
-        let bottom = marks.map(|mark| mark.bottom).fold(f32::MAX, f32::min);
-        is_raised_in_kind
-            || behind.iter().all(|digit| {
-                bottom - digit.mark.bottom >= SHIFT * height
-                    && digit.mark.height() < OLD_STYLE_HEIGHT * height
-            })
-    })
-}
-
-/// Whether every digit stands as in a font with old-style figures: 0, 1 and 2 are low, 6 and 8 rise above them, and the
-/// others go below the line.
-fn fits_old_style(digits: &[Digit]) -> bool {
-    let fits = |distance: f32, expected: i32, height: f32| match expected {
-        0 => distance.abs() <= LEVEL * height,
-        _ => distance * expected as f32 > LEVEL * height,
-    };
-    digits.windows(2).all(|pair| {
-        let (a, b) = (&pair[0].mark, &pair[1].mark);
-        let (Some(from), Some(to)) = (pair[0].old_style_ends(), pair[1].old_style_ends()) else {
+    /// Whether the last two digits are smaller and higher than the others.
+    fn has_raised_end(&self) -> bool {
+        let Some(at) = self.digits.len().checked_sub(2).filter(|at| *at > 0) else {
             return false;
         };
-        let height = a.height().max(b.height());
-        let is_change = (from == (0, 0)) != (to == (0, 0));
-        let ratio = if is_change {
-            OLD_STYLE_RATIO
-        } else {
-            OLD_STYLE_HEIGHT
-        };
-        fits(a.top - b.top, to.0 - from.0, height)
-            && fits(b.bottom - a.bottom, to.1 - from.1, height)
-            && a.height().min(b.height()) >= ratio * height
-    })
+        let before = self.group(0..at);
+        self.digits[at..].iter().all(|digit| {
+            before.bottom - digit.bottom > MARGIN * before.height
+                && digit.height() < SAME_SIZE * before.height
+        })
+    }
 }
 
-/// Whether a number that changes once is printed in such a font. Small cents can stand in the same places, but are not as
-/// wide as the low digits there. `None` when they are cents, or do not fit; `Some(false)` when it cannot be told.
-fn has_old_style(digits: &[Digit]) -> Option<bool> {
-    if !fits_old_style(digits) {
-        return None;
+/// Looks for small digits at one end of a number.
+fn small_part(number: &Number) -> Change {
+    let count = number.digits.len();
+    // "99" above "EUR". Stacked marks in other places are the halves of broken digits.
+    if number.digits[count - 1].is_stacked && !number.digits[count - 2].is_stacked {
+        return Change::Unclear;
     }
-    let is_low = |digit: &&Digit| digit.old_style_ends() == Some((0, 0));
-    let mut low = digits.iter().filter(is_low).peekable();
-    if low.peek().is_none() {
-        return Some(true);
+    if let Some(change) = (1..count).find_map(|at| number.change(at)) {
+        return change;
     }
-    if low.clone().all(Digit::is_slim) {
-        return None;
+    let is_complete = number.group(0..count).is_even || number.has_cents();
+    if !is_complete && (number.has_currency() || number.has_raised_end()) {
+        Change::Unclear
+    } else {
+        Change::None
     }
-    let is_wide = low
-        .clone()
-        .all(|digit| digit.text == "1" || !digit.is_slim());
-    let is_last = digits.last().as_ref().is_some_and(is_low);
-    let has_zero = low.any(|digit| digit.mark.shape() > MAX_WIDTH);
-    Some(is_wide && (has_zero || !is_last))
-}
-
-/// The glyph whose centre is nearest to that of a mark in a line of this width.
-fn nearest(glyphs: &[Glyph], mark: &Mark, width: f32) -> Option<usize> {
-    let at = (mark.left + mark.right) / 2.0 / width;
-    let printed = glyphs
-        .iter()
-        .enumerate()
-        .filter(|(_, glyph)| !is_space(glyph));
-    let distance = |glyph: &Glyph| (glyph.at - at).abs();
-    printed
-        .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
-        .map(|(i, _)| i)
 }
 
 /// Cuts the line around each run of small digits. A small part is as high above and below its digits as the line is
@@ -475,10 +428,21 @@ fn parts(
     (width, height): (f32, f32),
     quad: &Quad,
 ) -> Vec<Quad> {
-    let cut_before = |i: usize| match i {
-        0 => 0.0,
-        i if i == marks.len() => 1.0,
-        i => (marks[i - 1].right + marks[i].left) / 2.0 / width,
+    // Where the part before a mark ends, and where the one that starts with it begins.
+    let cut = |at: usize| {
+        if at == 0 {
+            return (0.0, 0.0);
+        }
+        let Some(behind) = marks.get(at) else {
+            return (1.0, 1.0);
+        };
+        let before = &marks[at - 1];
+        let gap = behind.left - before.right;
+        let margin = (gap / 2.0).min(MARGIN * before.height().max(behind.height()));
+        (
+            (before.right + margin) / width,
+            (behind.left - margin) / width,
+        )
     };
     let extent = |marks: &[Mark]| {
         let top = marks.iter().map(|mark| mark.top).fold(height, f32::min);
@@ -489,7 +453,7 @@ fn parts(
     let mut end = 0;
     for run in small {
         if run.start > end {
-            parts.push(quad.slice(cut_before(end), cut_before(run.start)));
+            parts.push(quad.slice(cut(end).1, cut(run.start).0));
         }
         let neighbour = if run.start > 0 {
             run.start - 1
@@ -499,14 +463,14 @@ fn parts(
         let (top, bottom) = extent(&marks[run.clone()]);
         let (large_top, large_bottom) = extent(&marks[neighbour..=neighbour]);
         let scale = (bottom - top) / (large_bottom - large_top);
-        let part = quad.slice(cut_before(run.start), cut_before(run.end));
+        let part = quad.slice(cut(run.start).1, cut(run.end).0);
         let from = (top - large_top * scale).max(0.0);
         let to = (bottom + (1.0 - large_bottom) * scale).min(1.0);
         parts.push(part.slice_across(from, to));
         end = run.end;
     }
     if end < marks.len() {
-        parts.push(quad.slice(cut_before(end), 1.0));
+        parts.push(quad.slice(cut(end).1, 1.0));
     }
     parts
 }
@@ -577,15 +541,11 @@ mod tests {
         assert!(matches!(sizes(&printed, 250), Sizes::Several(parts) if parts.len() == 3));
     }
 
-    /// `<sup>` of a browser makes the cents hardly smaller.
     #[rstest]
-    #[case::large_but_raised(&[ONE, ("9", [46, 2, 20, 33]), ("9", [70, 2, 20, 33])], 2)]
     #[case::on_the_line(&[ONE, ("9", [46, 30, 14, 22]), ("9", [64, 30, 14, 22])], 2)]
     #[case::footnote(&[ONE, ("5", [46, 12, 24, 40]), ("3", [74, 12, 12, 20])], 2)]
     #[case::raised_beside_a_deep_digit(&[("5", [30, 12, 24, 40]), ("0", [58, 12, 14, 24]), ("0", [76, 12, 14, 24])], 2)]
-    #[case::large_and_raised_beside_a_deep_digit(&[("5", [30, 14, 24, 40]), ("6", [58, 4, 20, 33]), ("8", [82, 4, 20, 33])], 2)]
-    #[case::wide_after_a_digit_of_its_kind(&[("2", [30, 12, 30, 40]), ("2", [64, 12, 19, 22]), ("5", [86, 12, 14, 22])], 2)]
-    #[case::faint_and_raised(&[ONE, ("2", [46, 12, 9, 12]), ("5", [59, 13, 10, 17])], 2)]
+    #[case::wide_after_a_digit_of_its_kind(&[("2", [30, 12, 30, 40]), ("2", [64, 12, 16, 22]), ("5", [84, 12, 14, 22])], 2)]
     #[case::very_small(&[ONE, ("9", [46, 12, 8, 13]), ("9", [58, 12, 8, 13])], 2)]
     #[case::two_amounts(&[ONE, RAISED[0], ("-", [90, 30, 4, 4]), ("1", [110, 12, 12, 40]), ("5", [126, 12, 14, 22])], 4)]
     fn several_sizes(#[case] printed: &[Printed], #[case] parts: usize) {
@@ -603,23 +563,35 @@ mod tests {
     #[case::separator_between(&[ONE, (".", [46, 46, 6, 6]), ("9", [56, 30, 14, 22])], true)]
     #[case::letters(&[("T", [30, 12, 20, 40]), ("o", [54, 30, 14, 22]), ("1", [90, 12, 12, 40]), ("2", [106, 12, 24, 40])], true)]
     #[case::two_columns(&[ONE, ("9", [100, 30, 14, 22]), ("9", [118, 30, 14, 22])], true)]
-    #[case::old_style_figures(&[("3", [30, 20, 24, 40]), ("0", [58, 20, 26, 28]), ("0", [88, 20, 26, 28])], true)]
-    #[case::old_style_low_and_deep(&[("2", [30, 24, 26, 28]), ("7", [60, 24, 24, 40])], true)]
-    #[case::old_style_high_and_deep(&[("5", [30, 20, 24, 40]), ("6", [58, 8, 24, 40])], true)]
-    #[case::old_style_with_a_one(&[("0", [30, 20, 26, 28]), ("1", [60, 20, 12, 28]), ("3", [76, 20, 24, 40])], true)]
+    #[case::two_words(&[ONE, (" ", [50, 30, 1, 1]), ("5", [62, 22, 18, 30]), ("9", [84, 22, 18, 30])], true)]
+    #[case::old_style_amount(&[("$", [6, 12, 20, 40]), ONE, ("3", [46, 20, 24, 40]), (".", [72, 46, 6, 6]), ("5", [82, 20, 24, 40]), ("0", [110, 20, 26, 28])], true)]
+    #[case::old_style_date(&[("2", [30, 24, 26, 28]), ("7", [60, 24, 24, 38])], true)]
     #[case::a_creased_digit(&[ONE, ("5", [46, 28, 24, 24]), ("2", [74, 12, 24, 40])], true)]
     #[case::a_creased_digit_behind_a_comma(&[ONE, (",", [46, 40, 6, 16]), ("5", [56, 18, 14, 24]), ("0", [74, 18, 22, 38])], true)]
     #[case::a_faint_last_digit(&[ONE, ("2", [46, 12, 24, 40]), ("5", [74, 28, 16, 24])], true)]
     #[case::ink_of_the_row_above(&[ONE, ("2", [46, 12, 24, 40]), ("5", [74, 0, 16, 24])], true)]
+    #[case::hardly_smaller(&[ONE, ("9", [46, 13, 18, 33]), ("9", [68, 13, 18, 33])], false)]
+    #[case::faint_and_raised(&[ONE, ("2", [46, 12, 9, 12]), ("5", [59, 13, 10, 17])], false)]
+    #[case::uneven_amount(&[("$", [6, 12, 20, 40]), ONE, ("5", [46, 12, 24, 40]), ("2", [74, 24, 24, 28])], false)]
+    #[case::digits_that_touch(&[("$", [6, 12, 20, 40]), ONE, ("5", [46, 12, 24, 40]), ("2", [60, 0, 0, 0])], false)]
     #[case::wide_ones(&[("1", [30, 12, 28, 40]), ("1", [62, 12, 20, 28]), ("1", [86, 12, 20, 28])], false)]
-    #[case::ones_beside_a_deep_digit(&[("9", [30, 20, 24, 40]), ("1", [58, 20, 18, 28]), ("1", [80, 20, 18, 28])], false)]
-    #[case::hardly_wide_beside_a_deep_digit(&[("9", [30, 12, 30, 40]), ("0", [64, 12, 24, 29])], false)]
-    #[case::raised_old_style(&[("2", [30, 22, 24, 28]), ("2", [60, 18, 14, 17]), ("5", [80, 18, 15, 23])], false)]
-    #[case::raised_old_style_with_a_deep_digit(&[("1", [30, 18, 17, 23]), ("2", [51, 18, 23, 23]), ("2", [78, 15, 17, 17]), ("5", [99, 15, 16, 23])], false)]
+    #[case::old_style_ones(&[("9", [30, 20, 24, 40]), ("1", [58, 20, 18, 28]), ("1", [80, 20, 18, 28])], false)]
+    #[case::old_style_zero(&[("9", [30, 12, 30, 40]), ("0", [64, 12, 24, 29])], false)]
     #[case::digits_grown_together(&[ONE, ("9", [46, 12, 34, 20]), ("9", [46, 12, 34, 20])], false)]
     #[case::something_below(&[ONE, RAISED[0], RAISED[1], ("", [50, 38, 24, 16])], false)]
     fn other_lines(#[case] printed: &[Printed], #[case] is_one: bool) {
         let expected = if is_one { Sizes::One } else { Sizes::Unclear };
         assert_eq!(sizes(printed, 250), expected);
+    }
+
+    /// A smaller price one blank behind a quantity, which was read as one number.
+    #[test]
+    fn the_gap_between_two_words_is_kept() {
+        let price = [("5", [66, 22, 18, 30]), ("9", [88, 22, 18, 30])];
+        let Sizes::Several(parts) = sizes(&[ONE, price[0], price[1]], 250) else {
+            panic!("two words");
+        };
+        let gap = parts[1].0[0].0 - parts[0].0[1].0;
+        assert!((gap - 16.0).abs() < 0.1, "{parts:?}");
     }
 }
