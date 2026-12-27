@@ -88,7 +88,8 @@ engine, `docula extract` included, never downloads: missing models are an error.
 The download runs the system's `curl`. `ring` and `aws-lc-rs`, the usual TLS providers of Rust HTTP clients, contain C;
 `rustls-rustcrypto` is a pre-release; `graviola` needs no C compiler but calls itself very new and supports only
 `x86_64` and `aarch64` processors with certain features. The SHA-256 decides whether a file is accepted, so the client
-is not trusted with that. Windows 10 and later and macOS come with `curl`; small Linux images often do not, and then
+is not trusted with that. A connection that is not made within 30 seconds, or that stalls for a minute, is retried three
+times and then given up. Windows 10 and later and macOS come with `curl`; small Linux images often do not, and then
 the command fails with a message and installs nothing. `ModelStore::download_with` takes another HTTP client. The directory is `[ocr] model_dir` (`ModelStore::from_config`), else `$DOCULA_OCR_MODELS`,
 else `docula/ocr` in the user's cache directory. Without a network, copy the files there under the names above.
 

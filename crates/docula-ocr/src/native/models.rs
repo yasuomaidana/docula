@@ -98,7 +98,8 @@ impl ModelStore {
     /// Nothing in this crate calls it; only a caller who wants the download does. It runs the system's `curl`,
     /// because the usual Rust TLS stacks (`ring`, `aws-lc-rs`) contain C. Windows 10 and later and macOS have
     /// `curl`; small Linux images often do not. Use [`ModelStore::download_with`] there, or put the
-    /// [`ModelStore::FILES`] into the directory under their `name`s.
+    /// [`ModelStore::FILES`] into the directory under their `name`s. A connection that is not made within 30
+    /// seconds, or that stalls for a minute, is retried three times and then given up.
     ///
     /// # Errors
     /// [`OcrError::ModelDownload`] when `curl` is missing or fails, [`OcrError::ModelCorrupt`] when the
@@ -131,21 +132,13 @@ impl ModelStore {
             if self.read(file).is_ok() {
                 continue;
             }
-            let partial = self
-                .dir
-                .join(format!("{}.{}.part", file.name, std::process::id()));
-            let result = fetch(file.url, &partial)
-                .map_err(|reason| OcrError::ModelDownload {
-                    url: file.url.to_string(),
-                    reason,
-                })
-                .and_then(|()| read_checked(&partial, file))
-                .and_then(|_| Ok(fs::rename(&partial, self.dir.join(file.name))?));
-            if let Err(error) = result {
-                // The failure above is what matters; a leftover partial file is never loaded.
-                let _ = fs::remove_file(&partial);
-                return Err(error);
-            }
+            let partial = PartialFile::create(&self.dir, file.name)?;
+            fetch(file.url, &partial.path).map_err(|reason| OcrError::ModelDownload {
+                url: file.url.to_string(),
+                reason,
+            })?;
+            read_checked(&partial.path, file)?;
+            partial.install(&self.dir.join(file.name))?;
             fetched.push(file.name);
         }
         Ok(fetched)
@@ -164,6 +157,47 @@ impl ModelStore {
     /// The content of a file, checked against its SHA-256.
     pub(super) fn read(&self, file: &ModelFile) -> Result<Vec<u8>, OcrError> {
         read_checked(&self.dir.join(file.name), file)
+    }
+}
+
+/// The file a download is written to. No other download uses it, and it is removed unless it was installed.
+struct PartialFile {
+    path: PathBuf,
+    installed: bool,
+}
+
+impl PartialFile {
+    fn create(dir: &Path, name: &str) -> std::io::Result<Self> {
+        let mut attempt = 0;
+        loop {
+            let path = dir.join(format!("{name}.{}.{attempt}.part", std::process::id()));
+            // Fails when the file exists, so whoever creates it owns it.
+            match fs::File::create_new(&path) {
+                Ok(_) => {
+                    return Ok(Self {
+                        path,
+                        installed: false,
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => attempt += 1,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn install(mut self, target: &Path) -> std::io::Result<()> {
+        fs::rename(&self.path, target)?;
+        self.installed = true;
+        Ok(())
+    }
+}
+
+impl Drop for PartialFile {
+    fn drop(&mut self) {
+        if !self.installed {
+            // The failure of the download is what matters; a leftover partial file is never loaded.
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -196,22 +230,38 @@ fn default_dir_from(variable: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBu
     })
 }
 
-fn fetch_with_curl(url: &str, target: &Path) -> Result<(), String> {
-    fetch_with("curl", url, target)
+/// When `curl` gives up, so that a dead connection cannot hold a program for ever. There is no limit on the
+/// whole transfer: a slow line may take as long as it needs.
+#[derive(Clone, Copy, Debug)]
+struct CurlLimits {
+    /// Seconds for the connection, TLS included.
+    connect_seconds: u32,
+    /// Seconds during which less than 1 kB/s arrives.
+    stall_seconds: u32,
+    retries: u32,
 }
 
-fn fetch_with(program: &str, url: &str, target: &Path) -> Result<(), String> {
+impl CurlLimits {
+    const DEFAULT: Self = Self {
+        connect_seconds: 30,
+        stall_seconds: 60,
+        retries: 3,
+    };
+}
+
+fn fetch_with_curl(url: &str, target: &Path) -> Result<(), String> {
+    fetch_with("curl", CurlLimits::DEFAULT, url, target)
+}
+
+fn fetch_with(program: &str, limits: CurlLimits, url: &str, target: &Path) -> Result<(), String> {
     // `-q` first: ignore the user's curlrc. HTTPS only, also after a redirect.
     let output = Command::new(program)
         .args(["-q", "--fail", "--location", "--silent", "--show-error"])
-        .args([
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--retry",
-            "3",
-        ])
+        .args(["--proto", "=https", "--proto-redir", "=https"])
+        .args(["--connect-timeout", &limits.connect_seconds.to_string()])
+        .args(["--speed-limit", "1000"])
+        .args(["--speed-time", &limits.stall_seconds.to_string()])
+        .args(["--retry", &limits.retries.to_string()])
         .arg("--output")
         .arg(target)
         .arg(url)
@@ -230,6 +280,8 @@ mod tests {
     use super::*;
     use rstest::rstest;
     use std::cell::Cell;
+    use std::net::TcpListener;
+    use std::sync::{Barrier, Mutex};
 
     /// The digest is that of "abc".
     const SAMPLE: ModelFile = ModelFile {
@@ -278,10 +330,55 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 0);
     }
 
+    /// Two downloads of one process at the same time, as from two threads of a server.
+    #[test]
+    fn concurrent_downloads_do_not_share_a_partial_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = ModelStore::new(dir.path());
+        let both_started = Barrier::new(2);
+        let targets = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let fetched = store.install([SAMPLE].iter(), |_, target| {
+                        both_started.wait();
+                        targets.lock().expect("lock").push(target.to_path_buf());
+                        fs::write(target, "abc").map_err(|e| e.to_string())
+                    });
+                    assert_eq!(fetched.expect("install"), ["sample.bin"]);
+                });
+            }
+        });
+        let targets = targets.into_inner().expect("lock");
+        assert_ne!(targets[0], targets[1]);
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .expect("list")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, [SAMPLE.name]);
+    }
+
+    #[test]
+    fn a_server_that_never_answers_is_given_up() {
+        // The connection is made, but nobody answers the TLS greeting.
+        let server = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("https://{}/model", server.local_addr().expect("address"));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let limits = CurlLimits {
+            connect_seconds: 1,
+            stall_seconds: 1,
+            retries: 0,
+        };
+        let error = fetch_with("curl", limits, &url, &dir.path().join("x")).unwrap_err();
+        assert!(error.contains("(28)"), "curl's code for a timeout: {error}");
+    }
+
     #[test]
     fn a_missing_curl_is_an_error_that_says_what_to_do() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let error = fetch_with("no-such-curl", SAMPLE.url, &dir.path().join("x")).unwrap_err();
+        let target = dir.path().join("x");
+        let error =
+            fetch_with("no-such-curl", CurlLimits::DEFAULT, SAMPLE.url, &target).unwrap_err();
         assert!(error.contains("cannot run no-such-curl"), "{error}");
         assert!(error.contains("docs/05"), "{error}");
     }
