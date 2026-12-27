@@ -233,6 +233,34 @@ async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
     );
 }
 
+/// The card pattern also matches the article numbers (EAN-13) of a receipt.
+#[rstest]
+#[case::article(&["7501055300075 COCA COLA 600ML 37.00"], Some("1 censored line held other text too, which is missing"))]
+#[case::two_articles(
+    &["7501055300075 COCA COLA 37.00", "PAN 7501000111206"],
+    Some("2 censored lines held other text too, which is missing")
+)]
+#[case::number_alone(&[" 7501055300075 "], None)]
+#[case::card_with_spaces(&["4111 1111 1111 1111"], None)]
+#[tokio::test]
+async fn the_other_text_of_a_censored_line_is_reported_and_not_quoted(
+    scan: DocumentSource,
+    #[case] lines: &[&str],
+    #[case] expected: Option<&str>,
+) {
+    let mut spans = vec![clear(0.1)];
+    for (i, line) in lines.iter().enumerate() {
+        let y = 0.3 + 0.1 * i as f32;
+        spans.push(span(line, (0.1, y, 0.8, y + 0.03), 0.99));
+    }
+    let pipeline = pipeline(MockOcrEngine::with_spans(spans));
+    let result = pipeline.process::<Doc>(&scan).await.expect("extraction");
+    assert_eq!(result.formatted_text.matches("Acme").count(), 1);
+    assert!(!result.formatted_text.contains("75010"), "was censored");
+    assert_eq!(result.triage_reasons, Vec::from_iter(expected));
+    assert_eq!(result.routed_to_triage, expected.is_some());
+}
+
 #[tokio::test]
 async fn what_was_read_inside_a_code_or_censored_clearly_is_no_doubt() {
     let spans = vec![

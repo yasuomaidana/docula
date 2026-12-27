@@ -10,6 +10,10 @@ use docula_ingest::{DocumentRoutingReport, PageRoute};
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
 
+/// Why the text layer of a searchable scan needs a person.
+pub(super) const SEARCHABLE_SCAN: &str =
+    "Scanned page with an embedded text layer, which was not compared with the picture";
+
 /// The page of a document that is extracted, with its text. Made by [`Reading::new`] only.
 pub(super) struct Reading {
     pub buffer: PageRasterBuffer,
@@ -159,6 +163,10 @@ impl DoculaPipeline {
         let text: Vec<_> = kept.iter().chain(censored.iter().copied()).collect();
         let text = [text, neighbours.clone()].concat();
         let only_censored = text.len() == censored.len();
+        let with_other_text = censored
+            .iter()
+            .filter(|span| self.compliance_redactor.has_text_beside_matches(&span.text))
+            .count();
         censored.retain(|span| !self.triage_gate.accepts(span.confidence));
 
         let mut reasons = self.triage_gate.doubtful_lines(layout);
@@ -172,16 +180,20 @@ impl DoculaPipeline {
             "Low OCR confidence on 1 censored line",
             "censored lines have a low OCR confidence",
         ));
+        match with_other_text {
+            0 => {}
+            1 => reasons.push("1 censored line held other text too, which is missing".to_string()),
+            n => reasons.push(format!(
+                "{n} censored lines held other text too, which is missing"
+            )),
+        }
         if text.is_empty() {
             reasons.push("No text was read from the page".to_string());
         } else if only_censored {
             reasons.push("All text of the page was censored".to_string());
         }
         if reading.is_searchable_scan {
-            reasons.push(
-                "Scanned page with an embedded text layer, which was not compared with the picture"
-                    .to_string(),
-            );
+            reasons.push(SEARCHABLE_SCAN.to_string());
         }
         reasons.extend(unread_reason(&reading.unread));
 
