@@ -10,6 +10,7 @@
 use rstest::{fixture, rstest};
 
 use docula::llm::MockLlmBackend;
+use docula::ocr::MockOcrEngine;
 use docula::preprocess::{
     ContrastFilter, ImageFilter, PageStitcher, PdfRegionCropper, Rasterizer, TinySkiaRasterizer,
 };
@@ -24,6 +25,10 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 struct InvoiceLineItem {
@@ -670,7 +675,10 @@ async fn test_real_pdf_end_to_end_pipeline_extraction(
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_pdf_path(pdf_path);
     let result = pipeline
@@ -680,8 +688,10 @@ async fn test_real_pdf_end_to_end_pipeline_extraction(
 
     assert_eq!(result.document_id, "doc-real-pdf-01");
     assert_eq!(result.data, Some(expected_invoice));
-    assert!(result.confidence >= 0.85);
-    assert!(!result.routed_to_triage);
+    assert!(result.outcome.is_strict());
+    // The file has a second page, and the pipeline reads the first one only.
+    assert_eq!(result.triage_reasons, ["1 page was not read: page 2"]);
+    assert_eq!(result.confidence, 0.0);
     assert_eq!(result.repair_attempts, 1);
 }
 
@@ -753,7 +763,10 @@ async fn test_scenario_1_large_document_multishot_reconstruction_and_extraction(
     );
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(clear_text("Total 715.00"))
+        .with_llm_backend(mock_llm)
+        .build();
 
     // A. Verify direct Stage-by-Stage API access
     // 1. Stage 1: Image Merging
@@ -826,7 +839,10 @@ async fn test_scenario_2_singleshot_multidocument_segmentation_identity_and_batc
     );
     let canned_json = serde_json::to_string(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(clear_text("Total 715.00"))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let seg_config = docula::composer::SegmentationConfig {
         min_area_ratio: 0.05,

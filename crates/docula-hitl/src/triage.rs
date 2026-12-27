@@ -44,6 +44,12 @@ impl TriageGate {
         }
     }
 
+    /// Whether a confidence reaches the threshold. NaN never does.
+    #[must_use]
+    pub fn accepts(&self, confidence: f32) -> bool {
+        confidence >= self.min_token_confidence
+    }
+
     /// Evaluates extraction results against confidence and domain consistency gates.
     #[must_use]
     pub fn evaluate(
@@ -53,7 +59,7 @@ impl TriageGate {
     ) -> TriageDecision {
         let mut reasons = Vec::new();
 
-        if token_confidence < self.min_token_confidence {
+        if !self.accepts(token_confidence) {
             reasons.push(format!(
                 "Token confidence ({token_confidence:.2}) below required threshold ({:.2})",
                 self.min_token_confidence
@@ -74,6 +80,48 @@ impl TriageGate {
         } else {
             TriageDecision::NeedsReview { reasons }
         }
+    }
+}
+
+impl TriageGate {
+    /// Most lines that [`TriageGate::doubtful_lines`] names one by one.
+    const MAX_NAMED_LINES: usize = 5;
+
+    /// One reason for each line of the page holding text that was read below the threshold, the most
+    /// doubtful first. A long list ends with the number of lines left out.
+    ///
+    /// Every line counts, not only those the extraction seems to use: the model does not say which line a
+    /// value came from, and a doubtful line can also be the reason that a value is missing.
+    #[must_use]
+    pub fn doubtful_lines(&self, layout: &SpatialLayoutMap) -> Vec<String> {
+        let mut doubtful: Vec<_> = layout
+            .lines
+            .iter()
+            .filter_map(|line| Some((line, line.weakest_span()?)))
+            .map(|(line, span)| (line, span, span.known_confidence()))
+            .filter(|(.., confidence)| !self.accepts(*confidence))
+            .collect();
+        doubtful.sort_by(|(.., a), (.., b)| a.total_cmp(b));
+        let mut reasons: Vec<String> = doubtful
+            .iter()
+            .take(Self::MAX_NAMED_LINES)
+            .map(|(line, span, confidence)| {
+                let row: Vec<&str> = line.text.split_whitespace().collect();
+                format!(
+                    "Low OCR confidence on line \"{}\": \"{}\" read at {:.2}, required {:.2}",
+                    row.join(" "),
+                    span.text.trim(),
+                    confidence,
+                    self.min_token_confidence
+                )
+            })
+            .collect();
+        match doubtful.len().saturating_sub(Self::MAX_NAMED_LINES) {
+            0 => {}
+            1 => reasons.push("Low OCR confidence on 1 more line".to_string()),
+            more => reasons.push(format!("Low OCR confidence on {more} more lines")),
+        }
+        reasons
     }
 }
 

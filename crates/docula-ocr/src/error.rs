@@ -23,6 +23,34 @@ pub enum OcrError {
         reason: String,
     },
 
+    /// A model file is not the pinned one.
+    #[error(
+        "OCR model '{path}' is damaged or not the expected version: SHA-256 {actual}, expected {expected}"
+    )]
+    ModelCorrupt {
+        /// Path of the file.
+        path: PathBuf,
+        /// Pinned digest.
+        expected: String,
+        /// Digest of the content.
+        actual: String,
+    },
+
+    /// A model file could not be downloaded.
+    #[error("Cannot download OCR model from '{url}': {reason}")]
+    ModelDownload {
+        /// Pinned address.
+        url: String,
+        /// What went wrong.
+        reason: String,
+    },
+
+    /// OCR was needed but no engine was chosen.
+    #[error(
+        "No OCR engine is configured, and this document has no text layer. Pass one to the pipeline, for example `NativeOcrEngine` (feature `native-ocr`)"
+    )]
+    NotConfigured,
+
     /// Error during neural text detection (DBNet).
     #[error("Text detection failure: {0}")]
     DetectionFailure(String),

@@ -1,12 +1,15 @@
 //! Loading user-provided few-shot examples into an [`ExemplarPool`].
 //!
 //! A pool directory holds pairs `name.json` + `name.png|jpg|jpeg|pdf`: the document and the JSON a model
-//! should extract from it. An image goes through the standard preprocessing and OCR; a PDF is first rendered
-//! to an RGBA pixmap by `pdf_oxide`. The OCR layout and the JSON become a [`TemplatePair`].
+//! should extract from it. A PDF whose first page has a text layer gives its text directly. An image, or a
+//! scanned PDF rendered by `pdf_oxide`, goes through the standard preprocessing and OCR. The layout and the
+//! JSON become a [`TemplatePair`].
 
+use super::reading::{SEARCHABLE_SCAN, usable_spans};
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::DocumentSource;
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
+use docula_ingest::PageRoute;
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
 use std::path::{Path, PathBuf};
@@ -26,8 +29,11 @@ impl DoculaPipeline {
     /// Builds a pool from the examples in `dir`; a JSON file without a document next to it is an error.
     /// A missing directory gives an empty pool, so a pipeline stays zero-shot.
     ///
+    /// An example that was read with doubt is accepted, see [`DoculaPipeline::exemplar_doubts`].
+    ///
     /// # Errors
-    /// Returns the I/O, JSON, preprocessing or OCR error of the first example that fails.
+    /// Returns the I/O, JSON, preprocessing or OCR error of the first example that fails. An example without
+    /// any text is an error too: it would show the model a JSON that comes from nothing.
     pub fn load_exemplar_pool(&self, dir: &Path) -> Result<ExemplarPool, DoculaPipelineError> {
         let mut pool = ExemplarPool::new().with_max_injected(self.config.max_injected_exemplars);
         if !dir.is_dir() {
@@ -62,8 +68,30 @@ impl DoculaPipeline {
             DocumentSource::from_image_path(artifact.clone())
         };
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
-        self.preprocess_buffer(&mut buffer, None)?;
-        let spans = self.ocr_engine.extract_spans(&buffer.image)?;
+        let mut is_searchable_scan = false;
+        let spans = match self.router.route_source(&source)?.routes.into_iter().next() {
+            // Its boxes fit the page as it is, so the picture is not restored either.
+            Some(PageRoute::BornDigital {
+                text_layer,
+                is_searchable_scan: is_scan,
+                ..
+            }) => {
+                is_searchable_scan = is_scan;
+                text_layer
+            }
+            _ => {
+                self.preprocess_buffer(&mut buffer, None)?;
+                self.ocr_engine.extract_spans(&buffer.image)?
+            }
+        };
+        let spans = usable_spans(spans);
+        // U+FFFD stands for a region in which no character was read.
+        if spans.iter().all(|span| span.text.trim() == "\u{FFFD}") {
+            return Err(DoculaPipelineError::ExecutionFailure(format!(
+                "no text was read from exemplar {}",
+                artifact.display()
+            )));
+        }
         let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json
@@ -77,11 +105,30 @@ impl DoculaPipeline {
                 document_type: "example".to_string(),
                 layout_fingerprint: compute_layout_fingerprint(&layout),
                 created_at_unix: 0,
+                is_searchable_scan,
             },
             source_artifact_path: Some(artifact),
             spatial_layout: layout,
             ground_truth_json,
         })
+    }
+
+    /// The lines of this pipeline's examples that were read with low confidence, and the examples whose text is
+    /// the text layer of a scan. The model is shown them next to
+    /// the right JSON, so a person should replace such an example, best by a digital PDF.
+    #[must_use]
+    pub fn exemplar_doubts(&self) -> Vec<String> {
+        let doubts = |pair: &TemplatePair| {
+            let id = &pair.metadata.exemplar_id;
+            let lines = self.triage_gate.doubtful_lines(&pair.spatial_layout);
+            let scan = pair.metadata.is_searchable_scan;
+            lines
+                .into_iter()
+                .chain(scan.then(|| SEARCHABLE_SCAN.to_string()))
+                .map(|line| format!("Example {id}: {line}"))
+                .collect::<Vec<_>>()
+        };
+        self.exemplar_pool.all().iter().flat_map(doubts).collect()
     }
 
     /// Replaces this pipeline's exemplar pool with the examples of `[exemplars] pool_directory` (see

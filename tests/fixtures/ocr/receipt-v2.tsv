@@ -1,0 +1,35 @@
+# kind	x0	y0	x1	y1	text   (= text, * key field, ? unreadable to a person; coordinates: centre line in pixels)
+*	48	248	122	231	Date: 4/27/18
+*	201	223	282	216	Time: 12:37 pm
+*	48	268	133	248	Tony's Pizzeria
+*	216	246	287	237	401-789-8383
+=	47	300	97	292	For Here
+*	273	275	294	271	#40
+=	48	335	132	320	Customer Name:
+=	286	308	299	307	B7
+=	50	358	122	346	Order Taker:
+*	262	331	304	328	Shannon
+*	52	382	146	364	Sm Cheese Pizza
+*	278	352	310	348	$9.98
+*	74	404	130	394	Pepperoni
+*	56	430	226	402	Sweetened Iced Tea Fountain
+*	285	397	318	391	$2.89
+=	54	461	108	456	Subtotal
+*	285	432	324	425	$12.87
+=	53	480	75	479	Tax
+*	294	453	330	449	$0.90
+=	50	498	86	492	Total
+*	293	477	334	470	$13.77
+=	49	540	80	534	Cash
+*	302	517	345	508	$20.00
+=	50	568	97	564	Change
+*	314	540	349	530	$6.23
+=	50	609	134	600	Balance Due
+=	317	568	355	559	$0.00
+=	50	669	335	622	Sign up today for Tony's Rewards Club!
+=	54	703	78	698	ame
+=	53	746	91	736	Email
+=	56	768	147	762	Cell Phone#
+=	71	820	133	834	For Here
+?	358	802	384	788	#40
+?	74	896	130	898	Thank

@@ -11,8 +11,10 @@ pub mod config;
 pub mod error;
 pub mod exemplars;
 mod prompt;
+mod reading;
 pub mod sanitize;
 pub mod stages;
+mod triage;
 
 pub use builder::DoculaPipelineBuilder;
 pub use code_routing::{CodeRouter, RoutedCodes};
@@ -20,22 +22,22 @@ pub use config::PipelineConfig;
 pub use error::DoculaPipelineError;
 pub use sanitize::ExemplarSanitizer;
 
-use prompt::{append_repair_feedback, build_prompt_context, encode_png};
+use prompt::{append_repair_feedback, build_prompt_context};
+use reading::Reading;
 
 use docula_compliance::ComplianceRedactor;
-use docula_core::{DocumentSource, ImageCrop, SpatialSpan};
+use docula_core::{DocumentSource, ImageCrop};
 use docula_exemplar::{ExemplarPool, FewShotPromptBuilder, TemplatePair};
-use docula_hitl::{TriageDecision, TriageGate, TriageItem, TriageQueue};
+use docula_hitl::{TriageGate, TriageQueue};
 use docula_ingest::{DocumentRouter, PageRoute};
 use docula_llm::{LlmBackend, MockLlmBackend};
-use docula_ocr::{MockOcrEngine, OcrEngine, SpatialLayoutMap};
+use docula_ocr::{OcrEngine, SpatialLayoutMap, UnconfiguredOcrEngine};
 use docula_preprocess::{OfficeRasterizer, PageRasterBuffer};
 use docula_rag::{DocumentChunk, RagRetriever};
 use docula_schema::{DocuValidate, ValidationError, ValidationMode, ValidationOutcome};
 use docula_vision_codes::{OpticalCodeDetector, OpticalCodeResult};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::sync::Arc;
-use uuid::Uuid;
 
 /// End-to-end extraction result payload emitted by [`DoculaPipeline`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -44,6 +46,9 @@ pub struct ExtractionResult<T> {
     pub outcome: ValidationOutcome<T>,
     pub data: Option<T>,
     pub raw_json: String,
+    /// The lower of two values: a fixed one for the outcome of the validation (0.95 strict, 0.75 soft, 0.20
+    /// error), and the confidence of the most doubtful text on the page. Text from a file's own text layer
+    /// counts as 1.0. It is 0.0 when no text was read, or when the document has pages that were not read.
     pub confidence: f32,
     /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload.
     pub optical_codes: Vec<OpticalCodeResult>,
@@ -85,7 +90,7 @@ impl DoculaPipeline {
             config: PipelineConfig::default(),
             router: DocumentRouter::new(),
             office_rasterizer: OfficeRasterizer::new(),
-            ocr_engine: Arc::new(MockOcrEngine::new()),
+            ocr_engine: Arc::new(UnconfiguredOcrEngine),
             code_detector: OpticalCodeDetector::new(),
             compliance_redactor: ComplianceRedactor::default(),
             exemplar_pool: ExemplarPool::new(),
@@ -135,6 +140,11 @@ impl DoculaPipeline {
         &self.triage_queue
     }
 
+    /// Extracts `T` from the **first page** of a document, with an identifier inferred from the source. Later
+    /// pages, slides and workbook sheets are not read; a document that has any goes to review.
+    ///
+    /// Of a scanned page with a visible digital stamp, or with its text painted under the picture, only that text is
+    /// read, and nothing says so.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,
@@ -146,6 +156,8 @@ impl DoculaPipeline {
         self.process_document(&inferred_id, source).await
     }
 
+    /// Like [`DoculaPipeline::process`], with the given identifier: only the **first page** is read, and a
+    /// document with more pages goes to review.
     pub async fn process_document<T>(
         &self,
         document_id: &str,
@@ -154,34 +166,12 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let routing_report = self.router.route_source(source)?;
-        let first_route = routing_report.routes.first();
-
-        let (buffer, spans) = match first_route {
-            Some(PageRoute::BornDigital { text_layer, .. }) if !source.is_pdf() => {
-                let spans = text_layer.clone();
-                let buf = self
-                    .office_rasterizer
-                    .render_spans(&spans, 0, self.config.dpi)
-                    .map_err(DoculaPipelineError::Preprocess)?;
-                (buf, spans)
-            }
-            Some(PageRoute::BornDigital { text_layer, .. }) => {
-                let buf = self.render_or_load_source(source)?;
-                let spans = text_layer.clone();
-                (buf, spans)
-            }
-            _ => {
-                let buf = self.render_or_load_source(source)?;
-                let spans = self.ocr_engine.extract_spans(&buf.image)?;
-                (buf, spans)
-            }
-        };
-
-        self.extract_with_prepared_spans(document_id, buffer, spans)
-            .await
+        let reading = self.read_first_page(source)?;
+        self.extract_with_reading(document_id, reading).await
     }
 
+    /// Reads one page picture by OCR and extracts from it. Only `buffer` is known here: if it is one page of
+    /// several, reporting the others is up to the caller.
     pub async fn extract_from_buffer<T>(
         &self,
         document_id: &str,
@@ -190,11 +180,11 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let spans = self.ocr_engine.extract_spans(&buffer.image)?;
-        self.extract_with_prepared_spans(document_id, buffer.clone(), spans)
-            .await
+        let reading = self.read_buffer(buffer.clone(), Vec::new())?;
+        self.extract_with_reading(document_id, reading).await
     }
 
+    /// The picture of the **first page** of `source`; for later pages see [`DoculaPipeline::process`].
     pub fn render_or_load_source(
         &self,
         source: &DocumentSource,
@@ -213,32 +203,35 @@ impl DoculaPipeline {
             .map_err(DoculaPipelineError::Preprocess)
     }
 
-    async fn extract_with_prepared_spans<T>(
+    async fn extract_with_reading<T>(
         &self,
         document_id: &str,
-        mut buffer: PageRasterBuffer,
-        mut spans: Vec<SpatialSpan>,
+        mut reading: Reading,
     ) -> Result<ExtractionResult<T>, DoculaPipelineError>
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
+        // Text is removed from this copy only; `reading` is judged below as it was read.
+        let mut spans = reading.spans().to_vec();
         let schema = schemars::schema_for!(T);
         let detected = if self.config.enable_vision_codes {
-            self.code_detector.detect(&buffer.image)?
+            self.code_detector.detect(&reading.buffer.image)?
         } else {
             Vec::new()
         };
         let router = CodeRouter::new(self.config.qr_code_action, self.config.barcode_action)
             .with_schema(&serde_json::to_value(&schema)?);
-        let routed = router.route(&mut buffer, &mut spans, detected)?;
+        let code_boxes: Vec<_> = detected.iter().map(|code| code.bounding_box).collect();
+        let routed = router.route(&mut reading.buffer, &mut spans, detected)?;
         let (optical_codes, masked_code_regions) = (routed.for_prompt, routed.masked);
 
         if self.config.enable_redaction {
             self.compliance_redactor
-                .auto_censor(&mut buffer.image, &mut spans);
+                .auto_censor(&mut reading.buffer.image, &mut spans);
         }
 
-        let layout_map = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
+        let layout_map = SpatialLayoutMap::from_spans(spans.clone(), reading.buffer.dimensions());
+        let doubts = self.doubts(&reading, &spans, &layout_map, &code_boxes);
         let formatted_text = layout_map.to_coordinate_formatted_text();
 
         let mut rag_applied = false;
@@ -275,26 +268,32 @@ impl DoculaPipeline {
             .run_self_repair_loop::<T>(&prompt_context, &schema)
             .await?;
 
-        let confidence = if outcome.is_strict() {
+        let validation_confidence = if outcome.is_strict() {
             0.95
         } else if outcome.is_soft() {
             0.75
         } else {
             0.20
         };
+        let confidence = doubts.confidence.min(validation_confidence);
 
-        let (routed_to_triage, triage_reasons) =
-            if self.config.validation_mode == ValidationMode::Permissive {
-                (false, Vec::new())
-            } else {
-                self.evaluate_triage(
-                    &layout_map,
-                    &buffer.image,
-                    &final_json,
-                    confidence,
-                    &domain_errors,
-                )
-            };
+        let triage_reasons = if self.config.validation_mode == ValidationMode::Permissive {
+            Vec::new()
+        } else {
+            let mut reasons = doubts.reasons;
+            reasons.extend(self.validation_doubts(validation_confidence, &domain_errors));
+            reasons
+        };
+        let routed_to_triage = !triage_reasons.is_empty();
+        if routed_to_triage {
+            self.enqueue_for_review(
+                &triage_reasons,
+                &layout_map,
+                &reading.buffer.image,
+                &final_json,
+                confidence,
+            );
+        }
 
         Ok(ExtractionResult {
             document_id: document_id.to_string(),
@@ -431,32 +430,5 @@ impl DoculaPipeline {
         };
 
         Ok((outcome, final_data, final_json, attempts, domain_errors))
-    }
-
-    fn evaluate_triage(
-        &self,
-        layout_map: &SpatialLayoutMap,
-        page: &image::RgbaImage,
-        final_json: &str,
-        confidence: f32,
-        domain_errors: &[ValidationError],
-    ) -> (bool, Vec<String>) {
-        let decision = self.triage_gate.evaluate(confidence, domain_errors);
-        match decision {
-            TriageDecision::Pass => (false, Vec::new()),
-            TriageDecision::NeedsReview { reasons } => {
-                let triage_item = TriageItem {
-                    id: Uuid::now_v7(),
-                    model_output: serde_json::from_str(final_json)
-                        .unwrap_or(serde_json::Value::Null),
-                    reasons: reasons.clone(),
-                    spatial_layout: layout_map.clone(),
-                    confidence,
-                    artifact_png: encode_png(page),
-                };
-                self.triage_queue.enqueue(triage_item);
-                (true, reasons)
-            }
-        }
     }
 }

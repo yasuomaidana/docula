@@ -2,7 +2,8 @@ use crate::error::IngestError;
 use crate::types::RouterConfig;
 use docula_core::{BoundingBox, SpatialSpan};
 use lopdf::content::Content;
-use lopdf::{Document, Object, ObjectId};
+use lopdf::{Document, Encoding, Object, ObjectId};
+use std::collections::BTreeMap;
 
 /// Internal evaluation details for a single PDF page.
 #[derive(Debug, Clone)]
@@ -15,8 +16,10 @@ pub struct PageInspection {
     pub has_valid_text: bool,
     /// Whether any font has a missing, corrupt, or unparsable `/ToUnicode` stream.
     pub is_tounicode_corrupted: bool,
-    /// Whether the page contains embedded raster image XObjects.
+    /// Whether the page contains embedded raster images.
     pub has_images: bool,
+    /// Whether the page has an image and invisible characters: a scan with the text layer of some OCR software.
+    pub is_searchable_scan: bool,
     /// Extracted spatial text spans for born-digital routing.
     pub spatial_spans: Vec<SpatialSpan>,
 }
@@ -46,8 +49,12 @@ impl PdfInspector {
         // 1. Inspect Fonts and /ToUnicode mapping streams
         let is_tounicode_corrupted = Self::evaluate_page_fonts(doc, page_dict, page_id);
 
-        // 2. Inspect embedded XObject Images
-        let has_images = Self::inspect_embedded_images(doc, page_dict);
+        // 2. Inspect embedded images, and text that is there but not shown
+        let content = Content::decode(&doc.get_page_content(page_id))
+            .unwrap_or_else(|_| Content { operations: vec![] });
+        let has_images = Self::inspect_embedded_images(doc, page_id)
+            || content.operations.iter().any(|op| op.operator == "BI");
+        let is_searchable_scan = has_images && Self::has_invisible_text(doc, page_id, &content);
 
         // 3. Extract digital text and check text quality
         let (has_valid_text, extracted_text) =
@@ -66,6 +73,7 @@ impl PdfInspector {
             has_valid_text,
             is_tounicode_corrupted,
             has_images,
+            is_searchable_scan,
             spatial_spans,
         })
     }
@@ -146,26 +154,98 @@ impl PdfInspector {
         doc.dereference(entry).ok()?.1.as_dict().ok()
     }
 
-    /// Inspects whether the page references any `/XObject` with subtype `/Image`.
-    fn inspect_embedded_images(doc: &Document, page_dict: &lopdf::Dictionary) -> bool {
-        let Some(resources_dict) = Self::dictionary_entry(doc, page_dict, b"Resources") else {
+    /// Whether the resources of the page, its own or inherited ones, hold an `/XObject` of subtype `/Image`.
+    fn inspect_embedded_images(doc: &Document, page_id: ObjectId) -> bool {
+        let Ok((own, inherited)) = doc.get_page_resources(page_id) else {
             return false;
         };
-        let Some(xobject_dict) = Self::dictionary_entry(doc, resources_dict, b"XObject") else {
-            return false;
-        };
+        let inherited = inherited
+            .into_iter()
+            .filter_map(|id| doc.get_dictionary(id).ok());
+        own.into_iter()
+            .chain(inherited)
+            .any(|resources| Self::resources_hold_image(doc, resources, 4))
+    }
 
-        for (_key, val) in xobject_dict.iter() {
-            if let Ok((_, obj)) = doc.dereference(val)
-                && let Ok(dict) = obj.as_dict()
-                && let Ok(subtype) = dict.get(b"Subtype").and_then(Object::as_name)
-                && subtype == b"Image"
-            {
-                return true;
+    /// Looks for an image in `resources` and in the forms they name, `depth` levels down.
+    fn resources_hold_image(doc: &Document, resources: &lopdf::Dictionary, depth: u8) -> bool {
+        let Some(xobjects) = Self::dictionary_entry(doc, resources, b"XObject") else {
+            return false;
+        };
+        xobjects.iter().any(|(_, value)| {
+            let Ok(Object::Stream(stream)) = doc.dereference(value).map(|(_, object)| object)
+            else {
+                return false;
+            };
+            match stream.dict.get(b"Subtype").and_then(Object::as_name) {
+                Ok(b"Image") => true,
+                Ok(b"Form") if depth > 0 => Self::dictionary_entry(doc, &stream.dict, b"Resources")
+                    .is_some_and(|inner| Self::resources_hold_image(doc, inner, depth - 1)),
+                _ => false,
+            }
+        })
+    }
+
+    /// Whether characters, not only blanks, are written in rendering mode 3, neither filled nor stroked. Mode and
+    /// font are part of the graphics state that `q` saves and `Q` restores.
+    fn has_invisible_text(doc: &Document, page_id: ObjectId, content: &Content) -> bool {
+        const INVISIBLE: f32 = 3.0;
+        let fonts = doc.get_page_fonts(page_id).unwrap_or_default();
+        let encodings: BTreeMap<_, _> = fonts
+            .into_iter()
+            .filter_map(|(name, font)| Some((name, font.get_font_encoding(doc).ok()?)))
+            .collect();
+        let mut state = (0.0, None);
+        let mut saved = Vec::new();
+        for op in &content.operations {
+            let operand = op.operands.first();
+            match op.operator.as_str() {
+                "q" => saved.push(state),
+                "Q" => state = saved.pop().unwrap_or((0.0, None)),
+                "Tr" => state.0 = operand.and_then(|o| o.as_float().ok()).unwrap_or(0.0),
+                "Tf" => {
+                    let name = operand.and_then(|o| o.as_name().ok());
+                    state.1 = name.and_then(|name| encodings.get(name));
+                }
+                "Tj" | "TJ" | "'" | "\"" if state.0 == INVISIBLE => {
+                    // The text is the last operand; `"` has two numbers before it.
+                    let text = op.operands.last();
+                    if text.is_some_and(|text| Self::holds_character(text, state.1)) {
+                        return true;
+                    }
+                }
+                _ => {}
             }
         }
-
         false
+    }
+
+    /// Whether the string, or a string of the array, has a character that is not a blank. Text that cannot be
+    /// decoded counts as characters.
+    fn holds_character(text: &Object, encoding: Option<&Encoding>) -> bool {
+        let is_blank = |c: char| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}'
+                )
+        };
+        match text {
+            Object::Array(parts) => parts.iter().any(|p| Self::holds_character(p, encoding)),
+            Object::String(bytes, _) if !bytes.is_empty() => {
+                // An encoding of one byte per character leaves out bytes it does not know, so each is decoded alone.
+                let size = match encoding {
+                    Some(Encoding::UnicodeMapEncoding(_)) => bytes.len(),
+                    _ => 1,
+                };
+                let decode = |part| Document::decode_text(encoding?, part).ok();
+                bytes.chunks(size).any(|part| {
+                    decode(part).is_none_or(|text| text.is_empty() || !text.chars().all(is_blank))
+                })
+            }
+            _ => false,
+        }
     }
 
     /// Extracts text and evaluates character counts and replacement character ratios.

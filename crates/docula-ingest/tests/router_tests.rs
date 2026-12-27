@@ -1,6 +1,7 @@
 use docula_core::DocumentSource;
 use docula_ingest::{DocumentRouter, PageRoute, RouterConfig};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
+use rstest::rstest;
 
 /// Assembles in-memory PDFs page by page.
 struct PdfBuilder {
@@ -168,7 +169,9 @@ fn test_route_born_digital_pdf() {
         PageRoute::BornDigital {
             page_index,
             text_layer,
+            is_searchable_scan,
         } => {
+            assert!(!is_searchable_scan);
             assert_eq!(*page_index, 0);
             assert!(
                 !text_layer.is_empty(),
@@ -281,4 +284,171 @@ fn test_route_multi_page_hybrid() {
 
     assert!(report.routes[0].is_born_digital());
     assert!(report.routes[1].needs_ocr());
+}
+
+/// Where the resources of the test page name its image.
+enum ImageIn {
+    Page,
+    PageTree,
+    Form,
+    Nowhere,
+}
+
+/// A one-page PDF with these page operators; `/X` is an image, or a form that draws one.
+fn pdf_with_operators(content: &str, image_in: &ImageIn) -> Vec<u8> {
+    let mut doc = Document::with_version("1.5");
+    let mut x_object = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 1,
+            "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8,
+        },
+        vec![200],
+    ));
+    if matches!(image_in, ImageIn::Form) {
+        x_object = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 9.into(), 9.into()],
+                "Resources" => dictionary! { "XObject" => dictionary! { "X" => x_object } },
+            },
+            b"/X Do".to_vec(),
+        ));
+    }
+    let font = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        "Encoding" => "WinAnsiEncoding",
+    };
+    // Two-byte codes as in embedded subsets: 0003 is the space and 0020 an "A".
+    let codes =
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /X def\n\
+        1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
+        2 beginbfchar\n<0003> <0020>\n<0020> <0041>\nendbfchar\n\
+        endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+    let codes = doc.add_object(Stream::new(dictionary! {}, codes.to_vec()));
+    let subset = dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "ABCDEF+Arial",
+        "Encoding" => "Identity-H", "ToUnicode" => codes,
+    };
+    let named = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ABCDEF+Scan",
+        "Encoding" => dictionary! {
+            "Type" => "Encoding", "Differences" => vec![1.into(), Object::Name(b"g17".to_vec())],
+        },
+    };
+    let mut resources =
+        dictionary! { "Font" => dictionary! { "F1" => font, "F2" => subset, "F3" => named } };
+    if !matches!(image_in, ImageIn::Nowhere) {
+        resources.set("XObject", dictionary! { "X" => x_object });
+    }
+    let resources = doc.add_object(resources);
+    let content = doc.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+    let tree = doc.new_object_id();
+    let mut page = dictionary! {
+        "Type" => "Page", "Parent" => tree, "Contents" => content,
+        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+    };
+    let mut pages = dictionary! { "Type" => "Pages", "Count" => 1 };
+    let holder = if matches!(image_in, ImageIn::PageTree) {
+        &mut pages
+    } else {
+        &mut page
+    };
+    holder.set("Resources", resources);
+    let page = doc.add_object(page);
+    pages.set("Kids", vec![page.into()]);
+    doc.set_object(tree, pages);
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => tree });
+    doc.trailer.set("Root", catalog);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).expect("pdf");
+    bytes
+}
+
+#[rstest]
+#[case::invisible(
+    "BT /F1 9 Tf 3 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::kerned(
+    "BT /F1 9 Tf 3 Tr [(Acme invoice) -9 (72.50)] TJ ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::inherited_resources(
+    "BT /F1 9 Tf 3 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::PageTree,
+    true
+)]
+#[case::image_in_a_form(
+    "BT /F1 9 Tf 3 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Form,
+    true
+)]
+#[case::inline_image(
+    "BT /F1 9 Tf 3 Tr (Acme invoice 72.50) Tj ET BI /W 1 /H 1 /CS /G /BPC 8 ID x EI ",
+    ImageIn::Nowhere,
+    true
+)]
+#[case::no_image("BT /F1 9 Tf 3 Tr (Acme invoice 72.50) Tj ET", ImageIn::Nowhere, false)]
+#[case::visible_with_a_logo("BT /F1 9 Tf (Acme invoice 72.50) Tj ET /X Do", ImageIn::Page, false)]
+#[case::mode_restored(
+    "q 3 Tr Q BT /F1 9 Tf (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::mode_reset(
+    "BT /F1 9 Tf 3 Tr 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::blanks_beside_a_logo(
+    "BT /F1 9 Tf 3 Tr (  ) Tj [( ) -9 (\\240)] TJ 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::blanks_then_invisible_text(
+    "BT /F1 9 Tf 3 Tr ( ) Tj 1 0 (Acme invoice 72.50) \" ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::blank_in_the_code_of_the_font(
+    "BT /F2 9 Tf 3 Tr <0003> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::letter_in_the_code_of_the_font(
+    "BT /F2 9 Tf 3 Tr <00030020> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::font_restored(
+    "BT /F2 9 Tf q /F1 9 Tf Q 3 Tr <0003> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::blanks_and_a_glyph_without_a_known_name(
+    "BT /F3 9 Tf 3 Tr ( \\001 ) Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::unknown_font(
+    "BT /F9 9 Tf 3 Tr (#) Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+fn a_searchable_scan_has_invisible_text_and_an_image(
+    #[case] content: &str,
+    #[case] image_in: ImageIn,
+    #[case] expected: bool,
+) {
+    let report = DocumentRouter::new()
+        .route_pdf_bytes(&pdf_with_operators(content, &image_in))
+        .expect("routing succeeded");
+    let PageRoute::BornDigital {
+        is_searchable_scan, ..
+    } = report.routes[0]
+    else {
+        panic!("the page has a text layer: {report:?}");
+    };
+    assert_eq!(is_searchable_scan, expected);
 }

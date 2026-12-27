@@ -3,7 +3,7 @@
 use docula::compliance::EphemeralStore;
 use docula::exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair};
 use docula::llm::{LlmBackend, LlmBackendKind, LlmError, MockLlmBackend, RemoteLlmBackend};
-use docula::ocr::SpatialLayoutMap;
+use docula::ocr::{MockOcrEngine, SpatialLayoutMap};
 use docula::pipeline::sanitize::MASK;
 use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
 use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
@@ -105,6 +105,7 @@ fn exemplar_with_vendor(vendor: &str) -> TemplatePair {
             document_type: "invoice".to_string(),
             layout_fingerprint: 7,
             created_at_unix: 0,
+            is_searchable_scan: false,
         },
         source_artifact_path: None,
         spatial_layout: SpatialLayoutMap::from_spans(spans, (100, 100)),
@@ -242,6 +243,7 @@ async fn the_pipeline_setting_alone_decides_even_through_the_unchecked_build(
 ) {
     let pipeline = DoculaPipeline::builder()
         .with_config(config(zero_data_egress))
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
         .with_llm_backend(remote)
         .build();
     let err = pipeline

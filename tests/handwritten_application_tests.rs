@@ -20,6 +20,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 /// Enum representing the candidate's reason for leaving a position.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -359,7 +363,10 @@ async fn test_handwritten_application_prior_job_relocated_reason(
 
     let canned_json = serde_json::to_string(&app_prior).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline
@@ -389,7 +396,10 @@ async fn test_handwritten_application_better_op_reason_serialization(
     assert!(canned_json.contains("\"reason_for_leaving\":\"better_op\""));
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline
@@ -425,7 +435,10 @@ async fn test_handwritten_application_date_type_enforcement_rejects_string(
     .to_string();
 
     let mock_llm = Arc::new(MockLlmBackend::with_raw_response(invalid_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline
@@ -455,7 +468,10 @@ async fn test_handwritten_application_chronological_integrity_validation(
 
     let canned_json = serde_json::to_string(&inverted_app).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline
@@ -504,7 +520,10 @@ async fn test_handwritten_application_itemized_table_extraction(fixture_applicat
 
     let canned_json = serde_json::to_string(&expected_itemized).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(clear_text("Full Name: Jane Doe"))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline

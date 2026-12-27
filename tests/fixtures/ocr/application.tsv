@@ -1,0 +1,24 @@
+# kind	x0	y0	x1	y1	text   (= text, * key field, ? unreadable to a person; coordinates: centre line in pixels)
+*	227	29	494	23	Employment Application
+=	25	67	180	68	Application Information
+*	23	98	154	99	Full Name: Jane Doe
+*	21	128	266	128	Phone Number: 555-0100
+*	19	160	606	152	Home Address: 123 Any Street, Any Town, USA
+*	17	191	226	192	Mailing Address: same as above
+=	247	229	503	230	Previous Employment History
+=	20	266	711	268	Start Date End Date Employer Name Position Held Reason for leaving
+*	18	300	86	300	1/15/2009
+*	108	301	177	301	6/30/2011
+*	202	303	293	303	Any Company
+*	387	303	491	303	Assistant baker
+*	581	303	648	303	relocated
+*	18	341	92	341	7/1/2011
+*	104	342	188	342	8/10/2013
+*	204	346	372	346	Example Corp.
+*	398	346	473	346	Baker
+*	583	350	729	350	better opp.
+*	12	376	96	376	8/15/2013
+*	107	375	181	375	Present
+*	202	386	345	382	AnyCompany
+*	383	380	535	380	head baker
+*	581	383	757	383	N/A, current

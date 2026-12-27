@@ -1,6 +1,6 @@
 //! # docula
 //!
-//! Sovereign, pure-Rust zero-FFI document intelligence engine.
+//! Sovereign document intelligence engine in Rust.
 
 pub mod pipeline;
 

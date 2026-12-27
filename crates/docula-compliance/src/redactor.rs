@@ -75,6 +75,32 @@ impl ComplianceRedactor {
         Self::purge_text_spans(spans, bbox);
     }
 
+    /// Whether [`ComplianceRedactor::auto_censor`] removes this text.
+    #[must_use]
+    pub fn censors(&self, text: &str) -> bool {
+        self.censoring().any(|p| p.is_match(text.trim()))
+    }
+
+    /// Whether `text` holds anything visible outside the parts that match a censoring pattern. When
+    /// [`ComplianceRedactor::censors`] is true too, that text is removed with them.
+    #[must_use]
+    pub fn has_text_beside_matches(&self, text: &str) -> bool {
+        let text = text.trim();
+        let matches: Vec<_> = self
+            .censoring()
+            .flat_map(|p| p.regex.find_iter(text))
+            .map(|found| found.range())
+            .collect();
+        text.char_indices().any(|(at, c)| {
+            !c.is_whitespace() && !matches.iter().any(|matched| matched.contains(&at))
+        })
+    }
+
+    fn censoring(&self) -> impl Iterator<Item = &CensorPattern> {
+        let patterns = self.patterns.iter();
+        patterns.filter(|p| p.action == ActionDirective::Censor)
+    }
+
     /// Evaluates text spans against all registered regex patterns, blacking out matching regions
     /// on the image and purging the spans from the layout list.
     ///
@@ -84,12 +110,7 @@ impl ComplianceRedactor {
         let mut redacted_count = 0;
 
         spans.retain(|span| {
-            let matched = self
-                .patterns
-                .iter()
-                .any(|p| p.action == ActionDirective::Censor && p.is_match(span.text.trim()));
-
-            if matched {
+            if self.censors(&span.text) {
                 bboxes_to_censor.push(span.bbox);
                 redacted_count += 1;
                 false

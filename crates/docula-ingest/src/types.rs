@@ -10,6 +10,9 @@ pub enum PageRoute {
         page_index: usize,
         /// Extracted spatial text spans with normalized coordinates $[0.0, 1.0]$.
         text_layer: Vec<SpatialSpan>,
+        /// The page has invisible text and a picture: a scan whose text layer some OCR software added. How well
+        /// that text matches the picture is not known.
+        is_searchable_scan: bool,
     },
     /// Scanned page, corrupt font map, or image requiring rasterization and deep learning OCR.
     NeedsOcr {

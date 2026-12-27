@@ -27,7 +27,7 @@ flowchart TD
     end
 
     subgraph OCRStage["OCR Extraction"]
-        PPOCR["rusto-rs PP-OCRv6 Text Extraction"]
+        PPOCR["PP-OCRv6 Text Extraction"]
     end
 
     subgraph StrategyB["Strategy B: Spatial Text Overlap Reconciliation (Token-Level)"]

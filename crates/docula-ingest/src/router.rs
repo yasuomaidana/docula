@@ -1,4 +1,5 @@
 use crate::error::IngestError;
+use crate::image_pages::page_count;
 use crate::inspector::PdfInspector;
 use crate::office::OfficeInspector;
 use crate::types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
@@ -54,35 +55,21 @@ impl DocumentRouter {
             DocumentSource::OfficeBytes { .. } | DocumentSource::OfficePath { .. } => {
                 OfficeInspector::inspect_source(source)
             }
-            DocumentSource::ImageBytes { data, .. } => {
-                if data.is_empty() {
-                    return Err(IngestError::EmptyPayload);
-                }
-                Ok(DocumentRoutingReport::new(vec![PageRoute::NeedsOcr {
-                    page_index: 0,
-                    raster_job: RasterJob::new(0, self.config.default_dpi),
-                }]))
-            }
-            DocumentSource::ImagePath(path) => {
-                let metadata = fs::metadata(path)?;
-                if metadata.len() == 0 {
-                    return Err(IngestError::EmptyPayload);
-                }
-                Ok(DocumentRoutingReport::new(vec![PageRoute::NeedsOcr {
-                    page_index: 0,
-                    raster_job: RasterJob::new(0, self.config.default_dpi),
-                }]))
-            }
+            DocumentSource::ImageBytes { data, .. } => self.route_image(data),
+            DocumentSource::ImagePath(path) => self.route_image(&fs::read(path)?),
             DocumentSource::BatchImages(batch) => self.route_batch(batch.len()),
             DocumentSource::BatchFiles(paths) => self.route_batch(paths.len()),
         }
     }
 
-    /// Evaluates raw PDF bytes, traversing all pages and classifying routing dispositions.
-    ///
-    /// # Errors
-    /// Returns [`IngestError::EmptyPayload`] if bytes are empty.
-    /// Returns [`IngestError::ParseError`] if PDF binary format is invalid.
+    /// Routes an image file: every picture in it is a page that needs OCR.
+    fn route_image(&self, data: &[u8]) -> Result<DocumentRoutingReport, IngestError> {
+        if data.is_empty() {
+            return Err(IngestError::EmptyPayload);
+        }
+        self.route_batch(page_count(data))
+    }
+
     /// Routes a batch of `count` images or files, each page needing OCR.
     fn route_batch(&self, count: usize) -> Result<DocumentRoutingReport, IngestError> {
         if count == 0 {
@@ -97,6 +84,11 @@ impl DocumentRouter {
         Ok(DocumentRoutingReport::new(routes))
     }
 
+    /// Evaluates raw PDF bytes, traversing all pages and classifying routing dispositions.
+    ///
+    /// # Errors
+    /// Returns [`IngestError::EmptyPayload`] if bytes are empty.
+    /// Returns [`IngestError::ParseError`] if PDF binary format is invalid.
     pub fn route_pdf_bytes(&self, bytes: &[u8]) -> Result<DocumentRoutingReport, IngestError> {
         if bytes.is_empty() {
             return Err(IngestError::EmptyPayload);
@@ -128,6 +120,7 @@ impl DocumentRouter {
                 PageRoute::BornDigital {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,
+                    is_searchable_scan: inspection.is_searchable_scan,
                 }
             } else {
                 PageRoute::NeedsOcr {

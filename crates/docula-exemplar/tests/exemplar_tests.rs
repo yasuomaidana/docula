@@ -73,6 +73,7 @@ fn test_stage1_retrieval_latency(
             document_type: "bill".to_string(),
             layout_fingerprint: target_fp.wrapping_add(i as u64),
             created_at_unix: 1700000000,
+            is_searchable_scan: false,
         };
         let template = TemplatePair {
             metadata: meta,
@@ -130,6 +131,7 @@ fn test_dual_stage_retrieval_flow(
             document_type: "electric".to_string(),
             layout_fingerprint: fp_a,
             created_at_unix: 1700000000,
+            is_searchable_scan: false,
         },
         source_artifact_path: None,
         spatial_layout: layout_a.clone(),

@@ -231,4 +231,6 @@ fn test_spatial_span_creation_and_confidence() {
 
     let clamped_span = SpatialSpan::with_clamped_confidence("Test", bbox, 0, 1.5);
     assert_eq!(clamped_span.confidence, 1.0);
+    let unknown = SpatialSpan::with_clamped_confidence("Test", bbox, 0, f32::NAN);
+    assert_eq!(unknown.confidence, 0.0);
 }
