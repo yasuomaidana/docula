@@ -1,6 +1,7 @@
 //! What the places and sizes of spans say about the text, before they are put into lines.
 
 mod amount_text;
+mod place;
 mod sideways;
 mod split_amounts;
 

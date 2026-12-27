@@ -4,11 +4,13 @@
 //! hundred times the amount.
 
 use super::amount_text::{
-    ends_in_price, is_digits, is_separator, is_whole_amount, may_follow_amount, printed_cents,
-    split_currency, split_first_number, split_last_number, whole_number, without_currency_behind,
+    currency_at_start, currency_before, ends_in_price, is_code, is_digit, is_digits,
+    is_label_of_price, is_separator, is_whole_amount, may_follow_amount, printed_cents,
+    split_first_number, split_last_number, whole_number, without_currency_behind,
 };
-use super::sideways::{find_sideways, length};
-use crate::geometry::{BoundingBox, SpatialSpan};
+use super::place::{Place, SAME_SIZE, SMALL};
+use super::sideways::find_sideways;
+use crate::geometry::SpatialSpan;
 use std::collections::HashSet;
 
 /// Digits further apart than this, in parts of the smaller font size, belong to two numbers. A blank is 0.28 wide.
@@ -17,19 +19,6 @@ const NEAR: f32 = 0.7;
 const TOUCHING: f32 = 0.18;
 /// How far boxes may overlap, in parts of the font size. An OCR engine puts a margin around the text.
 const OVERLAP: f32 = 0.5;
-/// Digits whose heights have a ratio above this are of one size.
-const SAME_SIZE: f32 = 0.9;
-/// Cents on the line of the amount, without a separator, are not larger than this.
-const SMALL: f32 = 0.8;
-/// Baselines further apart than this, in parts of the smaller height, are two.
-const SAME_BASELINE: f32 = 0.08;
-/// Digits behind a blank are raised if their baseline is this much higher, in parts of the height of the others. On a
-/// page that leans a little, the next word is a little higher too.
-const RAISED: f32 = 0.2;
-/// The part of a box that is below the baseline.
-const DESCENT: f32 = 1.0 / 6.0;
-/// With more words before it, a number stands in a sentence, and small digits behind it are rather a footnote.
-const MAX_LABEL_WORDS: usize = 3;
 /// So many printed prices above or below show that a number stands in a price column.
 const MIN_PRICES: usize = 2;
 
@@ -115,73 +104,6 @@ struct Findings {
     /// In the order of the first spans.
     joins: Vec<Join>,
     doubts: HashSet<usize>,
-}
-
-/// The place of a span on its page.
-#[derive(Clone, Copy)]
-struct Place {
-    page: usize,
-    left: f32,
-    right: f32,
-    top: f32,
-    bottom: f32,
-    /// About the font size, in parts of the width of the page.
-    em: f32,
-}
-
-impl Place {
-    fn of(span: &SpatialSpan) -> Self {
-        let BoundingBox {
-            top_left,
-            bottom_right,
-        } = span.bbox;
-        Self {
-            page: span.page_index,
-            left: top_left.x,
-            right: bottom_right.x,
-            top: top_left.y,
-            bottom: bottom_right.y,
-            em: span.bbox.width() / length(&span.text).max(f32::EPSILON),
-        }
-    }
-
-    fn height(&self) -> f32 {
-        self.bottom - self.top
-    }
-
-    fn middle(&self) -> f32 {
-        (self.top + self.bottom) / 2.0
-    }
-
-    /// Whether the middle of one is within the height of the other.
-    fn is_beside(&self, other: &Self) -> bool {
-        let holds = |a: &Self, b: &Self| (a.top..=a.bottom).contains(&b.middle());
-        holds(self, other) || holds(other, self)
-    }
-
-    fn has_size_of(&self, other: &Self) -> bool {
-        (SAME_SIZE..=1.0 / SAME_SIZE).contains(&(other.height() / self.height()))
-    }
-
-    fn has_baseline_of(&self, other: &Self) -> bool {
-        let limit = SAME_BASELINE * self.height().min(other.height());
-        (self.baseline() - other.baseline()).abs() <= limit
-    }
-
-    fn baseline(&self) -> f32 {
-        self.bottom - DESCENT * self.height()
-    }
-
-    /// Whether digits behind a blank are as small or as high as cents.
-    fn has_small(&self, other: &Self) -> bool {
-        let rise = (self.baseline() - other.baseline()) / self.height();
-        other.height() <= SMALL * self.height() || rise >= RAISED
-    }
-
-    /// The gap to a place on the right, in parts of the smaller font size.
-    fn gap_to(&self, next: &Self) -> f32 {
-        (next.left - self.right) / self.em.min(next.em)
-    }
 }
 
 /// What the neighbours of a possible amount say.
@@ -488,41 +410,4 @@ impl Findings {
         }
         self.joins.sort_by_key(|join| join.first);
     }
-}
-
-/// The text before a currency with which it ends, and maybe a minus.
-fn currency_before(text: &str) -> Option<&str> {
-    without_currency_behind(text.trim_end_matches('-').trim_end())
-}
-
-fn currency_at_start(text: &str) -> Option<&'static str> {
-    split_currency(text).map(|(sign, _)| sign)
-}
-
-/// Whether a text before a number can stand before a price: no sentence, no code and no other number.
-fn is_label_of_price(before: &str) -> bool {
-    let currency = currency_before(before);
-    let label = currency.unwrap_or(before);
-    label.split_whitespace().count() <= MAX_LABEL_WORDS
-        && (currency.is_some() || !is_code(label) && !label.trim_end().ends_with(is_digit))
-}
-
-const fn is_digit(c: char) -> bool {
-    c.is_ascii_digit()
-}
-
-/// Whether a number behind this text belongs to a word, a date or the like: "A4", "2025-12-24", "12/24".
-fn is_code(before: &str) -> bool {
-    let mut characters = before.chars().rev();
-    match (characters.next(), characters.next()) {
-        (Some('-' | ':'), Some(c)) => c.is_alphanumeric(),
-        (Some(c), _) => {
-            (c.is_alphabetic() || matches!(c, '/' | '#' | '_')) && !ends_in_currency(before)
-        }
-        (None, _) => false,
-    }
-}
-
-fn ends_in_currency(text: &str) -> bool {
-    without_currency_behind(text).is_some()
 }

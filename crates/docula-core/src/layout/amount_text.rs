@@ -1,5 +1,8 @@
 //! Numbers and currencies at the edge of a span.
 
+/// With more words before it, a number stands in a sentence, and small digits behind it are rather a footnote.
+const MAX_LABEL_WORDS: usize = 3;
+
 /// Currency signs and codes that may stand next to an amount.
 pub const CURRENCIES: [&str; 13] = [
     "$", "€", "£", "¥", "MXN", "USD", "EUR", "CHF", "GBP", "M.N.", "MN", "US$", "MX$",
@@ -104,6 +107,43 @@ pub(super) fn may_follow_amount(text: &str) -> bool {
         (Some(class), None) => class.is_ascii_uppercase() || class == '*',
         _ => false,
     }
+}
+
+/// The text before a currency with which it ends, and maybe a minus.
+pub(super) fn currency_before(text: &str) -> Option<&str> {
+    without_currency_behind(text.trim_end_matches('-').trim_end())
+}
+
+pub(super) fn currency_at_start(text: &str) -> Option<&'static str> {
+    split_currency(text).map(|(sign, _)| sign)
+}
+
+/// Whether a text before a number can stand before a price: no sentence, no code and no other number.
+pub(super) fn is_label_of_price(before: &str) -> bool {
+    let currency = currency_before(before);
+    let label = currency.unwrap_or(before);
+    label.split_whitespace().count() <= MAX_LABEL_WORDS
+        && (currency.is_some() || !is_code(label) && !label.trim_end().ends_with(is_digit))
+}
+
+pub(super) const fn is_digit(c: char) -> bool {
+    c.is_ascii_digit()
+}
+
+/// Whether a number behind this text belongs to a word, a date or the like: "A4", "2025-12-24", "12/24".
+pub(super) fn is_code(before: &str) -> bool {
+    let mut characters = before.chars().rev();
+    match (characters.next(), characters.next()) {
+        (Some('-' | ':'), Some(c)) => c.is_alphanumeric(),
+        (Some(c), _) => {
+            (c.is_alphabetic() || matches!(c, '/' | '#' | '_')) && !ends_in_currency(before)
+        }
+        (None, _) => false,
+    }
+}
+
+fn ends_in_currency(text: &str) -> bool {
+    without_currency_behind(text).is_some()
 }
 
 #[cfg(test)]
