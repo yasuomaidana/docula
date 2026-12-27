@@ -103,7 +103,11 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
    (`with_max_detection_side`). The network gives a text probability per pixel; connected regions become rotated
    rectangles (`Quad`), widened to the full glyph height.
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
-   read. Regions much taller than wide are also tried as a line on its side.
+   read. Regions much taller than wide are also tried as a line on its side, running up or down.
+   The network reads "$3" with a raised "50" as "$350", with a confidence of 1.00. So the heights of neighbouring digits are
+   measured in the picture (`native/sizes.rs`). Where they change, each part is read on its own and becomes a line of its own;
+   section 3.4 joins them. If the parts do not give the same characters again, or it is unclear where one ends, the
+   confidence is 0.
 3. **Confidence.** `OcrLine::confidence` is that of the *weakest glyph*. The usual mean hides one wrong digit in a
    long line; it is available as `mean_confidence`. In a pipeline a line below `min_token_confidence` (0.85) sends the
    document to a person, see [docs/13](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
@@ -144,6 +148,12 @@ Known limits:
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
+- The sizes of digits are measured only when each digit is ink of its own. Digits that touch each other, or cents that are hardly
+  smaller than the amount (more than 0.78 of its height) and on the same line, are read as one number.
+- In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There raised cents can still be read
+  as a part of the amount, and in Hoefler Text many plain numbers go to a person. Drawn prices with raised cents, 8 in each of 10 fonts and 3
+  sizes of the cents (240): 173 are read right, 64 go to a person and 3 are wrong, all in Georgia. Without the measuring 208 were wrong.
+- Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
 - Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
 - A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
@@ -200,6 +210,10 @@ could either read more or be wrong, it reads less:
   `TaxNotProven`. A row of a tax table is taken for a repeated tax only when it names the same tax, or none and exactly
   one tax has its rate and amount. Rows with `NoAmount` do not change the result, but `needs_review` reports them.
 
+- **Amounts in two sizes and text on its side** are treated as in section 3.4, also when the spans do not come from the pipeline.
+  A doubtful amount is unparsed as `UnclearAmount`, and so is a text on its side that holds a number; it belongs to no row.
+  A receipt with such a text is never `Balanced`. `spans` of a printed value still name the places in the caller's list.
+
 `needs_review(min_confidence)` combines all of this with the confidence of the amounts.
 
 **Remaining risk.** On curled or tilted paper the price column can be off by a row, and a name is paired with a
@@ -228,9 +242,24 @@ two equal rows can be two purchases.
 
 To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are converted into a layout-preserving, 2D-aligned representation:
 
-1. **Topological Sorting:** Blocks are sorted primarily by vertical baseline $Y$ and secondarily by horizontal $X$.
-2. **Line Clustering:** Words with overlapping vertical extents are merged into coherent horizontal lines.
-3. **Column Snapping:** Tabular columns are detected by analyzing $X$-coordinate alignments, outputting Markdown-like tabular layouts or 2D coordinate-stamped text:
+1. **Amounts in two sizes** (`docula_core::join_split_amounts`). Price tags and receipts print cents small, raised, lowered or
+   under a line, and each part is a span. Parts that touch (at most 0.3 of the font size apart) become one amount when
+   - the separator is printed ("12" and a small ".50"), or
+   - there are exactly two small digits behind a whole number, and a currency stands beside them or at least two
+     prices with printed cents end at the same place in other rows. "$1" and "99" become "$1.99". The separator is a comma if
+     all other prices on the page have one.
+
+   Otherwise, and when they are up to 0.7 apart, both parts get confidence 0 and the document goes to a person: a footnote mark behind an amount, an exponent
+   ("10" with a raised "12"), a price without a currency or a column, a number within a sentence. Units ("m²") and ordinals ("1st") are no
+   amounts and stay as they are.
+   **Remaining risk:** a footnote mark of two digits behind a whole amount in a table ("$25" with a raised "12") looks
+   exactly like cents and is read as "$25.12".
+2. **Text on its side** (`docula_core::find_sideways`), turned by 90 or 270 degrees beside upright rows, is taken out of the rows and
+   becomes a line of its own, placed by its middle. It is found by the shape of its box compared with the other boxes of the page. Texts of one or two
+   characters and other angles are not found. On a page that is turned as a whole nothing counts as on its side.
+3. **Topological Sorting:** Blocks are sorted primarily by vertical baseline $Y$ and secondarily by horizontal $X$.
+4. **Line Clustering:** Words with overlapping vertical extents are merged into coherent horizontal lines.
+5. **Column Snapping:** Tabular columns are detected by analyzing $X$-coordinate alignments, outputting Markdown-like tabular layouts or 2D coordinate-stamped text:
 
 ```text
 [PAGE 1]
