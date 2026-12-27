@@ -292,6 +292,16 @@ async fn a_page_with_nothing_but_censored_text_goes_to_review() {
     assert_eq!(reasons(&result), "All text of the page was censored");
 }
 
+/// The native engine gives U+FFFD for a region that looks like text but has no character it can read.
+#[rstest]
+#[tokio::test]
+async fn a_region_without_a_character_goes_to_review(scan: DocumentSource) {
+    let spans = vec![clear(0.1), span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0)];
+    let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
+    assert!(reasons(&result).contains("read at 0.00"), "{result:?}");
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
 /// An engine that scores in per cent, or does not know, has not shown that it read the text well.
 #[rstest]
 #[case::nan(f32::NAN)]

@@ -83,21 +83,29 @@ impl NativeOcrEngine {
     }
 
     /// Reads the lines of an image. Doubtful lines are returned with their low confidence, not dropped. A region
-    /// that looks like text but gives no visible character is left out, and nothing reports it.
+    /// that looks like text but gives no visible character is left out here; `extract_spans` reports it.
     ///
     /// # Errors
     /// [`OcrError::EmptyImage`] for an image without pixels, [`OcrError::InferenceFailure`] when a network fails.
     pub fn read(&self, image: &RgbImage) -> Result<OcrPage, OcrError> {
+        Ok(self.read_with_blanks(image)?.0)
+    }
+
+    /// The page, and the regions that look like text but gave no visible character.
+    fn read_with_blanks(&self, image: &RgbImage) -> Result<(OcrPage, Vec<Quad>), OcrError> {
         let (width, height) = image.dimensions();
         if width == 0 || height == 0 {
             return Err(OcrError::EmptyImage { width, height });
         }
-        let mut lines = Vec::new();
+        let (mut lines, mut blanks) = (Vec::new(), Vec::new());
         for quad in detect::detect(&self.detector, image, self.limits)? {
             let (glyphs, quad) = self.read_region(image, quad)?;
-            lines.extend(OcrLine::from_glyphs(&glyphs, quad));
+            match OcrLine::from_glyphs(&glyphs, quad) {
+                Some(line) => lines.push(line),
+                None => blanks.push(quad),
+            }
         }
-        Ok(OcrPage::new(lines, (width, height)))
+        Ok((OcrPage::new(lines, (width, height)), blanks))
     }
 
     fn read_region(&self, image: &RgbImage, quad: Quad) -> Result<(Vec<Glyph>, Quad), OcrError> {
@@ -139,9 +147,11 @@ fn on_white(image: &RgbaImage) -> RgbImage {
 }
 
 impl OcrEngine for NativeOcrEngine {
-    /// One span per line; see [`OcrPage`] for words, corners and levelled spans.
+    /// One span per line; see [`OcrPage`] for words, corners and levelled spans. A region that looks like text but
+    /// gave no visible character is a span with the text U+FFFD and confidence 0, so that a person looks at it.
     fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
-        Ok(self.read(&on_white(image))?.spans())
+        let (page, blanks) = self.read_with_blanks(&on_white(image))?;
+        Ok([page.spans(), page.unreadable_spans(&blanks)].concat())
     }
 }
 

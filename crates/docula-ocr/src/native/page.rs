@@ -6,6 +6,9 @@ use docula_core::{BoundingBox, SpatialSpan};
 
 /// Lines whose tilt is averaged around a line when a page is levelled.
 const TILT_NEIGHBOURS: usize = 7;
+/// Regions without a character count from this many pixels on, in both directions. On the fixtures, also shrunk to a
+/// sixth, blurred and faded, the smallest region that gave a character had 2.6 x 3.6 pixels.
+const MIN_UNREADABLE_SIDE: f32 = 2.0;
 
 /// A word of a line.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +112,15 @@ impl OcrPage {
         self.lines.iter().map(span).collect()
     }
 
+    /// A span with the text U+FFFD and confidence 0 for every region that gave no visible character, except specks.
+    pub(super) fn unreadable_spans(&self, regions: &[Quad]) -> Vec<SpatialSpan> {
+        regions
+            .iter()
+            .filter(|quad| quad.width().min(quad.height()) >= MIN_UNREADABLE_SIDE)
+            .map(|quad| self.span("\u{FFFD}", 0.0, quad))
+            .collect()
+    }
+
     /// One span per word, with its box in the image.
     #[must_use]
     pub fn word_spans(&self) -> Vec<SpatialSpan> {
@@ -208,6 +220,28 @@ mod tests {
             (x - dx, y - dy + 8.0),
         ]);
         OcrLine::from_glyphs(&glyphs(text, &vec![0.9; text.len()]), quad).expect("text")
+    }
+
+    #[test]
+    fn a_region_without_a_character_is_kept_unless_it_is_a_speck() {
+        let region = |width: f32, height: f32| {
+            Quad([
+                (20.0, 40.0),
+                (20.0 + width, 40.0),
+                (20.0 + width, 40.0 + height),
+                (20.0, 40.0 + height),
+            ])
+        };
+        let page = OcrPage::new(Vec::new(), (100, 100));
+        let regions = [region(1.0, 1.0), region(30.0, 1.0), region(3.0, 4.0)];
+        let spans = page.unreadable_spans(&regions);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(
+            (spans[0].text.as_str(), spans[0].confidence),
+            ("\u{FFFD}", 0.0)
+        );
+        assert!((spans[0].bbox.top_left.y - 0.4).abs() < 1e-6);
+        assert!(page.spans().is_empty());
     }
 
     #[test]

@@ -12,6 +12,7 @@ mod truth;
 
 use docula_ocr::OcrEngine;
 use docula_ocr::native::{ModelStore, NativeOcrEngine};
+use image::{Rgba, RgbaImage};
 use rstest::rstest;
 use std::sync::LazyLock;
 use truth::{Score, Verdict, edit_distance, picture, transcript, turn, whole_words};
@@ -161,6 +162,27 @@ fn hatching_is_never_confident_text(#[case] file: &str) {
             span.text,
             span.confidence
         );
+    }
+}
+
+/// The detector takes a black bar for text and the recogniser finds no character in it.
+#[test]
+#[ignore = "needs the OCR models"]
+fn a_region_without_a_character_is_not_passed_over() {
+    let image = RgbaImage::from_fn(800, 800, |x, y| {
+        let is_bar = (100..500).contains(&x) && (300..330).contains(&y);
+        Rgba(if is_bar { [20, 20, 20, 255] } else { [255; 4] })
+    });
+    let page = ENGINE
+        .read(&image::DynamicImage::ImageRgba8(image.clone()).to_rgb8())
+        .expect("read");
+    assert_eq!(page.lines, []);
+    let spans = ENGINE.extract_spans(&image).expect("read");
+    assert!(!spans.is_empty());
+    for span in &spans {
+        assert_eq!((span.text.as_str(), span.confidence), ("\u{FFFD}", 0.0));
+        let y = span.bbox.centroid().y * 800.0;
+        assert!((290.0..340.0).contains(&y), "at {y}");
     }
 }
 
