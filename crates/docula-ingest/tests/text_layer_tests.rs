@@ -211,6 +211,30 @@ fn a_bullet_of_the_symbol_font_is_read() {
     }
 }
 
+/// Chrome gives a line end for some blanks. In the text it would tear an amount from its label.
+#[rstest]
+#[case::line_end("000A")]
+#[case::return_code("000D")]
+#[case::tab("0009")]
+#[case::form_feed("000C")]
+#[case::line_separator("2028")]
+#[case::both("000D000A")]
+fn a_blank_that_ends_a_line_is_a_plain_blank(#[case] target: &str) {
+    let map = format!(
+        "begincmap 2 beginbfchar <0003> <{target}> <0004> <0054006F00740061006C{target}00350030> endbfchar endcmap"
+    );
+    let resources = format!("/Font << /F1 {HELVETICA} /F2 {SUBSET} >>");
+    let content = "BT /F1 10 Tf 72 700 Td (Total amount to be paid) Tj 0 -20 Td /F2 10 Tf <000400030004> Tj ET";
+    let spans = text_layer(&pdf(&resources, content, &[stream("", &map)]));
+    let words: Vec<_> = spans[1]
+        .text
+        .split(' ')
+        .filter(|word| !word.is_empty())
+        .collect();
+    assert_eq!(words, ["Total", "50", "Total", "50"]);
+    assert!(spans[1].confidence > 0.99);
+}
+
 /// Some writers give the number of the glyph as its character, which shows nothing.
 #[rstest]
 #[case::control_code("0013")]

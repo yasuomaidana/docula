@@ -151,7 +151,7 @@ impl Font {
                 let length = bytes.len().min(if is_pair { 4 } else { 2 });
                 let units = bytes[..length].chunks(2).map(|unit| number_of(unit) as u16);
                 let text = char::decode_utf16(units).collect::<Result<String, _>>();
-                (length, text.ok().filter(|text| is_known(text)))
+                (length, text.ok().and_then(|text| known(&text)))
             }
             Codes::TwoBytes => (bytes.len().min(2), mapped(2)),
             Codes::Mixed => (1..=4)
@@ -170,7 +170,7 @@ impl Font {
     /// Looks a code up in the `/ToUnicode` map.
     fn map(&self, code: &[u8]) -> Option<String> {
         let text = self.to_unicode.as_ref()?.get(code)?;
-        if is_known(&text) {
+        if let Some(text) = known(&text) {
             return Some(text);
         }
         if matches!(self.codes, Codes::OneByte) {
@@ -182,21 +182,25 @@ impl Font {
     }
 }
 
-/// Whether a map gives characters with a meaning: not "replacement", nothing, a control
-/// code or a private code.
-fn is_known(text: &str) -> bool {
-    let is_line_end = |c| matches!(c, '\t' | '\n' | '\r');
-    let has_no_meaning = |c: char| {
-        matches!(c, '\u{FFFD}' | '\u{E000}'..='\u{F8FF}') || (c.is_control() && !is_line_end(c))
+/// The characters a map gives, if they have a meaning: not "replacement", nothing, a control code or a private code.
+/// Line ends become blanks: the lines of a page come from the places of its characters.
+fn known(text: &str) -> Option<String> {
+    let plain = |c: char| {
+        let is_line_end =
+            c.is_whitespace() && (c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'));
+        if is_line_end { ' ' } else { c }
     };
-    !text.is_empty() && !text.contains(has_no_meaning)
+    let text: String = text.chars().map(plain).collect();
+    let has_no_meaning =
+        |c: char| matches!(c, '\u{FFFD}' | '\u{E000}'..='\u{F8FF}') || c.is_control();
+    (!text.is_empty() && !text.contains(has_no_meaning)).then_some(text)
 }
 
 /// What `lopdf` reads for one code of a font with this `/Encoding`.
 fn decode(doc: &Document, encoding: &Dictionary, code: u8) -> Option<String> {
     let encoding = encoding.get_font_encoding(doc).ok()?;
     let text = Document::decode_text(&encoding, &[code]).ok()?;
-    Some(text).filter(|text| is_known(text))
+    known(&text)
 }
 
 /// The 256 characters of a named encoding.
@@ -304,6 +308,6 @@ fn glyph_part(doc: &Document, name: &str) -> Option<String> {
     decode(doc, &font, FREE_CODE).or_else(|| {
         let digits = name.strip_prefix("uni").or(name.strip_prefix('u'))?;
         let character = char::from_u32(u32::from_str_radix(digits, 16).ok()?)?;
-        Some(character.to_string()).filter(|text| digits.len() >= 4 && is_known(text))
+        known(&character.to_string()).filter(|_| digits.len() >= 4)
     })
 }
