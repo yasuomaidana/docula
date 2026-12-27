@@ -194,27 +194,43 @@ fn faded(page: &RgbaImage, level: f32) -> RgbaImage {
     captured(&faded, 6)
 }
 
-/// A till receipt at 150 dpi: a heading and 24 lines.
-fn till_receipt() -> RgbaImage {
+/// A till receipt at 150 dpi.
+fn till_receipt(lines: u32) -> RgbaImage {
     let mut page = RgbaImage::from_pixel(420, 860, WHITE);
     write_lines(&mut page, 150, (24.0, 30.0), 24, 18, &mut random_numbers());
     page
 }
 
-/// The sheet leaning by `degrees` on a table of the grey level `table`.
-fn on_a_table(sheet: &RgbaImage, table: u8, degrees: f32) -> RgbaImage {
+/// The sheet leaning by `degrees` on a table that has the grey level `table(x, y)`.
+fn on_a_table(sheet: &RgbaImage, degrees: f32, table: impl Fn(u32, u32) -> u8) -> RgbaImage {
     let (width, height) = (sheet.width() + 300, sheet.height() + 200);
-    let mut clear = RgbaImage::from_pixel(width, height, Rgba([table, table, table, 255]));
-    image::imageops::replace(&mut clear, sheet, 150, 100);
-    let mut page = turned(&clear, degrees);
-    // `turned` leaves white corners.
-    let corners = turned(&RgbaImage::from_pixel(width, height, BLACK), degrees);
-    for (pixel, corner) in page.pixels_mut().zip(corners.pixels()) {
-        if corner.0[0] > 0 {
-            *pixel = Rgba([table, table, table, 255]);
+    let mut on_clear = RgbaImage::from_pixel(width, height, WHITE);
+    let mut place = on_clear.clone();
+    image::imageops::replace(&mut on_clear, sheet, 150, 100);
+    let black = RgbaImage::from_pixel(sheet.width(), sheet.height(), BLACK);
+    image::imageops::replace(&mut place, &black, 150, 100);
+    let mut page = turned(&on_clear, degrees);
+    let place = turned(&place, degrees);
+    for ((x, y, pixel), place) in page.enumerate_pixels_mut().zip(place.pixels()) {
+        if place.0[0] > 127 {
+            let grey = table(x, y);
+            *pixel = Rgba([grey, grey, grey, 255]);
         }
     }
     page
+}
+
+/// Dark and light stripes, 12 pixels from one to the next, that lean by `degrees`.
+fn stripes(degrees: f32) -> impl Fn(u32, u32) -> u8 {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    move |x, y| {
+        let across = y as f32 * cos - x as f32 * sin;
+        if across.rem_euclid(12.0) < 6.0 {
+            100
+        } else {
+            160
+        }
+    }
 }
 
 fn fixture(name: &str) -> RgbaImage {
@@ -292,8 +308,8 @@ fn a_faded_receipt_on_a_table_is_levelled(
     #[values(25, 250)] table: u8,
     #[values(1.5, -4.0, 12.0)] degrees: f32,
 ) {
-    let receipt = faded(&till_receipt(), 60.0);
-    let found = found_skew(&on_a_table(&receipt, table, degrees));
+    let receipt = faded(&till_receipt(24), 60.0);
+    let found = found_skew(&on_a_table(&receipt, degrees, |_, _| table));
     assert!((found - degrees).abs() < 0.16, "found {found}");
 }
 
@@ -302,14 +318,43 @@ fn a_faded_receipt_on_a_table_is_levelled(
 #[case::columns(columns_page(3, 3.0))]
 #[case::table_with_many_columns(table_page())]
 #[case::chart(chart_page())]
-#[case::receipt(till_receipt())]
-#[case::receipt_on_a_dark_table(on_a_table(&till_receipt(), 25, 0.0))]
+#[case::receipt(till_receipt(24))]
+#[case::receipt_on_a_dark_table(on_a_table(&till_receipt(24), 0.0, |_, _| 25))]
 #[case::stamp(stamped_page(8, 25.0))]
 fn a_level_page_in_faint_print_stays_level(
     #[case] page: RgbaImage,
     #[values(30.0, 50.0, 80.0)] level: f32,
 ) {
     assert_level(&faded(&page, level));
+}
+
+/// With so few lines the stripes have more edges than the print, but fainter ones.
+#[rstest]
+#[case::level(0.0, 8.0)]
+#[case::level_with_slightly_slanted_stripes(0.0, 1.5)]
+#[case::tilted(-6.0, 1.5)]
+#[case::tilted_steeply(14.0, -20.0)]
+fn dark_print_on_a_striped_table_is_not_taken_for_the_stripes(
+    #[case] degrees: f32,
+    #[case] lean: f32,
+) {
+    let page = captured(&on_a_table(&till_receipt(5), degrees, stripes(lean)), 6);
+    let found = found_skew(&page);
+    assert!((found - degrees).abs() < 0.16, "found {found}");
+}
+
+/// Stripes line up in one direction only, print in its rows and in its columns.
+#[rstest]
+fn faint_print_on_a_striped_table_is_not_turned_to_the_stripes(
+    #[values(0.0, -6.0)] degrees: f32,
+    #[values(1.5, 8.0, -20.0)] lean: f32,
+) {
+    let receipt = faded(&till_receipt(24), 50.0);
+    let found = skew(&on_a_table(&receipt, degrees, stripes(lean)));
+    assert!(
+        found.is_none_or(|found| (found - degrees).abs() < 0.16),
+        "found {found:?}"
+    );
 }
 
 /// The grain of the paper gives a few edges here and there, and by chance some of them lie on one line.
@@ -356,7 +401,7 @@ fn tilted_columns_are_levelled(
 /// A till receipt is too narrow for columns, and a part of it holds only a few letters of each row.
 #[rstest]
 fn a_short_receipt_is_levelled(
-    #[values(4, 6, 10)] lines: u32,
+    #[values(2, 4, 6, 10)] lines: u32,
     #[values(1.5, -4.0, 12.0)] degrees: f32,
 ) {
     let mut page = RgbaImage::from_pixel(400, 150 + 30 * lines, WHITE);

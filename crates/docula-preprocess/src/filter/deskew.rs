@@ -13,18 +13,18 @@ use oxipix::imgproc::warp::warp_affine;
 /// Longer sides are shrunk to this many pixels before the tilt is looked for: an A4 page at 300 dpi stays as it is.
 const LONGEST_SIDE: u32 = 4000;
 /// The upper threshold of the edge detector, as a gradient sum of grey levels, for dark print. The lower one is a third of
-/// the upper.
+/// the upper. Only a page that shows no direction with it is searched again for faint print.
 const DARK_PRINT_EDGE: f32 = 150.0;
-/// The upper threshold is never below this one, where the grain of the paper and the traces of JPEG begin.
-const FAINTEST_EDGE: f32 = 27.0;
-/// Between the two the upper threshold is this many times the contrast of the print, see [`print_contrast`].
+/// In the second search the upper threshold is this many times the contrast of the print, see [`print_contrast`] ...
 const EDGE_PER_CONTRAST: f32 = 1.8;
+/// ... but never below this one, where the grain of the paper and the traces of JPEG begin.
+const FAINTEST_EDGE: f32 = 27.0;
 /// Dark spots up to twice this many pixels wide are print. What is wider is the table under a sheet, a shadow or a picture.
 const PRINT_RADIUS: u32 = 12;
-/// One in so many pixels is darker than the contrast of the print tells.
+/// The contrast of the print is the one that a pixel in so many exceeds: print covers about that much of a page of text.
 const DARKEST_SHARE: u32 = 20;
-/// Fewer edge pixels than this say nothing: a few grains of the paper lie on one line by chance. A short line of print has
-/// more.
+/// Fewer edge pixels than this say nothing: a few grains of the paper lie on one line by chance. A line of print across a
+/// page has more, but a cutting with a few words may not when it is less than about 180 pixels wide and high.
 const LEAST_EDGES: u32 = 1000;
 /// Tilts per degree that are tried.
 const STEPS: usize = 10;
@@ -38,7 +38,7 @@ const NEAR_LEVEL: usize = 2 * STEPS;
 const REACH: usize = 2 * STEPS;
 /// ... and at this distance the page must fit worse by this factor.
 const SHARPNESS: f64 = 1.2;
-/// The same for tilts beyond [`NEAR_LEVEL`]: level pages are safe from them by [`LEVEL_SHOWS`].
+/// The same for tilts beyond [`NEAR_LEVEL`]: level pages are safe from them by [`SHOWS`].
 const FAR_SHARPNESS: f64 = 1.15;
 /// A page that fits level this well, compared with the best tilt, is level.
 const LEVEL_SHARE: f64 = 0.97;
@@ -48,8 +48,10 @@ const STRIPS: u32 = 3;
 /// A page narrower than this many pixels per strip, such as a till receipt, gets fewer of them: a strip that holds only a
 /// few letters of each row shows no direction.
 const STRIP_WIDTH: u32 = 250;
-/// A tilt beyond [`NEAR_LEVEL`] is not believed when level itself stands out from the tilts around it by this factor.
-const LEVEL_SHOWS: f64 = 1.02;
+/// A direction shows when it stands out from the tilts around it by this factor. A tilt beyond [`NEAR_LEVEL`] is not
+/// believed when level shows, and that of faint print only when it shows both in the rows and in the columns: the stripes of
+/// a table line up in one direction only.
+const SHOWS: f64 = 1.02;
 /// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
 /// photograph or a few slanted edges in it say little about the print.
 const LONG_LINES: usize = 4;
@@ -127,12 +129,8 @@ impl HoughDeskewFilter {
             });
         }
 
-        // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
         let gray = working_size(rgba_to_grayscale(img));
-        let high =
-            (EDGE_PER_CONTRAST * print_contrast(&gray)).clamp(FAINTEST_EDGE, DARK_PRINT_EDGE);
-        let edges = canny(&gray, high / 3.0, high);
-        let tilt = tilt_of(&edges).map_err(|error| PreprocessError::FilterExecution {
+        let tilt = tilt_of_page(&gray).map_err(|error| PreprocessError::FilterExecution {
             filter: self.name(),
             reason: error.to_string(),
         })?;
@@ -154,8 +152,27 @@ fn working_size(gray: GrayImage) -> GrayImage {
     resize_area(&gray, shrunk(width), shrunk(height))
 }
 
+/// The clockwise tilt in degrees of the page, or `None` when it is doubtful. Dark print is looked for first, because lower
+/// thresholds also show the stripes of a table and the grain of the paper.
+fn tilt_of_page(gray: &GrayImage) -> Result<Option<f32>, LineError> {
+    // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
+    let edges = |high: f32| canny(gray, high / 3.0, high);
+    let tilt = tilt_of(&edges(DARK_PRINT_EDGE), Print::Dark)?;
+    let high = faint_print_edge(gray);
+    if tilt.is_some() || high >= DARK_PRINT_EDGE {
+        return Ok(tilt);
+    }
+    tilt_of(&edges(high), Print::Faint)
+}
+
+/// The upper threshold of the edge detector for the second search.
+fn faint_print_edge(gray: &GrayImage) -> f32 {
+    (EDGE_PER_CONTRAST * print_contrast(gray)).max(FAINTEST_EDGE)
+}
+
 /// How many grey levels the print is darker than the paper right beside it. The range of the whole picture would tell more
-/// about the table and the light than about faded print.
+/// about the table and the light than about faded print. When little of the picture is print, this is the contrast of the
+/// stripes of the table or of the grain of the paper instead.
 fn print_contrast(gray: &GrayImage) -> f32 {
     let levels = histogram(black_hat(gray, PRINT_RADIUS, PRINT_RADIUS).as_raw());
     let mut darker = gray.width() * gray.height() / DARKEST_SHARE;
@@ -167,40 +184,50 @@ fn print_contrast(gray: &GrayImage) -> f32 {
     contrast.unwrap_or(0) as f32
 }
 
+/// What is looked for. Edges that only show at the thresholds for faint print can also be those of other things.
+#[derive(Clone, Copy, PartialEq)]
+enum Print {
+    Dark,
+    Faint,
+}
+
 /// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
-fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
+fn tilt_of(edges: &GrayImage, print: Print) -> Result<Option<f32>, LineError> {
     if histogram(edges.as_raw())[255] < LEAST_EDGES {
         return Ok(None);
     }
     // Lines are named by their normal: that of a column leans like the page, that of a row by 90 degrees more. A page
     // shows its tilt in both, so their product tells how well a tilt fits.
-    let columns = gathering(edges, 0.0)?;
+    let (normals, columns): (Vec<f32>, Vec<f64>) = gathering(edges, 0.0)?.into_iter().unzip();
     let rows = gathering_in_strips(edges)?;
-    let fit: Vec<f64> = columns
-        .iter()
-        .zip(&rows)
-        .map(|(column, row)| column.1 as f64 * *row as f64)
-        .collect();
+    let fit: Vec<f64> = columns.iter().zip(&rows).map(|(a, b)| a * b).collect();
 
     // Level first: the axes of a level chart may fit less well than its curves.
     let Some(best) = peak(&fit, NEAR_LEVEL, SHARPNESS).or_else(|| far_peak(&fit)) else {
         return Ok(None);
     };
+    if print == Print::Faint
+        && [&columns, &rows]
+            .iter()
+            .any(|one| standing_out(one, best) < SHOWS)
+    {
+        return Ok(None);
+    }
     // The last test looks at the whole page: it asks whether there is print, not where its rows are.
-    let print = |at: usize| -> Result<f64, LineError> {
-        let across = columns[at].0;
+    let weight = |at: usize| -> Result<f64, LineError> {
+        let across = normals[at];
         let along = across + std::f32::consts::FRAC_PI_2;
         Ok(gathering_of_print(edges, across)? * gathering_of_print(edges, along)?)
     };
-    let foot = print(best.saturating_sub(REACH))?.max(print((best + REACH).min(fit.len() - 1))?);
-    let at_best = print(best)?;
+    let foot = weight(best.saturating_sub(REACH))?.max(weight((best + REACH).min(fit.len() - 1))?);
+    let at_best = weight(best)?;
     let tilt = (best as f32 - LEVEL as f32) / STEPS as f32;
     Ok((at_best > 0.0 && at_best >= SHARPNESS * foot).then_some(tilt))
 }
 
 /// For every tilt the squared number of edge pixels on each line, added up: the fewer lines the pixels share, the
 /// larger. `level` is the normal of the lines on a level page in degrees; the normals come first in each pair.
-fn gathering(edges: &GrayImage, level: f64) -> Result<Vec<(f32, u64)>, LineError> {
+fn gathering(edges: &GrayImage, level: f64) -> Result<Vec<(f32, f64)>, LineError> {
     let radians = |steps: usize| (steps as f64 / STEPS as f64).to_radians();
     let level = level.to_radians();
     let params = LineParams {
@@ -210,14 +237,18 @@ fn gathering(edges: &GrayImage, level: f64) -> Result<Vec<(f32, u64)>, LineError
         max_theta: level + radians(LEVEL - 1),
         threshold: 0,
     };
-    hough_sharpness(edges, &params)
+    let sums = hough_sharpness(edges, &params)?;
+    Ok(sums
+        .into_iter()
+        .map(|(normal, sum)| (normal, sum as f64))
+        .collect())
 }
 
 /// [`gathering`] of the rows in each upright strip of the page, added up.
-fn gathering_in_strips(edges: &GrayImage) -> Result<Vec<u64>, LineError> {
+fn gathering_in_strips(edges: &GrayImage) -> Result<Vec<f64>, LineError> {
     let (width, height) = edges.dimensions();
     let strips = (width / STRIP_WIDTH).clamp(1, STRIPS);
-    let mut sums = vec![0; 2 * LEVEL];
+    let mut sums = vec![0.0; 2 * LEVEL];
     for strip in 0..strips {
         let (left, right) = (width * strip / strips, width * (strip + 1) / strips);
         let part = crop_imm(edges, left, 0, right - left, height).to_image();
@@ -246,7 +277,7 @@ fn peak(fit: &[f64], most: usize, sharpness: f64) -> Option<usize> {
 /// stamp shows both.
 fn far_peak(fit: &[f64]) -> Option<usize> {
     peak(fit, MAX_TILT, FAR_SHARPNESS)
-        .filter(|best| best.abs_diff(LEVEL) > NEAR_LEVEL && standing_out(fit, LEVEL) < LEVEL_SHOWS)
+        .filter(|best| best.abs_diff(LEVEL) > NEAR_LEVEL && standing_out(fit, LEVEL) < SHOWS)
 }
 
 /// How many times better the tilt at `at` fits than those [`REACH`] steps away.
@@ -315,33 +346,86 @@ impl ImageFilter for HoughDeskewFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::Luma;
+    use rstest::rstest;
 
-    /// No picture of the working size is too large for the search. If it ever is, pages must not stay tilted unnoticed.
-    #[test]
-    fn a_failed_search_is_an_error() {
-        let edges = GrayImage::from_pixel(40_000, 1, image::Luma([255]));
-        assert_eq!(tilt_of(&edges), Err(LineError::TooFine));
-    }
-
-    /// The outlines of a few grains of paper. By chance some of them lie on one line, which is no row of print.
-    #[test]
-    fn scattered_specks_have_no_direction() {
+    fn random_numbers() -> impl FnMut(u32) -> u32 {
         let mut state = 7u32;
-        let mut random = |most: u32| {
+        move |most| {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
             state % most
-        };
+        }
+    }
+
+    /// Paper with a grain of up to 8 levels, and upright strokes `level` levels darker and `wide` pixels wide on one pixel
+    /// in `share`.
+    fn strokes(level: u8, wide: u32, share: u32) -> GrayImage {
+        let mut random = random_numbers();
+        GrayImage::from_fn(1200, 400, |x, _| {
+            let ink = if x % (wide * share) < wide { level } else { 0 };
+            Luma([220 - ink - random(9) as u8])
+        })
+    }
+
+    /// No picture of the working size is too large for the search. If it ever is, pages must not stay tilted unnoticed.
+    #[test]
+    fn a_failed_search_is_an_error() {
+        let edges = GrayImage::from_pixel(40_000, 1, Luma([255]));
+        assert_eq!(tilt_of(&edges, Print::Dark), Err(LineError::TooFine));
+    }
+
+    #[rstest]
+    #[case::thin_strokes(60, 3, 15, 60)]
+    #[case::strokes_of_a_heading(60, 18, 15, 60)]
+    #[case::a_picture_is_no_print(60, 40, 15, 8)]
+    #[case::little_print_does_not_tell(60, 3, 40, 8)]
+    fn the_contrast_is_that_of_the_print(
+        #[case] level: u8,
+        #[case] wide: u32,
+        #[case] share: u32,
+        #[case] expected: u8,
+    ) {
+        let found = print_contrast(&strokes(level, wide, share));
+        assert!((found - f32::from(expected)).abs() < 9.0, "found {found}");
+    }
+
+    /// The edges of the strokes, two for each, are all there, and those of the grain are not.
+    #[rstest]
+    #[case::faint(25, 0)]
+    #[case::rather_faint(45, 0)]
+    #[case::shaded(60, 25)]
+    fn the_second_search_sees_the_print_and_not_the_grain(#[case] level: u8, #[case] shade: u8) {
+        let mut page = strokes(level, 3, 15);
+        // Faint show-through between the strokes.
+        for (x, _, pixel) in page.enumerate_pixels_mut() {
+            if (20..26).contains(&(x % 45)) {
+                pixel.0[0] -= shade;
+            }
+        }
+        let high = faint_print_edge(&page);
+        let edges = canny(&page, high / 3.0, high);
+        let share = f64::from(histogram(edges.as_raw())[255]) / (400.0 * 2.0 * 27.0);
+        assert!(
+            (0.9..1.1).contains(&share),
+            "{share} of the edges at {high}"
+        );
+    }
+
+    /// The outlines of grains of paper. By chance some of them lie on one line, which is no row of print.
+    #[rstest]
+    fn scattered_specks_have_no_direction(#[values(30, 90, 150)] specks: u32) {
+        let mut random = random_numbers();
         for page in 0..150 {
             let mut edges = GrayImage::new(500, 700);
-            for _ in 0..30 {
+            for _ in 0..specks {
                 let (left, top) = (random(495), random(695));
                 for (x, y) in [(1, 0), (2, 0), (0, 1), (3, 1), (1, 2), (2, 2)] {
-                    edges.put_pixel(left + x, top + y, image::Luma([255]));
+                    edges.put_pixel(left + x, top + y, Luma([255]));
                 }
             }
-            assert_eq!(tilt_of(&edges), Ok(None), "page {page}");
+            assert_eq!(tilt_of(&edges, Print::Dark), Ok(None), "page {page}");
         }
     }
 }
