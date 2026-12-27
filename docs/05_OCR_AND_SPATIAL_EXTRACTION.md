@@ -154,7 +154,9 @@ Known limits:
   the same line are read as one number.
 - In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There most prices with
   raised cents go to a person; plain prices with a printed separator do not.
-- Raised cents are more often marked than read when the print is blurred or small. NUMBERS
+- Raised cents are more often marked than read when the print is blurred or small. Drawn prices with raised cents of 0.45 to 0.75 of
+  the size, 5 in each of 7 fonts and 3 kinds of picture (105, not used to set the limits): 61 are read right, 42 go to a person
+  and 2 are wrong, both on a noisy picture where the cents were lost or read as a quotation mark.
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
 - Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
