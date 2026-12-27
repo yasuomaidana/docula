@@ -127,11 +127,14 @@ impl DoculaPipeline {
     ///   all is one document. A receipt that lies beside the mat, or half on it, is left out with the table.
     /// - A table that fills the picture is counted in [`BatchExtraction::dropped`]. One that does not is a document too,
     ///   and the receipts on it are read twice. Dark stripes, joints between boards, strong grain or a deep shadow can
-    ///   cut a table into pieces; the larger ones are returned as documents without text.
+    ///   cut a table into pieces. Long strips of it are left out and counted, because no lines of text are on them; so is a
+    ///   long receipt (beyond 1:6) whose text is too faint, small or blurred to see. Pieces of other shapes are returned
+    ///   as documents without text.
     /// - Boxes and tables printed on a page belong to it. An exception is a field with a block of text, higher than 9 % of
     ///   the picture (four or five lines), in a dark band wider than 1 %: it looks like a receipt on a mat, and is read
-    ///   twice. If the page has hardly any print outside of its boxes, boxes with such wide lines are documents too,
-    ///   except for flat rows without text. So is a bright field in a dark band that runs up to the edge of the page.
+    ///   twice. If the page has hardly any print outside
+    ///   of its boxes, boxes with such wide lines are documents too, except for flat rows without text. So is a bright
+    ///   field in a dark band that runs up to the edge of the page.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,

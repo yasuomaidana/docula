@@ -3,6 +3,7 @@ pub mod reconstruct;
 mod regions;
 pub mod segment;
 mod sheet;
+mod strip;
 
 pub use error::ComposerError;
 pub use reconstruct::{

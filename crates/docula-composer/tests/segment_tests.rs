@@ -231,7 +231,7 @@ fn a_long_receipt_is_kept_beside_a_normal_one(#[case] long: (u32, u32, u32, u32)
     &[(100, 100, 300, 500), (600, 10, 30, 980)],
     SegmentationConfig::default(),
     DroppedRegions { wrong_shape: 1, largest: Some((30, 980)), ..Default::default() },
-    ["1 region was left out: it is too narrow or too flat", "the largest has 30 x 980 pixels"]
+    ["1 region was left out: it is too narrow or too flat for a document, or a long strip without text", "the largest has 30 x 980 pixels"]
 )]
 fn dropped_regions_are_counted_with_the_reason(
     #[case] cards: &[(u32, u32, u32, u32)],

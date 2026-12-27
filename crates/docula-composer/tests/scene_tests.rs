@@ -195,6 +195,11 @@ enum Surface {
     Dim,
     /// Plain, and the light comes from the left.
     LitFromOneSide,
+    /// Boards with grain and dark joints between them.
+    Boards,
+    StripedCloth,
+    /// Wood that is too dark to see but for its front and back edge.
+    DarkWood,
 }
 
 impl Surface {
@@ -204,6 +209,11 @@ impl Surface {
             Self::Stone if random(x / 3, y / 3) < 0.06 => 40.0,
             Self::Dots if (x % 20).abs_diff(10) + (y % 20).abs_diff(10) < 5 => 40.0,
             Self::Checks if x / 12 % 2 == 1 && y / 12 % 2 == 1 => 40.0,
+            Self::Boards if y % 44 < 4 => 30.0,
+            Self::StripedCloth if y % 44 < 8 => 40.0,
+            Self::DarkWood if (60..420).contains(&y) => 45.0,
+            Self::Boards | Self::DarkWood => 120.0 + 30.0 * random(x / 60, y / 3),
+            Self::StripedCloth => 215.0,
             Self::Wood => 110.0 + 60.0 * random(x / 60, y / 3),
             Self::Stone => 130.0 + 50.0 * random(x / 5, y / 5),
             Self::Dots | Self::Checks => 215.0,
@@ -290,6 +300,43 @@ fn receipts_with_faint_print_are_documents(
             scene.receipt(rect);
         }
     });
+    scene.check();
+}
+
+const LONG: [Rect; 2] = [(120, 60, 50, 360), (500, 65, 40, 350)];
+
+/// A table can fall apart into long strips. They have no lines of text, and a long receipt has.
+#[rstest]
+fn boards_and_stripes_are_no_receipts(
+    #[values(Surface::Boards, Surface::StripedCloth, Surface::DarkWood)] surface: Surface,
+    #[values(&TWO, &LONG, &[LONG[0], LEFT, RIGHT, LONG[1]])] receipts: &[Rect],
+    #[values(DARK, 120)] ink: u8,
+) {
+    let mut scene = surface.scene(|scene| {
+        scene.fill((0, 50, 640, 380), DARK); // From edge to edge, so that all pieces of the table are long.
+        scene.ink = ink;
+        for rect in receipts {
+            scene.receipt(*rect);
+        }
+    });
+    scene.is_table_in_strips = true;
+    scene.check();
+}
+
+#[rstest]
+#[case::three_lines(3, 0.0)]
+#[case::five_lines(5, 0.0)]
+#[case::tilted(9, 0.02)]
+fn a_long_receipt_with_few_lines_is_kept(#[case] lines: u32, #[case] slope: f64) {
+    let mut scene = Scene::new(DARK);
+    scene.document((200, 20, 50, 440));
+    for line in 0..lines {
+        scene.print((210, 40 + 20 * line), 3);
+    }
+    scene.receipt((330, 60, 150, 300));
+    scene.turn(slope);
+    // The light falls off from the top to the bottom.
+    scene.paint(|_, y, value| value * (1.0 - 0.4 * f64::from(y) / f64::from(scene::HEIGHT)));
     scene.check();
 }
 

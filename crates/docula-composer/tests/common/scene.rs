@@ -23,6 +23,8 @@ pub struct Scene {
     pub dropped: DroppedRegions,
     /// The table falls apart into bright spots, and nobody can say how many are left out as too small.
     pub has_spots: bool,
+    /// The table falls apart into strips, and only that it is left out matters, not how it is counted.
+    pub is_table_in_strips: bool,
 }
 
 impl Scene {
@@ -34,6 +36,7 @@ impl Scene {
             ink: DARK,
             dropped: DroppedRegions::default(),
             has_spots: false,
+            is_table_in_strips: false,
         }
     }
 
@@ -141,6 +144,10 @@ impl Scene {
         let counts = |d: DroppedRegions| [d.too_small, d.too_large, d.wrong_shape, d.over_limit];
         if self.has_spots {
             self.dropped.too_small = dropped.too_small;
+        }
+        if self.is_table_in_strips {
+            assert!(dropped.wrong_shape > 0, "{dropped:?}");
+            self.dropped = dropped;
         }
         assert_eq!(counts(dropped), counts(self.dropped));
     }

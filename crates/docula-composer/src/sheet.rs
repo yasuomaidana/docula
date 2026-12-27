@@ -38,6 +38,12 @@ impl Labels {
         self.of_pixels.get(index).copied().unwrap_or(0)
     }
 
+    /// The label and the brightness of a pixel of the picture.
+    pub fn pixel(&self, x: u32, y: u32) -> (u32, u8) {
+        let index = y as usize * self.width as usize + x as usize;
+        (self.of_pixels[index], self.luma[index])
+    }
+
     /// What is darker than this in the region is ink.
     fn paper_level(&self, region: &Region, label: u32) -> f64 {
         let (left, top, right, bottom) = region.corners;
@@ -173,8 +179,8 @@ impl<'a> Window<'a> {
     fn with_ink(region: &Region, paper: u32, labels: &'a Labels) -> Self {
         let level = labels.paper_level(region, paper);
         Self::of_holes(region, labels, |x, y| {
-            let index = y as usize * labels.width as usize + x as usize;
-            labels.at(x, y) != paper || f64::from(labels.luma[index]) < level
+            let (label, luma) = labels.pixel(x, y);
+            label != paper || f64::from(luma) < level
         })
     }
 

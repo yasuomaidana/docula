@@ -2,6 +2,7 @@
 
 use crate::segment::{SegmentationConfig, SegmentedSubDocument};
 use crate::sheet::{Labels, Sheet};
+use crate::strip::is_blank_strip;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -30,7 +31,8 @@ pub struct DroppedRegions {
     pub too_small: usize,
     /// Above [`SegmentationConfig::max_area_ratio`].
     pub too_large: usize,
-    /// Outside [`SegmentationConfig::aspect_ratio_range`].
+    /// Outside [`SegmentationConfig::aspect_ratio_range`], or outside 0.15 to 6 and without lines of text, such as a
+    /// board of the table.
     pub wrong_shape: usize,
     /// Smaller than the 32 largest, which are kept.
     pub over_limit: usize,
@@ -63,8 +65,8 @@ impl DroppedRegions {
             ),
             sentence(
                 self.wrong_shape,
-                "it is too narrow or too flat",
-                "they are too narrow or too flat",
+                "it is too narrow or too flat for a document, or a long strip without text",
+                "they are too narrow or too flat for a document, or long strips without text",
             ),
             sentence(self.over_limit, &limit, &limit),
             self.largest
@@ -83,6 +85,8 @@ pub(crate) struct Region {
     pub corners: (u32, u32, u32, u32),
     pub confidence: f64,
     pub is_too_small: bool,
+    /// Long and narrow, without lines of text. Set by [`select`].
+    pub is_blank_strip: bool,
     /// Its number in the [`Labels`], if it has one.
     pub label: Option<u32>,
 }
@@ -121,7 +125,7 @@ impl Region {
             Some(&mut dropped.too_small)
         } else if share > config.max_area_ratio {
             Some(&mut dropped.too_large)
-        } else if shape < narrowest || shape > flattest {
+        } else if shape < narrowest || shape > flattest || self.is_blank_strip {
             Some(&mut dropped.wrong_shape)
         } else {
             None
@@ -136,12 +140,16 @@ impl Region {
 /// that is as bright as they are. What lies on a bright table, for example on a dark mat, does not; see [`Sheet`]. A
 /// page is never left out in favour of what is on it.
 pub(crate) fn select(
-    regions: Vec<Region>,
+    mut regions: Vec<Region>,
     labels: &Labels,
     canvas_area: f64,
     config: &SegmentationConfig,
 ) -> (Vec<Region>, DroppedRegions) {
     let mut unused = DroppedRegions::default();
+    for region in &mut regions {
+        let is_usable = region.fault(canvas_area, config, &mut unused).is_none();
+        region.is_blank_strip = is_usable && is_blank_strip(region, labels);
+    }
     let (mut candidates, others): (Vec<_>, Vec<_>) = regions
         .into_iter()
         .partition(|region| region.fault(canvas_area, config, &mut unused).is_none());

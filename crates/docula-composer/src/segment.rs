@@ -60,7 +60,8 @@ pub struct SegmentationConfig {
     pub scan_optical_codes: bool,
     pub preprocess_subdocs: bool,
     /// Width divided by height, the smallest and the largest. Till receipts of 1:25 (80 mm by 2 m) are kept by
-    /// default; what is longer is more likely the edge of a table.
+    /// default; what is longer is more likely the edge of a table. Outside 0.15 to 6 a region is kept only if lines of
+    /// text run across it.
     pub aspect_ratio_range: (f64, f64),
     pub luminance_threshold: u8,
 }
@@ -86,7 +87,8 @@ impl Default for SegmentationConfig {
 ///   stone, have a patterned cloth or lie in dim light, if the dark ground is seen around the receipts and the text of one
 ///   of them is legible.
 /// - **Straight on light or medium wood, stone or a bright cloth:** the receipts and the table are one document.
-/// - **A table with dark stripes, joints or deep shadows:** pieces of it can be returned as documents without text.
+/// - **A table with dark stripes, joints or deep shadows:** long strips of it are left out and counted. Pieces of other
+///   shapes can be returned as documents without text.
 /// - **Dim light:** paper has to be brighter than [`SegmentationConfig::luminance_threshold`]. What is darker is neither
 ///   found nor counted.
 ///
@@ -322,6 +324,7 @@ impl MultiDocumentSegmenter {
                     corners: (left, top, left + width - 1, top + height - 1),
                     confidence: fill.clamp(0.0, 1.0),
                     is_too_small: r.area < min_area_px,
+                    is_blank_strip: false,
                     label: Some(label),
                 }
             })
@@ -343,6 +346,7 @@ impl MultiDocumentSegmenter {
                 ),
                 confidence: 0.80,
                 is_too_small: false,
+                is_blank_strip: false,
                 label: None,
             })
             .collect()
