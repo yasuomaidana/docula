@@ -124,6 +124,10 @@ pub struct RouterConfig {
     /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
     /// and 148, 235 together, and a short invoice of one item has 289.
     pub min_chars_on_picture: usize,
+    /// How many bytes the object streams of a PDF, which hold its fonts, pages and links, may unpack to. For each packed
+    /// byte 16 more are allowed, so that large files need no other setting. A file with more is refused with
+    /// [`IngestError::UnpacksTooLarge`](crate::IngestError::UnpacksTooLarge). Reading it can take 50 times as much memory.
+    pub max_unpacked_objects: usize,
 }
 
 impl Default for RouterConfig {
@@ -134,6 +138,7 @@ impl Default for RouterConfig {
             max_replacement_char_ratio: 0.15,
             min_picture_share: 0.10,
             min_chars_on_picture: 250,
+            max_unpacked_objects: 4_000_000,
         }
     }
 }
@@ -171,6 +176,13 @@ impl RouterConfig {
     #[must_use]
     pub const fn with_min_chars_on_picture(mut self, chars: usize) -> Self {
         self.min_chars_on_picture = chars;
+        self
+    }
+
+    /// Configures how many bytes the object streams of a PDF may unpack to.
+    #[must_use]
+    pub const fn with_max_unpacked_objects(mut self, bytes: usize) -> Self {
+        self.max_unpacked_objects = bytes;
         self
     }
 }

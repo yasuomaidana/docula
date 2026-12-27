@@ -16,6 +16,7 @@
 pub mod error;
 mod image_pages;
 pub mod inspector;
+mod loading;
 pub mod office;
 mod page;
 pub mod router;

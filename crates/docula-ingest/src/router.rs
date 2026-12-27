@@ -1,11 +1,11 @@
 use crate::error::IngestError;
 use crate::image_pages::page_count;
 use crate::inspector::PdfInspector;
+use crate::loading;
 use crate::office::OfficeInspector;
 use crate::page::PdfReader;
 use crate::types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
 use docula_core::DocumentSource;
-use lopdf::Document;
 use std::fs;
 
 /// Intelligent document routing orchestrator.
@@ -90,14 +90,13 @@ impl DocumentRouter {
     /// # Errors
     /// Returns [`IngestError::EmptyPayload`] if bytes are empty.
     /// Returns [`IngestError::ParseError`] if PDF binary format is invalid.
+    /// Returns [`IngestError::UnpacksTooLarge`] if the objects of the PDF would take too much memory.
     pub fn route_pdf_bytes(&self, bytes: &[u8]) -> Result<DocumentRoutingReport, IngestError> {
         if bytes.is_empty() {
             return Err(IngestError::EmptyPayload);
         }
 
-        let doc = Document::load_mem(bytes).map_err(|e| {
-            IngestError::ParseError(format!("Failed to load PDF memory stream: {e}"))
-        })?;
+        let doc = loading::load(bytes, self.config.max_unpacked_objects)?;
 
         let pages = doc.get_pages();
         if pages.is_empty() {

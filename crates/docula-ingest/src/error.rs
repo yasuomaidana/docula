@@ -12,6 +12,16 @@ pub enum IngestError {
     #[error("Document parsing error: {0}")]
     ParseError(String),
 
+    /// The object streams of a PDF unpack to more than the memory is meant for. See
+    /// [`RouterConfig::max_unpacked_objects`](crate::RouterConfig::max_unpacked_objects).
+    #[error(
+        "The PDF is refused: its object streams unpack to too much data (limit: {max_unpacked} bytes and more for a large file)"
+    )]
+    UnpacksTooLarge {
+        /// The limit that was set.
+        max_unpacked: usize,
+    },
+
     /// Office suite document extraction or XML parsing error.
     #[error("Office format error: {0}")]
     OfficeFormat(String),

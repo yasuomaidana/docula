@@ -1,6 +1,7 @@
 //! Bounds the work a file can ask for. A few bytes of PDF can name a form that is drawn a million times, a map with
 //! four thousand million codes or a stream that unpacks to a gigabyte.
 
+use crate::loading::count_words;
 use lopdf::{Document, Object, Stream};
 
 /// Units that every file may use, however small it is. This is about 1000 pages of plain text.
@@ -45,14 +46,7 @@ impl Budget {
 
     /// Whether content that was `packed` in so many bytes can be parsed with a reasonable amount of memory.
     pub fn can_parse(content: &[u8], packed: usize) -> bool {
-        let is_gap = |byte: u8| byte.is_ascii_whitespace() || byte == 0;
-        let mut follows_gap = true;
-        let tokens = content.iter().filter(|byte| {
-            let is_token = (follows_gap && !is_gap(**byte)) || b"[<(/".contains(byte);
-            follows_gap = is_gap(**byte);
-            is_token
-        });
-        tokens.count() <= TOKENS.saturating_add(packed.saturating_mul(TOKENS_PER_BYTE))
+        count_words(content) <= TOKENS.saturating_add(packed.saturating_mul(TOKENS_PER_BYTE))
     }
 
     /// The content of a stream, `None` if it cannot be unpacked or is too large.
