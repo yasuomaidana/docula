@@ -155,7 +155,7 @@ text and graphics state of the PDF:
 - **Object streams** hold packed fonts, pages and links and are unpacked when the file is loaded. Together they may unpack to 4 MB
   (`RouterConfig::max_unpacked_objects`) and 16 bytes more for each packed byte, with a similar limit for words. A file with more is
   refused with `IngestError::UnpacksTooLarge`, and one with a broken object stream with `ParseError`, because pages could be
-  missing. A generated file of 6000 pages with links needs 5.4 MB, 8 for each packed byte, and may use 15 MB; the PDFs that come with
+  missing. An entry without data that nothing in the file refers to is skipped. A generated file of 6000 pages with links needs 5.4 MB, 8 for each packed byte, and may use 15 MB; the PDFs that come with
   macOS and with crates need up to 11 KB. The pipeline checks a PDF this way before it renders it. `render_or_load_source`,
   `merge_document_source` and `segment_multi_document_source` only render, and `pdf_oxide` has no such limit: a file of 41 KB took
   2 GB there. Use the router first for files from strangers.

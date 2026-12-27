@@ -124,11 +124,27 @@ fn the_limit_can_be_changed() {
 /// `lopdf` unpacks what it can of a damaged stream, and says nothing about the rest.
 #[rstest]
 #[case::no_packed_data("/N 1 /First 4 /Filter /FlateDecode", "no packed data")]
-#[case::cut_off("/N 2 /First 9", "5 0 6 90 << >>")]
+#[case::cut_off("/N 2 /First 9", "6 0 5 90 << >>")]
+#[case::cut_off_before_the_last("/N 2 /First 8", "6 0 5 5 << >>")]
+#[case::first_by_reference("/N 1 /First 4 0 R", "5 0 << >>")]
 #[case::without_an_index("/N 1", "5 0 << >>")]
 fn a_file_with_a_broken_object_stream_is_refused(#[case] entries: &str, #[case] data: &str) {
     let stream = pdf_fixture::stream(&format!("/Type /ObjStm {entries}"), data);
     let result = DocumentRouter::new().route_pdf_bytes(&page_with(&[stream], &[(5, 10)]));
     let error = result.expect_err("refused");
     assert!(matches!(error, IngestError::ParseError(_)), "{error}");
+}
+
+/// Nothing can be missing where nobody refers to it. Some writers leave such entries behind.
+#[rstest]
+#[case::empty_at_the_end("5 0 6 END")]
+#[case::beyond_the_data("5 0 6 9000")]
+fn an_unused_entry_without_an_object_is_skipped(
+    #[case] index: &str,
+    #[values(&[(5, 10)], &[(5, 10), (6, 10)])] packed: &[(usize, usize)],
+) {
+    let index = index.replace("END", &HELVETICA.len().to_string()) + " ";
+    let stream = indexed_stream(2, &index, HELVETICA);
+    let spans = text_layer(&page_with(&[stream], packed));
+    assert_eq!(texts(&spans), ["Invoice 42, total 72.50"]);
 }

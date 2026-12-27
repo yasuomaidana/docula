@@ -109,20 +109,57 @@ fn unpack_objects(doc: &mut Document, max_unpacked: usize) -> Result<(), IngestE
         })
         .collect();
     let mut unpacked = BTreeMap::new();
+    let mut absent = BTreeMap::new();
     for (container, stream) in streams() {
-        for ((number, generation), object) in unpack(container, stream, &mut allowance)? {
-            if containers
-                .get(&number)
+        let is_named = |number: &u32| {
+            containers
+                .get(number)
                 .is_none_or(|named| *named == container)
-            {
-                unpacked.insert((number, generation), object);
-            }
-        }
+        };
+        let found = unpack(container, stream, &mut allowance)?;
+        let objects = found.objects.into_iter();
+        unpacked.extend(objects.filter(|((number, _), _)| is_named(number)));
+        let numbers = found.absent.into_iter().filter(is_named);
+        absent.extend(numbers.map(|number| ((number, 0), container)));
     }
     for (id, object) in unpacked {
         doc.objects.entry(id).or_insert(object);
     }
+    // One that nobody refers to is not missed.
+    absent.retain(|id, _| !doc.objects.contains_key(id));
+    if !absent.is_empty()
+        && let Some(container) = (doc.objects.values().find_map(|o| referred(o, &absent)))
+            .or_else(|| referred_in(&doc.trailer, &absent))
+    {
+        return Err(broken(container));
+    }
     Ok(())
+}
+
+/// The value in `absent` of an object that `object` refers to.
+fn referred(object: &Object, absent: &BTreeMap<ObjectId, u32>) -> Option<u32> {
+    match object {
+        Object::Reference(id) => absent.get(id).copied(),
+        Object::Array(items) => items.iter().find_map(|item| referred(item, absent)),
+        Object::Dictionary(entries) => referred_in(entries, absent),
+        Object::Stream(stream) => referred_in(&stream.dict, absent),
+        _ => None,
+    }
+}
+
+fn referred_in(entries: &Dictionary, absent: &BTreeMap<ObjectId, u32>) -> Option<u32> {
+    entries.iter().find_map(|(_, o)| referred(o, absent))
+}
+
+fn broken(container: u32) -> IngestError {
+    IngestError::ParseError(format!("PDF object stream {container} is broken"))
+}
+
+/// What an object stream holds.
+struct Unpacked {
+    objects: Vec<(ObjectId, Object)>,
+    /// Numbers in the index for which there is no data.
+    absent: Vec<u32>,
 }
 
 /// The objects in an object stream.
@@ -130,8 +167,8 @@ fn unpack(
     container: u32,
     stream: &Stream,
     allowance: &mut Allowance,
-) -> Result<Vec<(ObjectId, Object)>, IngestError> {
-    let broken = || IngestError::ParseError(format!("PDF object stream {container} is broken"));
+) -> Result<Unpacked, IngestError> {
+    let broken = || broken(container);
     let data = match stream.decompressed_content_with_limit(allowance.bytes) {
         Ok(data) => data,
         Err(lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. })) => {
@@ -157,7 +194,7 @@ fn unpack(
         .collect();
     places.sort_by_key(|(_, start)| *start);
 
-    let mut objects = Vec::with_capacity(places.len());
+    let (mut objects, mut absent) = (Vec::with_capacity(places.len()), Vec::new());
     // Each object ends where the next one starts. Without that, many entries of the index could name one long list.
     let (mut end, mut next) = (data.len(), data.len());
     for &(number, start) in places.iter().rev() {
@@ -165,12 +202,14 @@ fn unpack(
             (end, next) = (next, start);
         }
         // Data that ends too early was cut off; `lopdf` unpacks what there is.
-        let object = data.get(start..end).filter(|object| !object.is_empty());
-        let object = object.ok_or_else(broken)?;
+        let Some(object) = data.get(start..end).filter(|object| !object.is_empty()) else {
+            absent.push(number);
+            continue;
+        };
         allowance.spend(object)?;
         objects.extend(parse(number, object));
     }
-    Ok(objects)
+    Ok(Unpacked { objects, absent })
 }
 
 /// Parses one object, by way of an object stream that holds nothing else.
