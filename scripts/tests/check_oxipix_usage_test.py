@@ -97,17 +97,38 @@ fn diff(a: &GrayImage, b: &GrayImage) -> Vec<u8> {
 fn tensor(img: &RgbImage) -> Tensor {
     Tensor::<f32, 4>::from_fn([1, 3, 8, 8], |[_, c, y, x]| f32::from(img.get_pixel(x as u32, y as u32)[c]) / 255.0)
 }"""),
+        ("a raw buffer with a name", """
+fn sum(g: &GrayImage, w: usize) -> u32 { let r = g.as_raw(); let mut s = 0; for i in 0..w { s += u32::from(r[i]); } s }"""),
+        ("a raw buffer that is taken over", """
+fn half(g: GrayImage) -> Vec<u8> { let mut r: Vec<u8> = g.into_raw(); for v in &mut r { *v = *v / 2; } r }"""),
+        ("a copy of the raw buffer", "fn f(g: &GrayImage) -> Vec<u8> { g.to_vec().iter().map(|v| v / 2).collect() }"),
+        ("rows", "fn f(g: &GrayImage) -> Vec<u32> { g.rows().map(|r| r.map(|p| u32::from(p[0])).sum()).collect() }"),
+        ("pixels in parallel", "fn f(g: &mut RgbImage) { g.par_pixels_mut().for_each(|p| p[0] = p[0] / 2); }"),
+        ("a lookup table", """
+fn f(g: &mut GrayImage, lut: &[u8; 256]) { for p in g.pixels_mut() { p[0] = lut[p[0] as usize]; } }"""),
+        ("a threshold by match", """
+fn f(g: &GrayImage) -> GrayImage {
+    GrayImage::from_fn(9, 9, |x, y| match g.get_pixel(x, y)[0] { 0..=127 => BLACK, _ => WHITE })
+}"""),
+        ("a threshold by a range", """
+fn f(g: &GrayImage) -> usize { g.pixels().filter(|p| (0..128).contains(&p[0])).count() }"""),
+        ("a helper for each value", "fn f(g: &mut GrayImage) { for p in g.pixels_mut() { p[0] = half(p[0]); } }"),
+        ("a closure for each channel", "fn f(g: &mut RgbImage) { for p in g.pixels_mut() { p.apply(|c| c / 2); } }"),
     ],
     "imageops": [
         ("a full path", "fn f(i: &RgbImage) -> RgbImage { image::imageops::resize(i, 9, 9, Filter::Nearest) }"),
         ("a name of a group", "use image::imageops::{FilterType, crop_imm, resize};"),
         ("a renamed module", "use image::imageops as ops;\nfn f(i: &RgbImage) -> RgbImage { ops::blur(i, 2.0) }"),
+        ("a glob import", "use image::imageops::*;\nfn f(i: &RgbImage) -> RgbImage { resize(i, 9, 9, FILTER) }"),
+        ("a method of a parameter", "fn f(d: &DynamicImage) -> DynamicImage { d.rotate90() }"),
+        ("a method of a parameter, with a filter", "fn f(d: &DynamicImage) -> DynamicImage { d.resize(9, 9, FILTER) }"),
         ("a method with a filter", "fn f(i: &DynamicImage) { let s = i.resize(9, 9, FilterType::Lanczos3); }"),
         ("a method after loading", "fn f(b: &[u8]) { let g = DynamicImage::ImageRgb8(x).grayscale(); }"),
         ("a method only pictures have", "fn f(i: &Picture) { i.adjust_contrast(2.0); }"),
     ],
     "foreign": [
         ("imageproc", "use imageproc::contrast::threshold;"),
+        ("a renamed crate", "use imageproc as ip;"),
         ("the image functions of rten", "fn f() { rten_imageproc::find_contours(mask); }"),
     ],
 }
@@ -132,6 +153,30 @@ fn cut(full: &RgbaImage, top: u32) -> RgbaImage {
     let mut part = RgbaImage::new(full.width(), 80);
     for y in 0..80 { for x in 0..full.width() { part.put_pixel(x, y, *full.get_pixel(x, top + y)); } }
     part
+}"""),
+    ("a crop after a glob import", "use image::imageops::*;\nfn f(i: &RgbImage) -> RgbImage { crop_imm(i, 1, 1, 5, 5).to_image() }"),
+    ("a crop of the raw buffer", """
+fn cut(img: &RgbImage, w: usize, n: usize) -> Vec<u8> {
+    let raw = img.as_raw();
+    let mut part = Vec::with_capacity(n * w);
+    for y in 0..n { part.extend_from_slice(&raw[y * w * 3..(y + 1) * w * 3]); }
+    part
+}"""),
+    ("raw buffers for a codec", """
+fn encode(img: RgbaImage) -> usize {
+    let raw = img.into_raw();
+    let mut best = 0;
+    for quality in 1..9 { let bytes = jpeg(&raw, quality); if bytes.len() < raw.len() / 4 { best = quality * 2; } }
+    best
+}"""),
+    ("a hash of a named buffer", """
+fn id(img: &RgbaImage) -> String { let raw = img.as_raw(); Sha256::digest(raw).iter().map(|b| hex(b >> 4)).collect() }"""),
+    ("one channel as a picture", """
+fn alpha(i: &RgbaImage) -> GrayImage { GrayImage::from_fn(9, 9, |x, y| Luma([i.get_pixel(x, y)[3]])) }"""),
+    ("points from positions", """
+fn points(m: &GrayImage, size: u32) -> f32 {
+    let points: Vec<(f32, f32)> = m.enumerate_pixels().filter(|(_, _, p)| p[0] == 255).map(|(x, y, _)| (x as f32, y as f32)).collect();
+    points.len() as f32 / size as f32
 }"""),
     ("pasting a picture", "fn f(a: &mut RgbaImage, b: &RgbaImage) { image::imageops::overlay(a, b, 220, 50); }"),
     ("painting a box", """

@@ -19,11 +19,13 @@ You are the owner of docula's image processing. docula decides *which* operation
 
 | A kernel, so oxipix | Not a kernel, so fine here |
 |---|---|
-| grey levels, thresholds, histograms, Otsu | decoding and encoding files, `to_rgb8` and other changes of the pixel format |
+| grey levels (`to_luma8()` too, see below), thresholds, histograms, Otsu | decoding and encoding files, `to_rgb8`, `to_rgba8` and other changes that keep the colours |
 | resizing, rotating, warping, sampling between pixels | crops, and copying pixels unchanged |
 | blur, median, morphology, sharpening, contrast | drawing: boxes, lines, a blackout, `imageops::overlay` |
 | connected components, contours, lines, projections | comparing pixels for equality, hashing the bytes |
 | blending, normalising pixels for a network | arithmetic on boxes, corners and matrices |
+
+`to_luma8()` of the `image` crate is a grey conversion with other weights (Rec. 709) than oxipix and OpenCV (Rec. 601), so the same page gives other levels. Use `rgba_to_luma_vec`. The one exception is `docula-vision-codes`: `docs/22` (the `lite` profile) wants that crate without oxipix, and its picture only goes to the barcode reader, which sets its own threshold.
 
 ## Replacing a Kernel
 
@@ -46,7 +48,8 @@ python3 -I scripts/tests/check_oxipix_usage_test.py        # its own tests
 ```
 
 - `scripts/oxipix-allowlist.toml` holds the places that wait for a kernel. Every entry cites an open oxipix issue. An entry whose code is gone or mended fails the check. A cited issue that is closed fails the pull request that adds or edits the entry, and is a warning on all others: then use what the issue brought.
-- The check follows pixels inside one function. It cannot see a kernel on a plain list of numbers or one that is spread over functions. Look for those in review and list them with `unseen = true`.
+- The check follows pixels inside one function. In a function with a loop or closure, every use of a pixel's value is reported except copying it and testing it for equality.
+- It cannot see: a kernel on a plain list of numbers or spread over functions; copies from a calculated place (nearest-neighbour resizing, rotating or flipping by hand); `iter()`, `rows()` or `to_vec()` of a picture whose type is not written in the function; pictures of other crates, macros, closures in a `static`; `to_luma8()`. Look for those in review and list them with `unseen = true`.
 - A false alarm is a bug of the check: add the code to `ALLOWED` in its test and mend the check. Do not use the allowlist for it.
 
 ## Report

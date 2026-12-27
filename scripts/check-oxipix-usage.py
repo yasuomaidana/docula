@@ -7,15 +7,19 @@ scripts/oxipix-allowlist.toml, and every entry there cites an open issue of the 
 What is reported, in the library code of every crate (tests, benches and examples may do what they like):
   imageops   a call that computes pixels in the `image` crate: resize, blur, grayscale, ...
   foreign    a use of another image-processing crate: `imageproc`, `rten_imageproc`, `opencv`
-  per-pixel  a function that reads pixels in a loop or closure and calculates with them or compares their size
+  per-pixel  a function that reads pixels in a loop or closure and uses their values for more than the below
   dependency a workspace crate that depends on `imageproc` or `opencv`
   cool-japan a resolved package whose repository is under github.com/cool-japan
   allowlist  an entry without an open issue, for code that is gone, or that is not needed any more
 
-Reading, writing and cropping files, copying pixels, painting colours and testing pixels for equality are not kernels.
-The per-pixel check follows names inside one function, so it does not see a kernel that works on a plain list of
-numbers (`fn f(level: &[f32])`) or that is spread over functions. Reviewers look for those, and such a place gets an
-allowlist entry with `unseen = true`.
+Reading and writing files, cropping, copying pixels or channels, painting colours and testing pixels for equality are not
+kernels. The per-pixel check follows names inside one function. It does not see
+  - a kernel that works on a plain list of numbers (`fn f(level: &[f32])`) or that is spread over functions
+  - copies from a calculated place: a nearest-neighbour resize, a rotation or a flip by hand
+  - `gray.iter()`, `.rows()` or `.to_vec()` of a picture whose type is not written in the function, as for a field
+  - pictures of other crates (`Pixmap::data_mut`), macros, and closures in a `static`
+  - `to_luma8()` of the `image` crate
+Reviewers look for those, and such a place gets an allowlist entry with `unseen = true`.
 
 Usage: python3 -I scripts/check-oxipix-usage.py [--check-issues [--base REF]] [--root DIR] [--metadata FILE]
   --check-issues  asks api.github.com whether every cited issue is open (GITHUB_TOKEN is used when it is set). One that is
@@ -125,28 +129,6 @@ def without_tests(tokens):
     return kept
 
 
-def type_arguments(tokens):
-    """The `<` and `>` that enclose types, as in `Vec<u8>` and `from_fn::<f32, 4>`, not comparisons."""
-    found = set()
-    for i, token in enumerate(tokens):
-        if token.text != "<" or not i or i in found:
-            continue
-        before = tokens[i - 1]
-        is_type = before.kind == "name" and before.text[0].isupper() and not re.fullmatch(r"[A-Z][A-Z0-9_]+", before.text)
-        if not (is_type or before.text in ("::", "fn", "impl", "for")):
-            continue
-        depth, inside = 0, []
-        for j in range(i, len(tokens)):
-            if tokens[j].text in ("<", ">"):
-                inside.append(j)
-                depth += 1 if tokens[j].text == "<" else -1
-            if tokens[j].text in (";", "{") or not depth:
-                break
-        if not depth:
-            found.update(inside)
-    return found
-
-
 def functions(tokens):
     """`(name, first, last)` of every function with a body; an inner function comes after the one around it."""
     pairs, found = partners(tokens), []
@@ -191,47 +173,73 @@ def imageops_names(tokens):
     return {"imageops"} | {new.text for old, word, new in renamed if old.text == "imageops" and word.text == "as"}
 
 
-def is_picture_method(tokens, i):
-    """Whether token `i` calls a method of `DynamicImage` that computes pixels."""
-    if tokens[i].text in METHODS:
-        return True
-    start, end = statement_bounds(tokens, i)
-    return tokens[i].text in COMMON_METHODS and any(t.text in ("DynamicImage", "FilterType") for t in tokens[start:end])
+def names_of_type(tokens, types):
+    """Parameters and variables declared as one of `types`: `a: &T`, `let a = T::new()`."""
+    found = set()
+    for i, token in enumerate(tokens):
+        if token.text in types:
+            j = i - 1
+            while j > 0 and (tokens[j].text in ("&", "mut", "::", "image") or tokens[j].kind == "life"):
+                j -= 1
+            if j > 0 and tokens[j].text in (":", "=") and tokens[j - 1].kind == "name":
+                found.add(tokens[j - 1].text)
+    return found
 
 
 def calls_elsewhere(tokens):
     """`(kind, index, message)` for the rules `imageops` and `foreign`."""
     pairs, modules = partners(tokens), imageops_names(tokens)
-    for i, (token, following) in enumerate(zip(tokens, tokens[1:])):
-        if token.text in FOREIGN and following.text == "::":
-            yield "foreign", i, f"uses `{token.text}`"
-        elif token.text in modules and following.text == "::":
+    dynamic = names_of_type(tokens, {"DynamicImage"})
+    texts = [t.text for t in tokens]
+    has_glob = any(a in modules and (b, c) == ("::", "*") for a, b, c in zip(texts, texts[1:], texts[2:]))
+
+    def is_picture_method(i):
+        """Whether token `i` calls a method of `DynamicImage` that computes pixels."""
+        if texts[i] in METHODS:
+            return True
+        start, end = statement_bounds(tokens, i)
+        is_dynamic = texts[i - 2] in dynamic or {"DynamicImage", "FilterType"} & set(texts[start:end])
+        return texts[i] in COMMON_METHODS and bool(is_dynamic)
+
+    for i, (text, following) in enumerate(zip(texts, texts[1:])):
+        before = texts[i - 1] if i else ""
+        if text in FOREIGN and (following in ("::", "as") or before == "crate"):
+            yield "foreign", i, f"uses `{text}`"
+        elif text in modules and following == "::":
             # One name, or the names of a `use` group.
             for j in range(i + 2, pairs.get(i + 2, i + 2) + 1):
-                if tokens[j].text in IMAGEOPS:
-                    yield "imageops", j, f"`imageops::{tokens[j].text}`"
-        elif i and tokens[i - 1].text == "." and following.text == "(" and is_picture_method(tokens, i):
-            yield "imageops", i, f"`.{token.text}()` of the `image` crate"
+                if texts[j] in IMAGEOPS:
+                    yield "imageops", j, f"`imageops::{texts[j]}`"
+        elif has_glob and text in IMAGEOPS and following == "(" and before not in (".", "::", "fn"):
+            yield "imageops", i, f"`{text}` from `imageops::*`"
+        elif before == "." and following == "(" and is_picture_method(i):
+            yield "imageops", i, f"`.{text}()` of the `image` crate"
 
 
-# --- arithmetic on pixels --------------------------------------------------------------------------------------
+# --- values of pixels ------------------------------------------------------------------------------------------
 
 READS = set(
     "get_pixel get_pixel_mut get_pixel_checked unsafe_get_pixel pixels pixels_mut enumerate_pixels "
-    "enumerate_pixels_mut".split()
+    "enumerate_pixels_mut par_pixels par_pixels_mut par_enumerate_pixels par_enumerate_pixels_mut".split()
 )
 BUFFERS = {"as_raw", "into_raw", "as_flat_samples"}
+# Reads when the receiver is declared as a picture; other types have these methods too.
+IMAGE_READS = set(
+    "iter iter_mut chunks_exact chunks_exact_mut par_chunks par_chunks_mut to_vec into_vec rows rows_mut".split()
+)
+IMAGE_TYPES = {"GrayImage", "RgbImage", "RgbaImage", "ImageBuffer"}
 # Their closure gets the plane as its second parameter.
 PLANES = {"map_rgb_channels", "map_rgba_channels", "map_rgb_planes"}
-IMAGE_TYPES = {"GrayImage", "RgbImage", "RgbaImage", "ImageBuffer"}
 # What these return says something about a picture and is not a pixel.
 FACTS = set(
-    "len width height dimensions is_empty count any all position is_some is_none first_chunk dims clone_from".split()
+    "len width height dimensions is_empty count any all position is_some is_none first_chunk dims clone_from "
+    "capacity".split()
 )
 ARITHMETIC = {"+", "-", "*", "/", "%", "<<", "+=", "-=", "*=", "/=", "<", ">", "<=", ">=", "^"}
+# Methods that calculate with a value or a whole pixel.
 MATH = set(
     "abs_diff clamp min max saturating_sub saturating_add saturating_mul wrapping_add wrapping_sub wrapping_mul "
-    "mul_add sqrt powi powf pow round abs".split()
+    "mul_add sqrt powi powf pow round abs apply apply_without_alpha invert to_luma".split()
 )
 KEYWORDS = set("return in if else match while let mut ref move as break for loop unsafe where fn dyn impl".split())
 
@@ -242,8 +250,7 @@ class Pixels:
     def __init__(self, tokens, first, last):
         self.tokens = tokens[first : last + 1]
         self.pairs = partners(self.tokens)
-        self.types = type_arguments(self.tokens)
-        self.images = self._image_names()
+        self.images = names_of_type(self.tokens, IMAGE_TYPES)
         self.names = set()
         size = -1
         while size != len(self.names):
@@ -253,68 +260,72 @@ class Pixels:
     def text(self, i):
         return self.tokens[i].text if 0 <= i < len(self.tokens) else ""
 
-    def _image_names(self):
-        """Parameters and variables declared as a picture."""
-        found = set()
-        for i, token in enumerate(self.tokens):
-            if token.text not in IMAGE_TYPES:
-                continue
-            j = i - 1
-            while self.text(j) in ("&", "mut", "::", "image") or self.tokens[j].kind == "life":
-                j -= 1
-            if self.text(j) in (":", "=") and self.tokens[j - 1].kind == "name":
-                found.add(self.text(j - 1))
-        return found
-
     def is_read(self, i):
         """Whether pixels are read at token `i`: `img.pixels()`, `img[(x, y)]`, `gray.iter()`."""
-        token, following = self.tokens[i], self.text(i + 1)
-        if token.kind != "name":
-            return False
-        called = self.text(i - 1) == "." and following == "("
-        if token.text in READS and called:
+        text, following = self.text(i), self.text(i + 1)
+        if self.text(i - 1) == "." and following == "(":
             # `store.pixels("page")` is something else.
-            return "get" in token.text or self.pairs.get(i + 1) == i + 2
-        if token.text in BUFFERS and called:
-            return self.text(i + 3) in (".", "[") and self.text(i + 4) not in FACTS
-        if token.text in PLANES:
-            return following == "("
-        if token.text in self.images:
+            has_arguments = self.pairs.get(i + 1) != i + 2
+            return text in BUFFERS or (text in READS and has_arguments == ("get" in text))
+        if text in self.images:
             return (following == "[" and self.text(i + 2) == "(") or (
-                following == "." and self.text(i + 2) in ("iter", "iter_mut", "chunks_exact", "chunks_exact_mut")
+                following == "." and self.text(i + 2) in IMAGE_READS
             )
-        return False
+        return text in self.names and self.text(i - 1) != "."
+
+    def is_operand(self, i):
+        """Whether an expression can end at token `i`, so that `*` or `(` after it is a product or a call."""
+        return self.text(i) in (")", "]", "?") or (
+            0 <= i < len(self.tokens) and self.tokens[i].kind in ("name", "number") and self.text(i) not in KEYWORDS
+        )
+
+    def _follow(self, i, last):
+        """The method chain after the read at `i`, up to `last`: `(end, takes a value out, calculates, is only a fact)`."""
+        is_value, at = False, i + 1
+        while at < last:
+            text, following = self.text(at), self.text(at + 1)
+            if text in ("(", "[") and at in self.pairs:
+                inside = [t.text for t in self.tokens[at + 1 : self.pairs[at]]]
+                # `raw[a..b]` is still a buffer and `img[(x, y)]` a whole pixel.
+                is_value |= text == "[" and inside[:1] != ["("] and not {"..", "..="} & set(inside)
+                at = self.pairs[at] + 1
+            elif text == "::":
+                at = self._skip_to(at, ("(", ";"), ())
+            elif text == "." and following in FACTS:
+                return at, False, False, True
+            elif text == "." and following in MATH:
+                return at, True, True, False
+            elif text in (".", "?"):
+                is_value |= following == "0"
+                at += 2 if text == "." else 1
+            else:
+                break
+        return at, is_value, False, False
 
     def holds_pixels(self, first, last):
-        """Whether the expression in `first..last` gives pixels."""
+        """Whether the expression in `first..last` gives pixels. What a function makes of its arguments does not."""
         i = first
         while i < last:
-            if self.is_read(i) or (self.tokens[i].text in self.names and self.text(i - 1) != "."):
-                return not self._ends_as_fact(i, last)
+            is_call = self.text(i) in ("(", "[") and i > first and self.is_operand(i - 1)
+            if is_call and self.text(i - 1) != "zip":
+                i = self.pairs.get(i, i)
+            elif self.is_read(i) and not self._follow(i, last)[3]:
+                return True
             i += 1
         return False
 
-    def _ends_as_fact(self, i, last):
-        """Whether the method chain that goes on after `i` ends in `.len()` or the like."""
-        fact = False
-        while i < last:
-            if i + 2 < last and self.text(i) == "." and self.tokens[i + 1].kind == "name":
-                fact = self.text(i + 1) in FACTS
-            i = self.pairs[i] + 1 if self.text(i) in ("(", "[") and self.pairs.get(i, -1) > i else i + 1
-        return fact
-
     def _bind(self, first, last, drop):
         """Marks the names of a pattern. `drop` is how many leading names are positions."""
-        names, depth, typed = [], 0, False
+        names, depth, typed_at = [], 0, None
         for i in range(first, last):
             text = self.text(i)
-            depth += text in ("<", "(") and 1 or -(text in (">", ")"))
-            if text == ":" and self.text(first) != "(":
-                typed = True
-            elif text == ",":
-                typed = False
+            depth += (text in ("<", "(", "[")) - (text in (">", ")", "]"))
+            if text == ":":
+                typed_at = depth
+            elif text == "," and typed_at == depth:
+                typed_at = None
             is_name = self.tokens[i].kind == "name" and text not in KEYWORDS and text[0].islower()
-            if is_name and not typed and self.text(i + 1) not in ("(", "::"):
+            if is_name and typed_at is None and self.text(i + 1) not in ("(", "::"):
                 names.append(text)
         self.names.update(name for name in names[drop:] if name != "_")
 
@@ -346,17 +357,13 @@ class Pixels:
         # The value of `if let` and `while let` ends where the block begins.
         is_condition = self.text(i - 1) in ("if", "while", "&&")
         end = self._skip_to(j + 1, (";", "{", "&&") if is_condition else (";",), OPEN)
-        if self.text(j + 1) == "|":
+        value = j + 1
+        if self.text(value) == "|":
             # `let pixel = |x, y| image.get_pixel(x, y);` gives a pixel wherever it is called.
-            end = max(end, j + 2)
-            j = next((k for k in range(j + 2, end) if self.text(k) == "|"), end)
-            if self.text(j + 1) == "{":
-                return
-        # A block or a picture that is built here is not a pixel; the names inside are followed on their own.
-        elif self.text(j + 1) in ("||", "move", "{") or {"from_fn", *PLANES} & {t.text for t in self.tokens[j:end]}:
-            return
-        if self.holds_pixels(j + 1, end):
-            self._bind(i + 1, self._skip_to(i + 1, ("=",), ("(", "[")), 0)
+            value = self._skip_to(value + 1, ("|",), ()) + 1
+        # The names inside a block are followed on their own.
+        if self.text(value) not in ("||", "move", "{") and self.holds_pixels(value, end):
+            self._bind(i + 1, j, 0)
 
     def _spread_for(self, i):
         j = self._skip_to(i + 1, ("in",), ())
@@ -396,50 +403,32 @@ class Pixels:
                 return i
         return i
 
-    def _operand_before(self, op):
-        end = op
-        while self.text(end - 2) == "as":
-            end -= 2
-        start = self._chain_start(end)
-        return start, end
+    def _is_in_array(self, i):
+        """Whether the innermost bracket around token `i` is that of an array, as in `Luma([p[3]])`."""
+        while i > 0 and self.text(i) not in OPEN:
+            i = self.pairs.get(i, i) - 1
+        return self.text(i) == "[" and not self.is_operand(i - 1)
 
-    def _operand_after(self, op):
-        i = op + 1
-        while self.text(i) in ("*", "&", "-", "mut"):
-            i += 1
-        start = i
-        if self.text(i) == "(":
-            i = self.pairs.get(i, i) + 1
-        while i < len(self.tokens):
-            if self.text(i) in ("(", "[") and i in self.pairs and self.pairs[i] > i:
-                i = self.pairs[i] + 1
-            elif self.text(i) in (".", "::", "?") or (
-                self.tokens[i].kind in ("name", "number") and (i == start or self.text(i - 1) in (".", "::"))
-            ):
-                i += 1
-            else:
-                break
-        return start, i
+    def is_calculated(self, i):
+        """Whether the value read at `i` is used for more than a copy or a test for equality."""
+        end, is_value, calculates, is_fact = self._follow(i, len(self.tokens))
+        if calculates or is_fact:
+            return calculates
+        k = (i if self.text(i) in self.names | self.images else self._chain_start(i)) - 1
+        while self.text(k) in ("&", "mut") or (self.text(k) in ("*", "-") and not self.is_operand(k - 1)):
+            k -= 1
+        before, after = self.text(k), self.text(end)
+        is_element = before in ("[", ",") and after in ("]", ",") and self._is_in_array(k)
+        if {before, after} & {"==", "!="} or after == "=" or (before, after) == ("=", ";") or is_element:
+            return False
+        is_converted = after == "as" or (before == "(" and (self.text(k - 2), self.text(k - 1)) == ("::", "from"))
+        return is_value or is_converted or after in ARITHMETIC or before in ARITHMETIC
 
     def calculation(self):
-        """Index in the function of the first calculation with a pixel, or None."""
+        """Index in the function of the first pixel that is calculated with, or None."""
         if not any(t.text in ("for", "while", "loop", "|") for t in self.tokens):
             return None
-        for i, token in enumerate(self.tokens):
-            if token.text in MATH and self.text(i - 1) == "." and self.text(i + 1) == "(":
-                if self.holds_pixels(self._chain_start(i - 1), i - 1):
-                    return i
-            if token.kind != "op" or token.text not in ARITHMETIC or not i or i in self.types:
-                continue
-            previous = self.tokens[i - 1]
-            is_binary = previous.text in (")", "]") or (
-                previous.kind in ("name", "number") and previous.text not in KEYWORDS
-            )
-            if is_binary and any(
-                self.holds_pixels(*span) for span in (self._operand_before(i), self._operand_after(i))
-            ):
-                return i
-        return None
+        return next((i for i in range(len(self.tokens)) if self.is_read(i) and self.is_calculated(i)), None)
 
 
 # --- the checks ------------------------------------------------------------------------------------------------
