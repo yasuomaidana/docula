@@ -1,12 +1,14 @@
 //! One printed row: its label, its amounts, and the item or summary value they make.
 
 use super::amount::{
-    DecimalMark, Money, has_cents, is_added_tax, is_currency, is_included_tax, is_leader,
-    may_belong_to, multiplies, parse_amount, parse_quantity,
+    DecimalMark, Money, is_added_tax, is_currency, is_included_tax, multiplies, parse_amount,
+    parse_number, parse_quantity,
 };
-use super::labels::{Label, classify, is_heading, is_measure, is_size, names_something};
+use super::clarity::{Clarity, clarity, is_small_or_no_price};
+use super::labels::{Label, classify, is_field, is_heading, is_measure, is_size, names_something};
+use super::leftovers::{ends_in_whole_price, holds_amount, is_rate};
 use super::printed_ids::{find_date, find_folio, is_time};
-use super::quantity::{Leading, confirms, leading, of_price_line};
+use super::quantity::{Leading, confirms, leading, of_price_line, trailing};
 use super::rows::{Row, Word};
 use super::{ParsedItem, Printed, StatedAmount, UnparsedReason};
 use docula_core::SpatialSpan;
@@ -16,8 +18,8 @@ pub(super) struct ReadRow<'a> {
     pub label: Vec<Word<'a>>,
     pub amounts: Vec<(Money, Word<'a>)>,
     pub kind: Label,
-    /// What stands around the last amount may change its value.
-    pub unclear_amount: bool,
+    /// How far the amounts can be trusted.
+    pub clarity: Clarity,
     pub printed: Printed,
     /// The quantity, when it and the amounts were printed on a line of their own below the name.
     price_line: Option<Money>,
@@ -50,12 +52,17 @@ impl<'a> ReadRow<'a> {
             label = words;
         }
         amounts.reverse();
-        let unclear_amount = is_unclear(&label, &amounts, after_times);
+        let (kind, clarity) = if is_tax_table_row(&label, &amounts, mark) {
+            (Label::Tax, Clarity::Clear)
+        } else {
+            let kind = classify(label.iter().map(|word| word.text));
+            (kind, clarity(&label, &amounts, kind, after_times, mark))
+        };
         Self {
-            kind: classify(label.iter().map(|word| word.text)),
+            clarity,
+            kind,
             label,
             amounts,
-            unclear_amount,
             printed: Printed {
                 text: row.text(spans),
                 confidence: row.confidence(spans),
@@ -90,6 +97,21 @@ impl<'a> ReadRow<'a> {
             && !text.contains(char::is_alphabetic)
     }
 
+    /// Whether an amount was printed on this row but not read. A number without decimals counts only when
+    /// `whole` is set, because such numbers are common in headers.
+    pub fn lost_amount(&self, whole: bool) -> bool {
+        let is_field = || is_field(self.label.iter().map(|word| word.text));
+        self.amounts.is_empty()
+            && (holds_amount(&self.label)
+                || whole && ends_in_whole_price(&self.label) && !is_field())
+    }
+
+    /// Whether this is a payment that shows neither its amount nor the number of a card, `****1234`.
+    pub fn lost_payment(&self) -> bool {
+        let is_card = |word: &Word| word.text.contains("**") || word.text.contains("XX");
+        self.kind == Label::Payment && !self.label.iter().any(is_card)
+    }
+
     /// Whether this row may be the name, or a part of it, of an item whose price stands on a later row.
     pub fn may_name_item(&self) -> bool {
         self.amounts.is_empty() && self.has_name() && !self.is_header()
@@ -109,7 +131,7 @@ impl<'a> ReadRow<'a> {
             && self.may_name_item()
             && !self.label.iter().any(|word| is_damaged_price(word.text))
             && !self.label.last().is_some_and(|word| is_number(word.text));
-        if !is_name || below.unclear_amount {
+        if !is_name || below.clarity != Clarity::Clear {
             return None;
         }
         let [(unit, _), (amount, _)] = *below.amounts else {
@@ -130,6 +152,8 @@ impl<'a> ReadRow<'a> {
                 spans: name.spans.into_iter().chain(price.spans).collect(),
             },
             price_line: Some(quantity),
+            clarity: Clarity::Clear,
+            after_times: false,
             ..self
         }
     }
@@ -143,7 +167,9 @@ impl<'a> ReadRow<'a> {
                 .first()
                 .is_some_and(|word| names_something([word.text].into_iter()));
         let product = item.quantity.zip(item.unit_price);
+        // Behind the name, or on the line below it, the quantity may belong to the price only.
         self.price_line.is_none()
+            && !self.after_times_number()
             && together
             && product.is_some_and(|(quantity, unit)| confirms(quantity, unit, item.amount))
     }
@@ -163,14 +189,15 @@ impl<'a> ReadRow<'a> {
             let fits = |rate| is_added_tax(base, rate, tax) || is_included_tax(base, rate, tax);
             self.kind == Label::Tax && rate.is_some_and(fits)
         };
-        let amount = match *self.amounts {
-            [(amount, _)] => amount,
-            [(base, _), (tax, _)] if states_base(base, tax) => tax,
+        let (base, amount) = match *self.amounts {
+            [(amount, _)] => (None, amount),
+            [(base, _), (tax, _)] if states_base(base, tax) => (Some(base), tax),
             _ => return Err(UnparsedReason::TooManyAmounts),
         };
         Ok(StatedAmount {
             amount,
             rate,
+            base,
             printed: self.printed.clone(),
         })
     }
@@ -189,7 +216,12 @@ impl<'a> ReadRow<'a> {
         if self.is_price_alone() {
             return Err(UnparsedReason::NoDescription);
         }
-        let leading = leading(&self.label, mark);
+        // "Pan 3 x 5.00": the number next to the times sign counts, whatever the label starts with.
+        let leading = if self.after_times_number() {
+            trailing(&self.label, mark)
+        } else {
+            leading(&self.label, mark)
+        };
         let counted = leading.as_ref().map(|leading| leading.value);
         let (quantity, words, unit_price, amount) = match *self.amounts {
             [(unit, _), (amount, _)] if self.price_line.is_some() => {
@@ -224,20 +256,32 @@ impl<'a> ReadRow<'a> {
         })
     }
 
-    /// Whether another cell follows an amount inside the label: two articles side by side.
+    /// Whether another cell follows an amount inside the label, or a word follows a price: two articles side by side.
     fn holds_two_articles(&self, mark: Option<DecimalMark>) -> bool {
         let goes_on = |pair: &[Word]| {
-            pair[0].span != pair[1].span
+            (pair[0].span != pair[1].span || !is_small_or_no_price(pair[0].text))
                 && !is_measure(pair[1].text)
                 && parse_amount(pair[0].text, mark).is_some()
         };
         self.price_line.is_none() && self.label.windows(2).any(goes_on)
     }
 
-    /// A number in the same span as the name, with the price in another column, belongs to the name: "Still 0,75".
+    /// A size in the same span as the name, with the price in another column, belongs to the name: "Still 0,75". From
+    /// one upwards a number with two decimals may be a second price.
     fn belongs_to_name(&self, number: Word, price: Word) -> bool {
         let last = self.label.last();
-        number.span != price.span && last.is_some_and(|last| last.span == number.span)
+        number.span != price.span
+            && last.is_some_and(|last| last.span == number.span)
+            && !self.after_times_number()
+            && is_small_or_no_price(number.text)
+    }
+
+    /// Whether the label ends in the quantity of a unit price: `Pan 3 x 5.00`.
+    fn after_times_number(&self) -> bool {
+        let starts_with_digit = |word: &Word| word.text.starts_with(|c: char| c.is_ascii_digit());
+        let is_plain = |word: &Word| !word.text.contains(char::is_alphabetic);
+        let last = self.label.last();
+        self.after_times && last.is_some_and(|word| starts_with_digit(word) && is_plain(word))
     }
 
     /// Quantity and name of a row without a unit price: only a times sign makes a number a quantity there.
@@ -265,19 +309,14 @@ fn is_times(word: &str) -> bool {
     matches!(word, "à" | "á" | "@" | "x" | "X" | "×")
 }
 
-/// Whether a part of the amounts may have been left in the label, or the last amount is not one of the row:
-/// a unit price alone, or a number without exactly two decimals.
-fn is_unclear(label: &[Word], amounts: &[(Money, Word)], after_times: bool) -> bool {
-    let (Some((_, first)), Some((_, last))) = (amounts.first(), amounts.last()) else {
+/// A row of a tax table, which has a rate, perhaps after a class letter, instead of a label: `A 16% | 4.31 | 0.69`.
+fn is_tax_table_row(label: &[Word], amounts: &[(Money, Word)], mark: Option<DecimalMark>) -> bool {
+    let [(base, _), (tax, _)] = *amounts else {
         return false;
     };
-    let part_left = label
-        .iter()
-        .rfind(|word| !is_leader(word.text))
-        .is_some_and(|before| !after_times && may_belong_to(first.text, before.text));
-    let sign_left = label.iter().any(|word| word.text.contains(['$', '€', '£']));
-    let unit_price_alone = after_times && amounts.len() == 1;
-    part_left || sign_left || unit_price_alone || !has_cents(last.text)
+    let is_class = |word: &Word| word.text.len() == 1 || is_rate(word.text);
+    let rate = find_rate(label, mark).filter(|_| label.iter().all(is_class));
+    rate.is_some_and(|rate| is_added_tax(base, rate, tax))
 }
 
 /// The word of a row where its amount would stand.
@@ -299,7 +338,7 @@ fn find_rate(label: &[Word], mark: Option<DecimalMark>) -> Option<Money> {
         } else {
             number
         };
-        parse_quantity(number, mark)
+        parse_number(number, mark)
     });
     let rate = rates.next()?;
     rates.next().is_none().then_some(rate)

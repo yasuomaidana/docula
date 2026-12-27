@@ -75,6 +75,19 @@ const HEADINGS: Words = Words(
     codigo clave no",
 );
 
+/// Words of footer and header cells beside a number that is no price.
+const FIELDS: Words = Words(
+    "caja cajero turno mesa tel telefono fax llamenos articulos art items piezas puntos ticket \
+    folio factura nota sucursal tienda terminal aprobacion autorizacion aut ref referencia operacion \
+    transaccion cuenta cliente afiliacion lote rfc cp no nr num numero bon rech rechnung tisch tafel kasse \
+    register store order table invoice auth approval phone",
+);
+
+/// True when the words say that the number beside them is an identification or a count, as in `Caja | 3`.
+pub(super) fn is_field<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
+    words.any(|word| word.ends_with([':', '#']) || FIELDS.contains(&plain(word)))
+}
+
 /// True for a word such as `kg`, `1.5L` or a single letter.
 pub(super) fn is_measure(word: &str) -> bool {
     let word = plain(word);

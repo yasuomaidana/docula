@@ -7,7 +7,10 @@
 //! tilted paper they may not, see [`parse_receipt`].
 
 mod amount;
+mod clarity;
+mod filing;
 mod labels;
+mod leftovers;
 mod parser;
 mod printed_ids;
 mod quantity;
@@ -53,6 +56,9 @@ pub struct StatedAmount {
     pub amount: Money,
     /// The percentage printed with a tax: 16 for `IVA 16%`.
     pub rate: Option<Money>,
+    /// The amount a tax was calculated on, with or without the tax, when it is printed beside it and the rate proves
+    /// it.
+    pub base: Option<Money>,
     pub printed: Printed,
 }
 
@@ -66,16 +72,18 @@ pub struct StatedText {
 /// Why a row was not understood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnparsedReason {
-    /// Between the items or directly above the first, but without a readable amount: a line of a description
-    /// printed on several, an item whose price was not read, or the last line of a header.
+    /// Without a trace of an amount, but between the items or directly above the first: a line of a description
+    /// printed on several, an item whose price was not read, or the last line of a header. Also a total, tax or
+    /// payment without its amount.
     NoAmount,
     /// An amount with no name in front of it. A size such as `1.5 L` or a table heading is no name.
     NoDescription,
     /// More amounts than an item or a summary row has. A tax may stand beside its base when the printed rate
     /// shows which is which.
     TooManyAmounts,
-    /// Something that may be a part of an amount stands directly before it: a group of digits, a sign, or a times
-    /// sign that makes it a unit price. Also an amount without exactly two decimals.
+    /// The row shows an amount that cannot be read with certainty. Something that may be a part of it stands beside
+    /// it, such as a group of digits, a sign, or a times sign that makes it a unit price; it has not exactly two
+    /// decimals; or it is written like an amount but damaged, `7.O0`.
     UnclearAmount,
     /// The amounts do not multiply out, so which one is the price is unknown.
     AmountsDisagree,
@@ -113,7 +121,7 @@ pub struct ParsedReceipt {
     pub date: Option<StatedText>,
     /// Payment, change and similar rows.
     pub payments: Vec<StatedAmount>,
-    /// Header, footer, table heading and separator rows, which hold no amount, and repeated totals.
+    /// Header, footer, table heading and separator rows, in which nothing looks like an amount, and repeated totals.
     pub other: Vec<Printed>,
     /// Rows a person or a model has to look at.
     pub unparsed: Vec<UnparsedRow>,

@@ -1,6 +1,7 @@
 #![cfg(feature = "line-items")]
 //! Receipts laid out as cells on rows, as an OCR engine returns them.
 
+mod leftovers;
 mod money;
 mod receipts;
 mod rows;
@@ -59,4 +60,10 @@ pub fn reasons(receipt: &ParsedReceipt) -> Vec<UnparsedReason> {
 /// True when nothing would make a person look at the receipt.
 pub fn is_silent(receipt: &ParsedReceipt) -> bool {
     receipt.reconcile() == Reconciliation::Balanced && !receipt.needs_review(0.85)
+}
+
+/// Asserts that no item is read and that a row is unparsed for `reason`.
+pub fn assert_withheld(receipt: &ParsedReceipt, reason: UnparsedReason) {
+    assert_eq!(items(receipt), []);
+    assert!(reasons(receipt).contains(&reason), "{receipt:?}");
 }

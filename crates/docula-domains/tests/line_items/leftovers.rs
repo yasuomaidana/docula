@@ -1,0 +1,156 @@
+//! Every character of a row with an amount is understood, or a person sees the row.
+
+use crate::{assert_withheld, is_silent, items, parse, reasons};
+use docula_domains::line_items::{Reconciliation, UnparsedReason};
+use rstest::rstest;
+
+/// A minus or a bracket beside a currency code belongs to the amount.
+#[rstest]
+#[case::minus("Pan | -EUR 5,00 \n TOTAL | -EUR 5,00")]
+#[case::same_cell("Pan -MXN 5.00 \n TOTAL -MXN 5.00")]
+#[case::unicode_minus("Pan | −CHF 5.00 \n TOTAL | −CHF 5.00")]
+#[case::minus_behind("Pan | EUR- 5,00 \n TOTAL | EUR- 5,00")]
+#[case::after_the_amount("Pan | 5,00 -EUR \n TOTAL | 5,00 -EUR")]
+#[case::bracket("Pan | (MXN 5.00 \n TOTAL | (MXN 5.00")]
+#[case::brackets("Pan | (MXN) 5.00 \n TOTAL | (MXN) 5.00")]
+#[case::payment("Pan | 20,00 \n TOTAL | 20,00 \n Cambio | -EUR 5,00")]
+#[case::tax("Pan | 100,00 \n TOTAL | 100,00 \n IVA 16% | -EUR 13,79")]
+fn a_sign_beside_a_currency_code_is_not_dropped(#[case] text: &str) {
+    let receipt = parse(text);
+    assert!(reasons(&receipt).contains(&UnparsedReason::UnclearAmount));
+    assert!(!is_silent(&receipt), "{receipt:?}");
+}
+
+#[rstest]
+#[case::joined_digit("Laptop:1 34.50 \n TOTAL | 34.50")]
+#[case::prefix("Laptop | Rs1 34.50 \n TOTAL | 34.50")]
+#[case::letter("Laptop | l 34.50 \n TOTAL | 34.50")]
+#[case::letters("Laptop | ll 234.50 \n TOTAL | 234.50")]
+#[case::digit_and_letter("Laptop | 1l 234.50 \n TOTAL | 234.50")]
+#[case::single_mark("Descuento _ | 5.00 \n TOTAL | 5.00")]
+#[case::minus_and_digit("Refresco -1 | 18.00 \n TOTAL | 18.00")]
+#[case::open_bracket("Descuento( | 5.00 \n TOTAL | 5.00")]
+fn what_may_be_a_digit_or_a_sign_is_not_dropped(#[case] text: &str) {
+    assert_eq!(reasons(&parse(text)), [UnparsedReason::UnclearAmount]);
+}
+
+/// Digits and dashes anywhere in the label of a total, not only beside the amount.
+#[rstest]
+#[case::inside("Pan | 5.00 \n TOTAL 1 EURO | 5.00")]
+#[case::minus_in_front("Pan | 5.00 \n - TOTAL | 5.00")]
+fn the_label_of_a_total_holds_nothing_unknown(#[case] text: &str) {
+    assert_eq!(reasons(&parse(text)), [UnparsedReason::UnclearAmount]);
+}
+
+/// An amount below the total that cannot be read.
+#[rstest]
+#[case::brackets("Descuento | (5.00)")]
+#[case::unicode_minus("Descuento | −5.00")]
+#[case::minus_apart("Descuento | 5.00 -")]
+#[case::letter_for_digit("Queso | 7.O0")]
+#[case::whole("Queso | 7")]
+#[case::whole_with_letter("Queso | 1O")]
+#[case::one_decimal("Queso | 7.5")]
+#[case::spaced("Queso | 1 234")]
+#[case::star("Queso | 7.00*")]
+#[case::word_behind("Queso | 7.00 IVA")]
+#[case::word_behind_apart("Queso | 7.00 | pagado")]
+#[case::price_first("7.00 Queso")]
+#[case::apostrophe("Laptop | 1'234.50")]
+#[case::thousand("Cable | 1,234")]
+#[case::payment("Efectivo | 1O.00")]
+#[case::whole_with_sign("Queso $7")]
+#[case::whole_with_code("Queso 7 MXN")]
+#[case::joined("Queso7.00")]
+fn an_unread_amount_after_the_total_is_shown(#[case] row: &str) {
+    let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+    assert_eq!(receipt.reconcile(), Reconciliation::Incomplete);
+}
+
+#[test]
+fn an_unread_amount_above_the_items_is_shown() {
+    let receipt = parse("Queso | 7.O0 \n -------- \n Pan | 5.00 \n TOTAL | 5.00");
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+}
+
+#[rstest]
+#[case("EFECTIVO")]
+#[case("Cambio | :")]
+fn a_payment_without_an_amount_is_shown(#[case] row: &str) {
+    let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
+    assert_eq!(reasons(&receipt), [UnparsedReason::NoAmount]);
+}
+
+/// Lines as they stand at the bottom of receipts.
+#[rstest]
+#[case::phone("Tel.: 442 555 0100")]
+#[case::swiss_phone("Tel.: 033 853 67 16")]
+#[case::dotted_phone("Tel. 442.555.0100")]
+#[case::phone_cell("Llámenos | 442 555 0100")]
+#[case::date("14/03/2026 | 18:42")]
+#[case::date_and_time("30.07.2007/13:29:17")]
+#[case::short_date("Fecha 14.03.26")]
+#[case::folio("Folio: | A-004512")]
+#[case::till("Caja: 03 | Turno: 2")]
+#[case::till_cells("Caja | 3")]
+#[case::articles("Artículos | 3")]
+#[case::order("ticket | 4512")]
+#[case::tax_id("RFC: XAXX010101000")]
+#[case::postcode("Querétaro, Qro. C.P. 76000")]
+#[case::web("www.tienda24.com.mx")]
+#[case::card("VISA ************1234")]
+#[case::approval("Autorización | 123456")]
+#[case::tax_number("MwSt Nr.: 430 234")]
+#[case::amount_in_words("(SON CINCO PESOS 00/100 M.N.)")]
+#[case::terms("Payment is due within 15 days")]
+#[case::thanks("¡Gracias por su compra!")]
+#[case::waiter("Es bediente Sie: Ursula")]
+#[case::tax_table("IVA% | BASE | IMPUESTO \n 16% | 4.31 | 0.69")]
+#[case::tax_table_with_class("A 16% | 4.31 | 0.69")]
+#[case::tax_and_its_table("IVA 16% | 0.69 \n 16% | 4.31 | 0.69")]
+fn a_footer_is_no_lost_amount(#[case] footer: &str) {
+    let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {footer}"));
+    assert_eq!(reasons(&receipt), []);
+    assert!(is_silent(&receipt), "{receipt:?}");
+}
+
+/// A name that ends in a number: only the sum with the total shows that the number is not a part of the price.
+#[rstest]
+#[case::number("Refresco 600 | 18.00 \n TOTAL | 18.00", "Refresco 600")]
+#[case::three_digits("Refresco 600 | 118.00 \n TOTAL | 118.00", "Refresco 600")]
+#[case::letter("Vitamina C | 100.00 \n TOTAL | 100.00", "Vitamina C")]
+#[case::joined("Laptop M1 | 34.50 \n TOTAL | 34.50", "Laptop M1")]
+#[case::size("Agua 1.5 | 20.00 \n Pan | 5.00 \n TOTAL | 25.00", "Agua 1.5")]
+fn the_total_proves_a_name_that_ends_in_a_number(#[case] text: &str, #[case] name: &str) {
+    let receipt = parse(text);
+    assert_eq!(items(&receipt)[0].0, name);
+    assert!(is_silent(&receipt), "{receipt:?}");
+}
+
+#[rstest]
+#[case::no_total("Refresco 600 | 18.00")]
+#[case::other_total("Refresco 600 | 18.00 \n TOTAL | 618.00")]
+#[case::unclear_total("Refresco 600 | 18.00 \n TOTAL 600 | 18.00")]
+#[case::same_cell("Refresco 600 18.00 \n TOTAL | 18.00")]
+#[case::own_cell("Refresco | 600 | 18.00 \n TOTAL | 18.00")]
+fn without_that_proof_the_row_is_unclear(#[case] text: &str) {
+    assert_withheld(&parse(text), UnparsedReason::UnclearAmount);
+}
+
+#[rstest]
+#[case::quantity("3 x Pan 5.00 | 12.00")]
+#[case::no_quantity("Pan 5.00 | 12.00")]
+#[case::quantity_behind("Pan 3 x 5.00 | 12.00")]
+#[case::digits_before_the_quantity("Pan 1 234 x 1.00 | 234.00")]
+#[case::unit_price_only("Pan 3 x 5.00 | 5.00")]
+fn a_second_price_must_multiply_out(#[case] row: &str) {
+    assert_eq!(reasons(&parse(row)), [UnparsedReason::AmountsDisagree]);
+}
+
+#[rstest]
+#[case::same_cell("Pan 3 x 5.00 | 15.00")]
+#[case::own_cell("Pan | 3 x 5.00 | 15.00")]
+fn a_quantity_may_stand_behind_the_name(#[case] row: &str) {
+    assert_eq!(items(&parse(row)), [("Pan", 30_000, 50_000, 150_000)]);
+}

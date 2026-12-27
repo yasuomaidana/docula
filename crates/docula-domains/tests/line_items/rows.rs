@@ -1,6 +1,6 @@
 //! Which name, quantity and price belong together.
 
-use crate::{is_silent, items, parse, reasons, spans};
+use crate::{assert_withheld, is_silent, items, parse, reasons, spans};
 use docula_domains::line_items::{UnparsedReason, parse_receipt};
 use rstest::rstest;
 
@@ -21,20 +21,23 @@ use rstest::rstest;
 #[case::the_quantity_stands_with_the_price(
     "Coca Cola \n 2 x 15.50 | 31.00 \n Pan \n 3 x 5.00 | 15.00 \n | 4.00 \n TOTAL | 50.00"
 )]
+#[case::the_quantity_stands_behind_the_name(
+    "Pan 2 x 5.00 | 10.00 \n Queso 3 x 5.00 | 15.00 \n | 4.00 \n TOTAL | 29.00"
+)]
 #[case::prices_one_row_up("DESCRIPCIÓN | 7.50 \n Fries | 12.50 \n Croque | 14.00 \n TOTAL | 34.00")]
 #[case::names_below_their_prices(
     "2 x 15.50 | 31.00 \n Coca Cola \n 3 x 5.00 | 15.00 \n Pan \n TOTAL | 46.00"
 )]
 fn slipped_rows_are_withdrawn(#[case] text: &str) {
-    let receipt = parse(text);
-    assert_eq!(items(&receipt), []);
-    assert!(reasons(&receipt).contains(&UnparsedReason::RowsSlipped));
+    assert_withheld(&parse(text), UnparsedReason::RowsSlipped);
 }
 
 /// Two articles side by side: the price of the first must not vanish into a name.
-#[test]
-fn a_price_inside_the_name_is_not_dropped() {
-    let receipt = parse("Pan | 10.00 | Leche | 20.00 \n TOTAL | 20.00");
+#[rstest]
+#[case::cells("Pan | 10.00 | Leche | 20.00")]
+#[case::one_cell("Pan 10.00 Leche | 20.00")]
+fn a_price_inside_the_name_is_not_dropped(#[case] row: &str) {
+    let receipt = parse(&format!("{row} \n TOTAL | 20.00"));
     assert_eq!(reasons(&receipt), [UnparsedReason::TooManyAmounts]);
 }
 
@@ -87,6 +90,20 @@ fn a_line_that_may_belong_to_an_item_is_shown(#[case] text: &str) {
     let receipt = parse(text);
     assert_eq!(reasons(&receipt), [UnparsedReason::NoAmount]);
     assert!(!is_silent(&receipt));
+}
+
+/// The first item starts with its own quantity, so the line above is not the start of its name.
+#[rstest]
+#[case::proven("Bar | Tisch 7/01 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", true)]
+#[case::one_piece("Bar | Tisch 7/01 \n 1xLatte | 9.00 | 9.00 \n TOTAL | 9.00", false)]
+#[case::own_cell("Bar | Tisch 7/01 \n 2 | Latte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
+#[case::quantity_behind("Pechuga \n sin hueso 2 x 4.50 | 9.00 \n TOTAL | 9.00", false)]
+#[case::sum_off("Fries \n 2 Latte | 4.50 | 9.00 \n TOTAL | 12.00", false)]
+#[case::unread_price("Fries | 7.O0 \n 2 Latte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
+fn a_quantity_clears_the_line_above_the_first_item(#[case] text: &str, #[case] cleared: bool) {
+    let receipt = parse(text);
+    assert_eq!(receipt.unparsed.is_empty(), cleared, "{receipt:?}");
+    assert_eq!(is_silent(&receipt), cleared);
 }
 
 #[rstest]

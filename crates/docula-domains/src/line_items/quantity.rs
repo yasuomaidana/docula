@@ -2,9 +2,10 @@
 
 use super::amount::{DecimalMark, Money, multiplies, parse_quantity};
 use super::labels::{is_measure, names_something};
+use super::leftovers::{Neighbour, judge};
 use super::rows::Word;
 
-/// A number at the start of a label that may be a quantity.
+/// A number at the start or the end of a label that may be a quantity.
 #[derive(Debug, PartialEq)]
 pub(super) struct Leading<'a> {
     pub value: Money,
@@ -53,6 +54,24 @@ pub(super) fn leading<'a>(label: &[Word<'a>], mark: Option<DecimalMark>) -> Opti
     let starts_with_digit = |word: &Word| word.text.starts_with(|c: char| c.is_ascii_digit());
     let is_size = bare && leading.name.first().is_some_and(starts_with_digit);
     (!is_size && names_something(leading.name.iter().map(|word| word.text))).then_some(leading)
+}
+
+/// The name and the quantity of `Pan 3 x`, with the unit price taken off.
+pub(super) fn trailing<'a>(label: &[Word<'a>], mark: Option<DecimalMark>) -> Option<Leading<'a>> {
+    let (last, name) = label.split_last()?;
+    let value = parse_quantity(last.text, mark)?;
+    // "1 234 x" is not 234.
+    if name
+        .last()
+        .is_some_and(|word| judge(word.text) != Neighbour::Harmless)
+    {
+        return None;
+    }
+    Some(Leading {
+        value,
+        name: name.to_vec(),
+        explicit: true,
+    })
 }
 
 /// The quantity of a row that says nothing but how a price comes about: `2 x`, `2x` or `0.350 kg x`, with the

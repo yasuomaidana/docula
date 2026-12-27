@@ -60,10 +60,13 @@ fn reads_item_layouts(#[case] row: &str, #[case] expected: (&str, i64, i64, i64)
 
 #[rstest]
 #[case::price_not_read("Pan | 5.00 \n Leche entera \n Queso | 7.00", UnparsedReason::NoAmount)]
-#[case::damaged_digit("Pan | 5.00 \n Leche | 6,0I \n Queso | 7.00", UnparsedReason::NoAmount)]
+#[case::damaged_digit(
+    "Pan | 5.00 \n Leche | 6,0I \n Queso | 7.00",
+    UnparsedReason::UnclearAmount
+)]
 #[case::last_price_not_read(
     "Pan | 5.00 \n Leche | 6,0I \n TOTAL | 11.00",
-    UnparsedReason::NoAmount
+    UnparsedReason::UnclearAmount
 )]
 #[case::tax_not_read("Pan | 5.00 \n TOTAL | 5.00 \n IVA 16%", UnparsedReason::NoAmount)]
 #[case::no_name("| 5.00", UnparsedReason::NoDescription)]

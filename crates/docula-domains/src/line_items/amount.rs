@@ -48,7 +48,7 @@ impl DecimalMark {
 }
 
 /// Currency signs and codes that may stand next to an amount.
-const CURRENCIES: [&str; 12] = [
+pub(super) const CURRENCIES: [&str; 12] = [
     "$", "€", "£", "MXN", "USD", "EUR", "CHF", "GBP", "M.N.", "MN", "US$", "MX$",
 ];
 
@@ -58,31 +58,6 @@ pub(super) fn is_currency(word: &str) -> bool {
     CURRENCIES
         .iter()
         .any(|known| word.eq_ignore_ascii_case(known))
-}
-
-/// Whether a word directly in front of an amount may be a part of it, so that the amount alone would be wrong:
-/// a group of digits (`1 234.50`), a minus or a currency sign.
-pub(super) fn may_belong_to(amount: &str, before: &str) -> bool {
-    if before.contains(['$', '€', '£']) || before.ends_with(['-', '–', '—', '−', '~']) {
-        return true;
-    }
-    if before.contains(char::is_alphabetic) {
-        // `TOTAL:1 234.50` or `l 234.50`: only a group of three digits can continue a number.
-        let digits = strip_currency(amount)
-            .bytes()
-            .take_while(u8::is_ascii_digit);
-        let may_be_group =
-            before.ends_with(|c: char| c.is_ascii_digit()) || before.chars().count() == 1;
-        return may_be_group && digits.count() == 3;
-    }
-    let rate = before.trim_end_matches([')', ':']).ends_with('%');
-    !rate
-}
-
-/// Marks that only fill the space between a label and its amount: `:` or `....`. A single point may be a part of
-/// the amount.
-pub(super) fn is_leader(word: &str) -> bool {
-    word != "." && word.chars().all(|c| ".:=_·…*".contains(c))
 }
 
 /// True for a number printed with exactly two decimals. With more it is a unit price or a misread thousand, with
@@ -153,13 +128,17 @@ pub(super) fn parse_amount(word: &str, mark: Option<DecimalMark>) -> Option<Mone
 
 /// Reads a quantity: a whole number, or a decimal such as a weight.
 pub(super) fn parse_quantity(word: &str, mark: Option<DecimalMark>) -> Option<Money> {
+    parse_number(word, mark).filter(|quantity| quantity.value() > 0)
+}
+
+/// Reads a whole number or a decimal.
+pub(super) fn parse_number(word: &str, mark: Option<DecimalMark>) -> Option<Money> {
     let digits = !word.is_empty() && word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit());
-    let value = if digits {
+    if digits {
         fixed_point(word, "")
     } else {
         parse_amount(word, mark)
-    };
-    value.filter(|quantity| quantity.value() > 0)
+    }
 }
 
 /// Whether a unit price fits the amount within half a cent, because some tills round 31.465 up and others down.
@@ -271,24 +250,6 @@ mod tests {
     #[case::a_size_among_prices(&["0,75", "7,00"], Some(Comma))]
     fn finds_the_mark_of_a_document(#[case] words: &[&str], #[case] expected: Option<DecimalMark>) {
         assert_eq!(DecimalMark::agreed(words.iter().copied()), expected);
-    }
-
-    #[rstest]
-    #[case::group("234.50", "1", true)]
-    #[case::signed_group("234.50", "$1", true)]
-    #[case::apostrophe("234.50", "1'", true)]
-    #[case::group_joined_to_the_label("234.50", "TOTAL:1", true)]
-    #[case::name_with_a_number("34.50", "nr.2", false)]
-    #[case::minus("5.00", "-", true)]
-    #[case::rate("16.00", "(16%):", false)]
-    #[case::lone_point("50.00", ".", true)]
-    #[case::name("234.50", "Laptop", false)]
-    fn finds_parts_of_an_amount(
-        #[case] amount: &str,
-        #[case] before: &str,
-        #[case] expected: bool,
-    ) {
-        assert_eq!(may_belong_to(amount, before), expected);
     }
 
     #[rstest]

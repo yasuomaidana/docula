@@ -2,9 +2,8 @@
 //!
 //! `tests/native/receipts.rs` of the workspace reads the pictures themselves, but needs the OCR models.
 
-use crate::reasons;
 use docula_core::{BoundingBox, SpatialSpan};
-use docula_domains::line_items::{Reconciliation, UnparsedReason, parse_receipt};
+use docula_domains::line_items::{Reconciliation, parse_receipt};
 use rstest::rstest;
 
 const TEXT_HEIGHT: f32 = 12.0;
@@ -31,27 +30,22 @@ fn spans(transcript: &str) -> Vec<SpatialSpan> {
 #[case::german(
     include_str!("../../../../tests/fixtures/ocr/receipt.tsv"),
     &[90_000, 50_000, 220_000, 185_000],
-    545_000,
-    // "Bar | Tisch 7/01" stands directly above the first item and could be a part of it.
-    &[UnparsedReason::NoAmount]
+    545_000
 )]
 #[case::digital_invoice(
     include_str!("../../../../tests/fixtures/ocr/invoice_example.tsv"),
     &[1_000_000, 300_000, 150_000],
-    1_540_600,
-    &[]
+    1_540_600
 )]
 #[case::spanish(
     include_str!("../../../../tests/fixtures/ocr/recibo-sintetico.tsv"),
     &[550_000, 899_000, 540_000, 1_245_000, 1_314_000, 762_000],
-    6_159_600,
-    &[]
+    6_159_600
 )]
 fn reads_the_transcript_of_a_picture(
     #[case] transcript: &str,
     #[case] amounts: &[i64],
     #[case] total: i64,
-    #[case] unparsed: &[UnparsedReason],
 ) {
     let receipt = parse_receipt(&spans(transcript));
     let read = receipt.items.iter().map(|item| item.amount.value());
@@ -62,5 +56,6 @@ fn reads_the_transcript_of_a_picture(
         Some(total)
     );
     assert_eq!(receipt.reconcile(), Reconciliation::Balanced);
-    assert_eq!(reasons(&receipt), unparsed);
+    assert_eq!(receipt.unparsed, []);
+    assert!(!receipt.needs_review(0.85));
 }
