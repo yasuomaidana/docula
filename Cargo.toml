@@ -21,9 +21,10 @@ members = [
 [workspace.dependencies]
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
-# oxipix after v0.2.1, with `adaptive_threshold`, `resize_area` and an optional FFT (oxipix #101, #102 and #119, not
-# released yet); crates pick their own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
-oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "39c70c517a4d7b8029744e34a4bd37ee334dc6d6", default-features = false }
+# oxipix after v0.2.1, with `adaptive_threshold`, `resize_area`, an optional FFT and the Hough transform in chosen angle
+# steps (oxipix #101, #102, #119 and #120, together on the branch OXI-219-docula-pin, not released yet); crates pick their
+# own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "2be2ffb44e1ac722482bb2ee77485fd54012d9db", default-features = false }
 
 [package]
 name = "docula"
