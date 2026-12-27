@@ -1,4 +1,4 @@
-use docula_composer::{MultiDocumentSegmenter, SegmentationConfig};
+use docula_composer::{DroppedRegions, MultiDocumentSegmenter, Segmentation, SegmentationConfig};
 use docula_core::DocumentSource;
 use docula_preprocess::PageRasterBuffer;
 use image::{ImageFormat, Rgba, RgbaImage};
@@ -65,10 +65,14 @@ fn test_segment_multi_documents_spatial_order_and_identity(
     };
 
     let segmenter = MultiDocumentSegmenter::new(config);
-    let subdocs = segmenter
+    let Segmentation {
+        documents: subdocs,
+        dropped,
+    } = segmenter
         .segment_from_buffer(&buffer)
         .expect("Multi-document segmentation must succeed");
 
+    assert_eq!(dropped, DroppedRegions::default());
     assert_eq!(
         subdocs.len(),
         3,
@@ -109,10 +113,14 @@ fn test_segment_single_isolated_document() {
         ..Default::default()
     });
 
-    let subdocs = segmenter
+    let Segmentation {
+        documents: subdocs,
+        dropped,
+    } = segmenter
         .segment_from_rgba(&canvas, 300)
         .expect("Single isolated document segmentation must succeed");
 
+    assert_eq!(dropped, DroppedRegions::default());
     assert_eq!(subdocs.len(), 1);
     let doc = &subdocs[0];
     assert_eq!(doc.identity.reading_order_index, 0);
@@ -132,11 +140,16 @@ fn test_segment_fallback_to_canvas_when_no_subdocs_detected() {
         ..Default::default()
     });
 
-    let subdocs = segmenter
+    let Segmentation {
+        documents: subdocs,
+        dropped,
+    } = segmenter
         .segment_from_rgba(&canvas, 300)
         .expect("Fallback segmentation must succeed");
 
     // Falls back gracefully to treating the full canvas as a single document instance
+    // and nothing is lost with it
+    assert_eq!(dropped, DroppedRegions::default());
     assert_eq!(subdocs.len(), 1);
     assert_eq!(subdocs[0].width, 150);
     assert_eq!(subdocs[0].height, 150);
@@ -164,9 +177,140 @@ fn test_segment_from_document_source(
         ..Default::default()
     });
 
-    let subdocs = segmenter
+    let Segmentation {
+        documents: subdocs,
+        dropped,
+    } = segmenter
         .segment_from_source(&source)
         .expect("Segment from DocumentSource must succeed");
 
-    assert!(!subdocs.is_empty());
+    assert_eq!((subdocs.len(), dropped.total()), (3, 0));
+}
+
+/// Cuts a dark photo of 1000 x 1000 pixels with these bright cards `(x, y, width, height)` on it.
+fn segment_cards(cards: &[(u32, u32, u32, u32)], config: SegmentationConfig) -> Segmentation {
+    let mut canvas = RgbaImage::from_pixel(1000, 1000, Rgba([30, 30, 35, 255]));
+    for &(x, y, width, height) in cards {
+        draw_document_card(&mut canvas, x, y, width, height, 240);
+    }
+    MultiDocumentSegmenter::new(SegmentationConfig {
+        scan_optical_codes: false,
+        preprocess_subdocs: false,
+        ..config
+    })
+    .segment_from_rgba(&canvas, 300)
+    .expect("segmentation")
+}
+
+#[rstest]
+#[case::one_to_eight((600, 50, 110, 880))]
+#[case::one_to_fifteen((600, 50, 60, 900))]
+#[case::one_to_twenty_four((600, 10, 40, 960))]
+#[case::lying_on_its_side((50, 800, 900, 60))]
+fn a_long_receipt_is_kept_beside_a_normal_one(#[case] long: (u32, u32, u32, u32)) {
+    let normal = (100, 100, 300, 500);
+    let segmentation = segment_cards(&[normal, long], SegmentationConfig::default());
+    let sizes: Vec<_> = segmentation
+        .documents
+        .iter()
+        .map(|document| (document.width, document.height))
+        .collect();
+    assert_eq!(sizes.len(), 2, "{sizes:?}");
+    assert!(sizes.contains(&(300, 500)) && sizes.contains(&(long.2, long.3)));
+    assert_eq!(segmentation.dropped, DroppedRegions::default());
+}
+
+#[rstest]
+#[case::small(
+    &[(100, 100, 300, 500), (600, 100, 60, 60), (800, 100, 50, 80)],
+    SegmentationConfig::default(),
+    DroppedRegions { too_small: 2, largest: Some((50, 80)), ..Default::default() },
+    ["2 regions were left out: they are too small", "the largest has 50 x 80 pixels"]
+)]
+#[case::narrow(
+    &[(100, 100, 300, 500), (600, 10, 30, 980)],
+    SegmentationConfig::default(),
+    DroppedRegions { wrong_shape: 1, largest: Some((30, 980)), ..Default::default() },
+    ["1 region was left out: it is too narrow or too flat for a document, or a long strip without text", "the largest has 30 x 980 pixels"]
+)]
+fn dropped_regions_are_counted_with_the_reason(
+    #[case] cards: &[(u32, u32, u32, u32)],
+    #[case] config: SegmentationConfig,
+    #[case] dropped: DroppedRegions,
+    #[case] reasons: [&str; 2],
+) {
+    let segmentation = segment_cards(cards, config);
+    assert_eq!(segmentation.documents.len(), 1);
+    assert_eq!(segmentation.dropped, dropped);
+    assert_eq!(segmentation.dropped.reasons(), reasons);
+}
+
+/// A bright table is no document. A page is one, however large it is.
+#[rstest]
+#[case::blank(false, 1)]
+#[case::printed(true, 2)]
+fn a_large_region_is_kept_if_it_is_printed(#[case] is_printed: bool, #[case] documents: usize) {
+    let mut canvas = RgbaImage::from_pixel(1000, 1000, Rgba([30, 30, 35, 255]));
+    draw_document_card(&mut canvas, 100, 800, 300, 150, 240);
+    if is_printed {
+        draw_document_card(&mut canvas, 0, 0, 1000, 700, 240);
+    } else {
+        let table = RgbaImage::from_pixel(1000, 700, Rgba([240; 4]));
+        image::imageops::replace(&mut canvas, &table, 0, 0);
+    }
+    let config = SegmentationConfig {
+        max_area_ratio: 0.5,
+        ..Default::default()
+    };
+    let segmentation = MultiDocumentSegmenter::new(config)
+        .segment_from_rgba(&canvas, 300)
+        .expect("segmentation");
+    assert_eq!(segmentation.documents.len(), documents);
+    let reasons = segmentation.dropped.reasons();
+    let expected = [
+        "1 region was left out: it covers almost the whole picture",
+        "the largest has 1000 x 700 pixels",
+    ];
+    assert_eq!(
+        reasons,
+        if is_printed {
+            &expected[..0]
+        } else {
+            &expected
+        }
+    );
+}
+
+#[test]
+fn more_documents_than_the_limit_are_counted() {
+    let cards: Vec<_> = (0..35)
+        .map(|i| (10 + 140 * (i % 7), 10 + 190 * (i / 7), 120, 170))
+        .collect();
+    let segmentation = segment_cards(&cards, SegmentationConfig::default());
+    assert_eq!(segmentation.documents.len(), 32);
+    assert_eq!(segmentation.dropped.over_limit, 3);
+    assert_eq!(segmentation.dropped.total(), 3);
+    assert_eq!(
+        segmentation.dropped.reasons(),
+        [
+            "3 regions were left out: only the 32 largest are kept",
+            "the largest has 120 x 170 pixels"
+        ]
+    );
+}
+
+/// Dust, and what lies within a document that was kept, is no loss.
+#[test]
+fn specks_and_parts_of_a_kept_document_are_not_counted() {
+    let mut canvas = RgbaImage::from_pixel(1000, 1000, Rgba([30, 30, 35, 255]));
+    draw_document_card(&mut canvas, 100, 100, 300, 500, 240);
+    // A white field in a dark frame, printed on the document.
+    draw_document_card(&mut canvas, 150, 200, 100, 100, 20);
+    draw_document_card(&mut canvas, 160, 210, 80, 80, 240);
+    canvas.put_pixel(700, 700, Rgba([255; 4]));
+    let segmentation = MultiDocumentSegmenter::default()
+        .segment_from_rgba(&canvas, 300)
+        .expect("segmentation");
+    assert_eq!(segmentation.documents.len(), 1);
+    assert_eq!(segmentation.dropped, DroppedRegions::default());
 }

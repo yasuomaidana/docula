@@ -4,7 +4,7 @@ Multi-shot document reconstruction (several photos of one document into one page
 
 ## Key types
 
-`DocumentReconstructor`, `ReconstructionConfig`, `StitchMode`, `RegistrationMethod`, `MultiDocumentSegmenter`, `SegmentationConfig`
+`DocumentReconstructor`, `ReconstructionConfig`, `StitchMode`, `RegistrationMethod`, `MultiDocumentSegmenter`, `SegmentationConfig`, `Segmentation`, `DroppedRegions`
 
 ## Specification
 

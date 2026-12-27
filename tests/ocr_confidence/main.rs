@@ -1,6 +1,7 @@
 //! What the reviewer relies on: text that was read with doubt sends the document to a person, whatever the
 //! model made of it. Every model answer here is valid.
 
+mod batch;
 #[path = "../common/mod.rs"]
 mod common;
 mod every_path;
