@@ -164,10 +164,14 @@ quantity, unit price, amount), subtotal, taxes, total, folio and date. Amounts a
 (`fair_split::Scaled`), never floating point. A row that fits no rule comes back in `unparsed` with a reason. When a rule
 could either read more or be wrong, it reads less:
 
-- **Every character of a row with an amount** is understood, or the row is unparsed: digits, a sign or a bracket beside the
-  amount (`$ 1 234.50`, `- 5.00`, `-EUR 5,00`), and damaged amounts (`7.O0`, `(5.00)`) anywhere on the receipt, also below
-  the total. Amounts need exactly two decimals, and groups of digits are not joined. Phone numbers, dates, card
-  numbers and tax tables in a footer are recognised; an unknown cell with a small number (`Juárez | 120`) is reported.
+- **A row with a readable amount** is unparsed when a digit, a sign or a bracket beside the amount or at the edge of its
+  label is not understood (`$ 1 234.50`, `- 5.00`, `-EUR 5,00`, `-TOTAL | 5.00`). Amounts need exactly two decimals, and
+  groups of digits are not joined. Labels of a total are known phrases (`TOTAL A PAGAR`, `IMPORTE TOTAL`, `TOTAL M.N.`).
+- **A row without a readable amount, outside the items,** is unparsed when it holds a digit, or a sign or a currency beside a
+  cell, unless each number is recognised: date, time (with a label, a date, seconds or "pm"), phone, receipt, till, table
+  or authorisation number behind its label, tax number, card ending, address, web or mail address, number of articles,
+  tax rate, a period of days, amount in words, bar code. There is no list of damaged forms. The price is that unknown
+  footers with a number (`Bomba 4`, `Personas: 2`) go to a person.
 - **A name that ends in a number** (`Refresco 600 | 18.00`) is an item only when the items make the total exactly.
 - **Quantities** need a times sign (`2 x Pan`) or a unit price that multiplies to the amount within half a cent.
   Otherwise the number stays in the description ("7 Up", "2X4 Madera"). A name above its price line
@@ -175,11 +179,12 @@ could either read more or be wrong, it reads less:
 - **The line directly above the first item** is returned as unparsed, because it may be the start of a long name, unless it
   is a table heading, has a date, a time or a receipt number, or the item starts with its own quantity other than one, multiplies
   out and the receipt balances. A receipt without a heading is therefore often reviewed.
-- **`reconcile()`** compares the sums to the cent. `Balanced` also needs every row that shows an amount, readable or not, to be
-  understood, and every tax to be added to the items or proven to be included: by the subtotal, by the printed rate on the
-  whole total, or by the printed base and rate (`IVA 16% | 100.00 | 16.00`) when only a part of the items is taxed.
-  Otherwise the result is `TaxNotProven`. Rows without any trace of an amount do not change the result, but
-  `needs_review` reports them.
+  The rule for unknown numbers holds for that line in every case.
+- **`reconcile()`** compares the sums to the cent. `Balanced` also needs that no unparsed row may show an amount, and that
+  every tax is added to the items or proven to be included: by the subtotal, by the printed rate on the whole total, or
+  by the printed base and rate (`IVA 16% | 100.00 | 16.00`) when only a part of the items is taxed. Otherwise the result is
+  `TaxNotProven`. A row of a tax table is taken for a repeated tax only when it names the same tax, or none and exactly
+  one tax has its rate and amount. Rows with `NoAmount` do not change the result, but `needs_review` reports them.
 
 `needs_review(min_confidence)` combines all of this with the confidence of the amounts.
 
@@ -193,8 +198,9 @@ even be one of the header (`Tienda La Esquina` / `2 x 15.50  31.00`).
 
 Also unnoticed, because the numbers fit together: the same misreading in an item and the total (`10,000` cut to `10,00` in
 both); a wrong payment or change; a tax with a label damaged beyond recognition and no rate, which becomes an item; a line
-above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; and a quantity
-without a printed unit price (`3 x Pan  15.00`).
+above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; a quantity
+without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless or behind such a label (`Orden | 120`,
+`7:00` after a date); and an article or a discount outside the items of which only words were read.
 
 **Several photos of one receipt.** `level_spans()` numbers every picture as page 0. Set `page_index` of each photo's spans to
 its place in the order before joining them. Stitch overlapping photos first: repeated rows are all counted, because
