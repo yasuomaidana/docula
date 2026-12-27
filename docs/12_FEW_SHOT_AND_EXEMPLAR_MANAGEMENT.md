@@ -132,6 +132,8 @@ If Stage 1 does not yield an exact match:
 
 ## 5. Exemplar Registration & Template Pairing
 
+`DoculaPipeline::load_exemplar_pool` refuses an example on which no text was read. An example with lines of low OCR confidence is accepted; `DoculaPipeline::exemplar_doubts` lists those lines, and `docula extract` prints them as warnings on stderr. Only the first page of an example is used.
+
 ### 5.1 Data Structures
 
 ```rust

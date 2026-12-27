@@ -82,7 +82,8 @@ impl NativeOcrEngine {
         self
     }
 
-    /// Reads every line of an image. Doubtful lines are returned with their low confidence, not dropped.
+    /// Reads the lines of an image. Doubtful lines are returned with their low confidence, not dropped. A region
+    /// that looks like text but gives no visible character is left out, and nothing reports it.
     ///
     /// # Errors
     /// [`OcrError::EmptyImage`] for an image without pixels, [`OcrError::InferenceFailure`] when a network fails.
@@ -105,8 +106,9 @@ impl NativeOcrEngine {
         if quad.height() <= UPRIGHT_RATIO * quad.width() {
             return Ok((glyphs, quad));
         }
-        // A tall region is a narrow character, or a line on its side: usually one that runs upwards, but a
-        // line that goes down steeply to the right leaves a region leaning the other way.
+        // A tall region is a narrow character, or a line on its side: usually one that runs upwards, so that
+        // is tried first. If the region leans the other way it can also be a line that goes down steeply to the
+        // right, so that is tried too.
         let mut best = (glyphs, quad);
         let down = (quad.slope() < 0.0).then(|| quad.turned_down());
         for turned in std::iter::once(quad.turned()).chain(down) {

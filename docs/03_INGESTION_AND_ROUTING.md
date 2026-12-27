@@ -96,6 +96,8 @@ pub fn evaluate_pdf_page(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> Pag
 }
 ```
 
+A page with invisible text (rendering mode `3 Tr`) and a picture is still routed as digital, with `PageRoute::BornDigital::is_searchable_scan` set: OCR software wrote that text, and the pipeline sends the page to review.
+
 ### 3.3 Fast-Path Spatial Extraction (`pdfsink-rs` / `pdf_oxide`)
 
 For born-digital pages:

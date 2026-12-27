@@ -11,7 +11,9 @@ cargo run -p docula-cli -- inspect --input invoice.pdf
 cargo run -p docula-cli -- codes   --input invoice.png
 ```
 
-- `extract` runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON.
+- `extract` runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON on stdout. It reads the **first page**
+  (slide, sheet) only. When a person should check the result, for example because there are more pages or text was read with
+  doubt, it says so on stderr with the reasons; the exit code is still 0.
 - `ocr-models download` and `ocr-models verify` fetch and check the OCR models that `extract` needs for scanned pages.
 - `inspect` reports PDF structure and whether each page is born-digital or scanned.
 - `codes` lists the QR codes and barcodes found, including financial payloads.

@@ -1,8 +1,8 @@
 # docula
 
-Sovereign, pure-Rust (zero-FFI) document intelligence: turn PDFs, scans, photos and office files into strongly typed, validated Rust structs.
+Sovereign document intelligence in Rust: turn PDFs, scans, photos and office files into strongly typed, validated Rust structs.
 
-You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has a local LLM fill in only what that schema allows. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`, so it builds wherever Rust builds.
+You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has a local LLM fill in only what that schema allows. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
 
 Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
@@ -98,12 +98,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+The pipeline reads the **first page** (or slide, or sheet) of a document only. `result.routed_to_triage` is true, with the reasons in `result.triage_reasons`, when a person should check the result: text read with doubt, no text at all, or pages that were not read. Details: [docs/13](docs/13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
+
 Tests swap in `docula::llm::MockLlmBackend::with_canned_response(json)` so the pipeline runs without model files; see [`tests/ergonomic_pipeline_tests.rs`](tests/ergonomic_pipeline_tests.rs).
 
 ### Command line
 
 ```bash
-cargo run -p docula-cli -- extract --input invoice.pdf --dpi 150
+cargo run -p docula-cli -- extract --input invoice.pdf --dpi 150   # first page only
 cargo run -p docula-cli -- inspect --input invoice.pdf   # born-digital or scanned?
 cargo run -p docula-cli -- codes   --input invoice.png   # QR codes and barcodes
 ```

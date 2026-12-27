@@ -42,7 +42,7 @@ It does not hold for anything larger. The same command without the feature flags
 
 | What is built | In the tree | Where it comes from |
 |---|---|---|
-| `docula-ocr` with default features | `cc` | `region-detector` -> `docula-preprocess` -> `pdf_oxide` -> `chrono` -> `iana-time-zone` -> `iana-time-zone-haiku`. Only a build for the Haiku operating system uses it |
+| `docula-ocr` with default features | `cc` | `region-detector` -> `docula-preprocess` -> `pdf_oxide` -> `chrono` -> `iana-time-zone` -> `iana-time-zone-haiku`. Only a build for the Haiku operating system uses it. `docula` and `docula-cli` have it too, through `chrono` |
 | `docula`, `docula-cli` | `cc`, on every platform | build dependency of `blake3`, through `embedag` and `docula-rag`. `embedag` sets blake3's feature `pure`, with which it compiles no C |
 | | `libsqlite3-sys`, `pq-sys` | bindings to the C libraries SQLite and libpq, through `diesel` and `docula-hitl` |
 | | `cc`, in WebAssembly builds | `sqlite-wasm-rs`, through `diesel` |
@@ -146,8 +146,11 @@ Known limits:
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
 - Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
-- A pipeline reads the first page only. A scan after it is reported for review; a later page with a text layer is not.
-- On a PDF page that has both a text layer and a picture, only the text layer is read, and nothing reports the picture.
+- A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review.
+- On a PDF page with a text layer, OCR does not run. If the text is invisible (`3 Tr`) and the page has a picture, it is
+  a scan with a text layer of unknown quality and goes to review. A picture beside **visible** text is not reported: the
+  text of a scan that carries a digital stamp of 10 or more characters is missing without a reason.
+- A region that looks like text but gives no visible character is left out, and nothing reports it.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
