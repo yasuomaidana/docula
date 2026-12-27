@@ -39,14 +39,21 @@ pub(super) fn street(words: &[Word]) -> Option<usize> {
     (is_street && is_house_number(number.text)).then_some(2)
 }
 
-/// `1912 Harvest Lane`
+/// `1912 Harvest Lane`, also with the number joined to the name.
 pub(super) fn street_with_number_first(words: &[Word]) -> Option<usize> {
     let cell = first_cell(words);
+    let first = cell.first()?.text;
+    let digits = first.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, joined) = first.split_at(digits);
+    let is_joined = joined.len() > 2 && joined.chars().all(char::is_alphabetic);
+    // One word of the name stands between the number and "Lane".
+    let name = if is_joined { 1 } else { 2 };
     let is_street = |word: &Word| STREETS_BEHIND.contains(&plain(word.text));
-    let end = cell.iter().skip(2).position(is_street)? + 3;
+    let end = cell.iter().skip(name).position(is_street)? + name + 1;
     let ends_there = end == cell.len() || cell[end - 1].text.ends_with(',');
     let is_name = !cell[1..end].iter().any(|word| may_be_number(word.text));
-    (is_house_number(cell[0].text) && is_name && ends_there).then_some(end)
+    let has_number = is_house_number(if is_joined { number } else { first });
+    (has_number && is_name && ends_there).then_some(end)
 }
 
 /// `York, NY 12210`

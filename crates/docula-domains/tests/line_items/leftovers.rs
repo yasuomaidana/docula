@@ -157,6 +157,7 @@ fn a_payment_without_an_amount_is_shown(#[case] row: &str) {
 #[case::street("Av. Benito Juárez 120, Col. Centro")]
 #[case::street_with_a_date("Calle 5 de Mayo 12")]
 #[case::american_street("1912 Harvest Lane")]
+#[case::american_street_joined("1912Harvest Lane")]
 #[case::american_town("New York, NY 12210")]
 #[case::german_street("Hauptstraße 12a")]
 #[case::mail("ventas24@tienda.mx")]
