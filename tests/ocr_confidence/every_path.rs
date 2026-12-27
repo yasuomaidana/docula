@@ -54,7 +54,7 @@ impl Entry {
             Self::Segment => pipeline
                 .segment_and_extract_batch(source, None)
                 .await
-                .map(|mut results| results.remove(0).1),
+                .map(|mut batch| batch.results.remove(0).1),
         }
     }
 }
@@ -68,7 +68,7 @@ fn span(text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32), confidence: f32) -> 
     }
 }
 
-fn clear(y: f32) -> SpatialSpan {
+pub(super) fn clear(y: f32) -> SpatialSpan {
     span("Acme", (0.05, y, 0.2, y + 0.03), 0.99)
 }
 

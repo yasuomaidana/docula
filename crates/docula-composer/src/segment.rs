@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::ComposerError;
+use crate::regions::{Region, SPECK_AREA, Segmentation, select};
+use crate::sheet::Labels;
 
 /// Deterministic identity fingerprint for a segmented sub-document instance.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +59,8 @@ pub struct SegmentationConfig {
     pub target_dpi: u32,
     pub scan_optical_codes: bool,
     pub preprocess_subdocs: bool,
+    /// Width divided by height, the smallest and the largest. Till receipts of 1:25 (80 mm by 2 m) are kept by
+    /// default; what is longer is more likely the edge of a table.
     pub aspect_ratio_range: (f64, f64),
     pub luminance_threshold: u8,
 }
@@ -69,7 +73,7 @@ impl Default for SegmentationConfig {
             target_dpi: 300,
             scan_optical_codes: true,
             preprocess_subdocs: true,
-            aspect_ratio_range: (0.15, 6.0),
+            aspect_ratio_range: (0.04, 25.0),
             luminance_threshold: 60,
         }
     }
@@ -100,14 +104,14 @@ impl MultiDocumentSegmenter {
     pub fn segment_from_buffer(
         &self,
         parent: &PageRasterBuffer,
-    ) -> Result<Vec<SegmentedSubDocument>, ComposerError> {
+    ) -> Result<Segmentation, ComposerError> {
         self.segment_from_rgba(&parent.image, self.config.target_dpi)
     }
 
     pub fn segment_from_source(
         &self,
         source: &DocumentSource,
-    ) -> Result<Vec<SegmentedSubDocument>, ComposerError> {
+    ) -> Result<Segmentation, ComposerError> {
         let buf = PageRasterBuffer::from_document_source(source, self.config.target_dpi).map_err(
             |e: PreprocessError| {
                 ComposerError::Fragment(format!("Failed to load source for segmentation: {e}"))
@@ -120,7 +124,7 @@ impl MultiDocumentSegmenter {
         &self,
         parent: &RgbaImage,
         dpi: u32,
-    ) -> Result<Vec<SegmentedSubDocument>, ComposerError> {
+    ) -> Result<Segmentation, ComposerError> {
         let (canvas_w, canvas_h) = parent.dimensions();
         if canvas_w == 0 || canvas_h == 0 {
             return Err(ComposerError::Fragment("Empty image canvas".to_string()));
@@ -129,25 +133,13 @@ impl MultiDocumentSegmenter {
         let canvas_area = f64::from(canvas_w) * f64::from(canvas_h);
         let min_area_px = (canvas_area * self.config.min_area_ratio) as u32;
 
-        let candidate_bboxes = self.detect_candidate_bboxes(parent, min_area_px.max(30));
+        let (regions, labels) = self.detect_regions(parent, min_area_px.max(SPECK_AREA));
+        let (regions, dropped) = select(regions, &labels, canvas_area, &self.config);
 
         let mut raw_subdocs = Vec::new();
-        for ((x_min, y_min, x_max, y_max), confidence) in candidate_bboxes {
-            let width = (x_max.saturating_sub(x_min) + 1).max(1);
-            let height = (y_max.saturating_sub(y_min) + 1).max(1);
-            let area = f64::from(width) * f64::from(height);
-            let area_ratio = area / canvas_area;
-
-            if area_ratio < self.config.min_area_ratio || area_ratio > self.config.max_area_ratio {
-                continue;
-            }
-
-            let aspect_ratio = f64::from(width) / f64::from(height);
-            if aspect_ratio < self.config.aspect_ratio_range.0
-                || aspect_ratio > self.config.aspect_ratio_range.1
-            {
-                continue;
-            }
+        for region in regions {
+            let (x_min, y_min, x_max, y_max) = region.corners;
+            let (width, height) = region.size();
 
             let quad: [(f64, f64); 4] = [
                 (f64::from(x_min), f64::from(y_min)),
@@ -174,7 +166,7 @@ impl MultiDocumentSegmenter {
             let bbox = BoundingBox::from_coords(norm_x0, norm_y0, norm_x1, norm_y1)
                 .map_err(|e| ComposerError::ImageError(e.to_string()))?;
 
-            raw_subdocs.push((bbox, quad, enhanced_img, confidence));
+            raw_subdocs.push((bbox, quad, enhanced_img, region.confidence));
         }
 
         if raw_subdocs.is_empty() {
@@ -220,7 +212,10 @@ impl MultiDocumentSegmenter {
             });
         }
 
-        Ok(results)
+        Ok(Segmentation {
+            documents: results,
+            dropped,
+        })
     }
 
     fn compute_subdoc_identity(
@@ -278,50 +273,59 @@ impl MultiDocumentSegmenter {
         })
     }
 
-    /// Boxes `(x_min, y_min, x_max, y_max)` of the bright regions of at least `min_area_px` pixels, largest
-    /// first and at most 32, each with the share of its box the region fills as confidence. When no region
-    /// is large enough, the outer contours of the mask are used instead.
-    fn detect_candidate_bboxes(
-        &self,
-        img: &RgbaImage,
-        min_area_px: u32,
-    ) -> Vec<((u32, u32, u32, u32), f64)> {
+    /// The bright regions of the picture without the specks, each with the share of its box that it fills as
+    /// confidence. One of fewer than `min_area_px` pixels is too small. When all are, the outer contours of the
+    /// mask are used instead: a bright frame has few pixels but encloses a document.
+    fn detect_regions(&self, img: &RgbaImage, min_area_px: u32) -> (Vec<Region>, Labels) {
         let mask = self.luminance_mask(img);
-        let (_, mut regions) = connected_components_with_stats(&mask, Connectivity::Eight);
-        regions.retain(|r| r.area >= min_area_px);
-        regions.sort_by_key(|r| std::cmp::Reverse(r.area));
-        regions.truncate(32);
-        if regions.is_empty() {
-            return Self::detect_candidate_bboxes_via_contours(&mask);
+        let (mut of_pixels, regions) = connected_components_with_stats(&mask, Connectivity::Eight);
+        // Specks are no regions. On dark leather they must not look like something that lies there.
+        for label in &mut of_pixels {
+            let region = label.checked_sub(1).map(|index| &regions[index as usize]);
+            if region.is_some_and(|region| region.area < SPECK_AREA) {
+                *label = 0;
+            }
         }
-        regions
+        let labels = Labels {
+            width: mask.width(),
+            of_pixels,
+        };
+        if regions.iter().all(|r| r.area < min_area_px) {
+            return (Self::detect_regions_via_contours(&mask), labels);
+        }
+        let regions = regions
             .iter()
-            .map(|r| {
+            .zip(1..)
+            .filter(|(r, _)| r.area >= SPECK_AREA)
+            .map(|(r, label)| {
                 let (left, top, width, height) = r.bbox;
                 let fill = f64::from(r.area) / (f64::from(width) * f64::from(height));
-                (
-                    (left, top, left + width - 1, top + height - 1),
-                    fill.clamp(0.0, 1.0),
-                )
+                Region {
+                    corners: (left, top, left + width - 1, top + height - 1),
+                    confidence: fill.clamp(0.0, 1.0),
+                    is_too_small: r.area < min_area_px,
+                    label: Some(label),
+                }
             })
-            .collect()
+            .collect();
+        (regions, labels)
     }
 
-    fn detect_candidate_bboxes_via_contours(mask: &GrayImage) -> Vec<((u32, u32, u32, u32), f64)> {
+    fn detect_regions_via_contours(mask: &GrayImage) -> Vec<Region> {
         find_contours(mask, Retrieval::External)
             .into_iter()
             .filter(|c| !c.is_hole && contour_area(&c.points) >= 50.0)
             .filter_map(|c| bounding_rect(&c.points))
-            .map(|(min_x, min_y, max_x, max_y)| {
-                (
-                    (
-                        min_x.max(0) as u32,
-                        min_y.max(0) as u32,
-                        max_x.max(0) as u32,
-                        max_y.max(0) as u32,
-                    ),
-                    0.80,
-                )
+            .map(|(min_x, min_y, max_x, max_y)| Region {
+                corners: (
+                    min_x.max(0) as u32,
+                    min_y.max(0) as u32,
+                    max_x.max(0) as u32,
+                    max_y.max(0) as u32,
+                ),
+                confidence: 0.80,
+                is_too_small: false,
+                label: None,
             })
             .collect()
     }

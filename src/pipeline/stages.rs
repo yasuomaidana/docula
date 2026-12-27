@@ -2,8 +2,8 @@
 
 use super::{DoculaPipeline, DoculaPipelineError, ExtractionResult};
 use docula_composer::{
-    DocumentReconstructor, MultiDocumentSegmenter, ReconstructedDocument, ReconstructionConfig,
-    SegmentationConfig, SegmentedSubDocument, SubDocumentIdentity,
+    DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter, ReconstructedDocument,
+    ReconstructionConfig, Segmentation, SegmentationConfig, SubDocumentIdentity,
 };
 use docula_core::DocumentSource;
 use docula_preprocess::PageRasterBuffer;
@@ -30,6 +30,17 @@ macro_rules! composer_stage {
     )+};
 }
 
+/// What [`DoculaPipeline::segment_and_extract_batch`] read of one picture.
+#[derive(Clone, Debug)]
+#[must_use]
+pub struct BatchExtraction<T> {
+    /// One entry for each document found, in reading order.
+    pub results: Vec<(SubDocumentIdentity, ExtractionResult<T>)>,
+    /// Regions of the picture that were not read. They do not send the results to review, because most are bright
+    /// spots; show [`DroppedRegions::reasons`] to whoever took the picture.
+    pub dropped: DroppedRegions,
+}
+
 impl DoculaPipeline {
     composer_stage! {
         /// **Stage 1 (Image Merging)**: Merges multiple overlapping page raster buffers into a unified reconstructed canvas.
@@ -40,10 +51,10 @@ impl DoculaPipeline {
             => DocumentReconstructor::reconstruct_from_sources -> ReconstructedDocument;
         /// **Stage 2 (Instance Segmentation)**: Detects, segments, perspective-rectifies, and fingerprints multiple sub-documents.
         segment_multi_documents(parent: &PageRasterBuffer, SegmentationConfig)
-            => MultiDocumentSegmenter::segment_from_buffer -> Vec<SegmentedSubDocument>;
+            => MultiDocumentSegmenter::segment_from_buffer -> Segmentation;
         /// **Stage 2 (Instance Segmentation)**: Detects, segments, perspective-rectifies, and fingerprints multiple sub-documents from source.
         segment_multi_document_source(source: &DocumentSource, SegmentationConfig)
-            => MultiDocumentSegmenter::segment_from_source -> Vec<SegmentedSubDocument>;
+            => MultiDocumentSegmenter::segment_from_source -> Segmentation;
     }
 
     /// **Stage 3 (Preprocessing)**: Applies a physical restoration filter chain to an in-memory page buffer.
@@ -98,22 +109,36 @@ impl DoculaPipeline {
     /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`. Only the first page of
     /// `source` is used; if it has more pages, every result goes to review.
     ///
-    /// Regions are dropped by size and shape (narrower than about 1:6.7, for example long till receipts), and only
-    /// the 32 largest are kept, without a reason.
+    /// Regions are dropped by size and shape (see [`SegmentationConfig`]), and only the 32 largest are kept.
+    /// [`BatchExtraction::dropped`] says how many were dropped and why.
+    ///
+    /// Documents are bright regions with something dark between them, so lay them apart on a dark ground:
+    /// - Receipts that touch or overlap are one document, unless a dark line, such as a shadow, separates them.
+    /// - Receipts on a bright table or sheet of paper are one document together with it. This is also so if each has a
+    ///   dark outline, because boxes printed on a form look the same.
+    /// - Receipts on a dark mat on a bright table are documents of their own, if the mat is seen around them by more than
+    ///   1 % of the picture (the square root of its pixels) and the table is bare. A table that fills the picture is
+    ///   counted in [`BatchExtraction::dropped`]. One that does not is a document too, and the receipts on it are read
+    ///   twice. A table with 20 or more small dark things on it, such as a dotted cloth, looks like a printed page and is
+    ///   one document with all that lies on it.
+    /// - Boxes and tables printed on a page belong to it. If the page has hardly any print outside of them, such as a
+    ///   blank form, this holds only for lines up to 1 % of the picture, on at least two sides of each table. With wider
+    ///   ones the cells are documents. So is a bright field in a dark band that runs up to the edge of the page.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,
         config: Option<SegmentationConfig>,
-    ) -> Result<Vec<(SubDocumentIdentity, ExtractionResult<T>)>, DoculaPipelineError>
+    ) -> Result<BatchExtraction<T>, DoculaPipelineError>
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
         // First, because it refuses what would fill the memory.
         let unread = self.unread_pages(source)?;
-        let subdocs = self.segment_multi_document_source(source, config)?;
-        let mut results = Vec::with_capacity(subdocs.len());
+        let Segmentation { documents, dropped } =
+            self.segment_multi_document_source(source, config)?;
+        let mut results = Vec::with_capacity(documents.len());
 
-        for subdoc in subdocs {
+        for subdoc in documents {
             let reading = self.read_buffer(subdoc.buffer, unread.clone())?;
             let ext = self
                 .extract_with_reading(&subdoc.identity.instance_id, reading)
@@ -121,6 +146,6 @@ impl DoculaPipeline {
             results.push((subdoc.identity, ext));
         }
 
-        Ok(results)
+        Ok(BatchExtraction { results, dropped })
     }
 }
