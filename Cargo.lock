@@ -1502,6 +1502,7 @@ dependencies = [
  "docula-schema",
  "docula-vision-codes",
  "image",
+ "lopdf",
  "pdf_oxide",
  "rstest",
  "rxing",

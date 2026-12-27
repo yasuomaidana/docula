@@ -56,6 +56,14 @@ impl TextLine {
         })
     }
 
+    /// The span that was read with the least confidence.
+    #[must_use]
+    pub fn weakest_span(&self) -> Option<&SpatialSpan> {
+        self.spans
+            .iter()
+            .min_by(|a, b| a.confidence.total_cmp(&b.confidence))
+    }
+
     /// Returns the baseline vertical center of the text line.
     #[must_use]
     pub fn vertical_center(&self) -> f32 {
@@ -182,6 +190,16 @@ impl SpatialLayoutMap {
         }
 
         output
+    }
+
+    /// Confidence of the most doubtful span; `None` for a layout without text.
+    #[must_use]
+    pub fn weakest_confidence(&self) -> Option<f32> {
+        self.lines
+            .iter()
+            .filter_map(TextLine::weakest_span)
+            .map(|span| span.confidence)
+            .min_by(f32::total_cmp)
     }
 
     /// Total number of reconstructed lines in the layout.

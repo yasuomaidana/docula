@@ -13,7 +13,7 @@ flowchart TD
         SerdeGate -->|Invalid| TriageQueue["Triage Review Queue"]
         SerdeGate -->|Valid| MathGate{"DocuValidate: Domain Rules (e.g. Subtotal + Tax == Total)"}
         MathGate -->|Failed| TriageQueue
-        MathGate -->|Valid| ConfGate{"Logits Token Confidence >= Threshold"}
+        MathGate -->|Valid| ConfGate{"Token and OCR Text Confidence >= Threshold"}
         ConfGate -->|Low Confidence| TriageQueue
         ConfGate -->|Passed| ProductionOut["Production Consumption (Downstream)"]
     end
@@ -60,7 +60,10 @@ flowchart TD
 Before presenting extracted data to downstream consumers, all outputs pass through deterministic verification:
 1. **Schema Invariant Enforcement**: Ensures types, required fields, and non-empty arrays match the Rust struct (`serde_json::from_str::<T>`).
 2. **Domain Integrity Validation (`DocuValidate`)**: Verifies arithmetic equations (e.g. $\sum \text{line\_items} == \text{subtotal}$, $\text{subtotal} + \text{tax} == \text{total}$ within $\pm \$0.05$ rounding tolerance) and cross-field constraints.
-3. **Logits Token Confidence**: If the lowest token probability or average sequence confidence drops below the threshold (default: $p < 0.85$), the document is routed to human triage.
+3. **Logits Token Confidence**: If the lowest token probability or average sequence confidence drops below the threshold (default: $p < 0.85$), the document is routed to human triage. The backends do not report token probabilities yet; until they do, a fixed value stands for the outcome of the validation (0.95 strict, 0.75 soft, 0.20 error).
+4. **Text Confidence**: Every line of the page whose OCR confidence is below the same threshold sends the document to triage, and the reason names the line, for example `Low OCR confidence on line "Total 72.50": "72.50" read at 0.30, required 0.85`. Any doubtful line counts, not only one that an extracted value seems to come from: the model does not say where a value came from, and a doubtful line can be the reason that a value is missing. Text from a file's own text layer has confidence 1.0. A page without any text or decoded code, and a scanned page after the first (only the first page is read), go to triage too.
+
+`ExtractionResult::confidence` is the lower of 3 and the most doubtful line of 4. `ValidationMode::Permissive` switches triage off.
 
 ### 3.2 Stage 2: Correction Triad Capture & Recursive Version DAG via `diesel-cte-ext`
 When a reviewer corrects an erroneous extraction, the correction is packaged as an immutable **Correction Triad**:

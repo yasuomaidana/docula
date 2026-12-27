@@ -1,5 +1,4 @@
 use docula::llm::MockLlmBackend;
-use docula::ocr::MockOcrEngine;
 use docula::preprocess::{PageRasterBuffer, VectorizedRegion, VisualRegion};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{BoundingBox, CropFormat, DoculaPipeline, DocumentSource, ImageCrop};
@@ -9,6 +8,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
 
 /// Merchant details.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -517,7 +520,7 @@ async fn test_end_to_end_invoice_example_pipeline_extraction(
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
 
     let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_ocr_engine(clear_text("East Repair Inc. Total 154.06"))
         .with_llm_backend(mock_llm)
         .build();
 

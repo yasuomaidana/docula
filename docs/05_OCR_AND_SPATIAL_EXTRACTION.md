@@ -86,7 +86,8 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
    read. Regions much taller than wide are also tried as text running upwards.
 3. **Confidence.** `OcrLine::confidence` is that of the *weakest glyph*. The usual mean hides one wrong digit in a
-   long line; it is available as `mean_confidence`.
+   long line; it is available as `mean_confidence`. In a pipeline a line below `min_token_confidence` (0.85) sends the
+   document to a person, see [docs/13](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
 4. **Tilt.** `OcrPage::level_spans()` returns the lines as if the page were level, which grouping into rows needs:
    on a page tilted by a few degrees a price can be a whole row higher than its item.
 
@@ -116,6 +117,8 @@ Known limits:
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
 - Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
+- A pipeline reads the first page only. A scan after it is reported for review; a later page with a text layer is not.
+- On a PDF page that has both a text layer and a picture, only the text layer is read, and nothing reports the picture.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 

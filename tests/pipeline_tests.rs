@@ -14,6 +14,10 @@ use std::sync::Arc;
 mod qr_image;
 use qr_image::bitmatrix_to_rgba;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 struct LineItem {
     description: String,
@@ -93,7 +97,7 @@ async fn test_pipeline_end_to_end_mock_success(create_test_image_source: Documen
 
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
     let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_ocr_engine(clear_text("Invoice INV-2026-001 Total 150.00"))
         .with_llm_backend(mock_llm)
         .build();
 

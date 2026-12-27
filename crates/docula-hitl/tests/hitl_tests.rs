@@ -93,6 +93,30 @@ fn test_low_confidence_routes_to_triage() {
 }
 
 #[test]
+fn doubtful_lines_name_the_row_and_the_part_in_doubt() {
+    let span = |text: &str, x: f32, y: f32, confidence: f32| {
+        let bbox = BoundingBox::from_coords_clamped(x, y, x + 0.2, y + 0.03);
+        SpatialSpan::with_clamped_confidence(text, bbox, 0, confidence)
+    };
+    let spans = vec![
+        span("Milk", 0.1, 0.1, 0.99),
+        span("1.00", 0.6, 0.1, 0.80),
+        span("Total", 0.1, 0.3, 0.85),
+        span("7.00", 0.6, 0.3, 0.40),
+        span("Thank you", 0.1, 0.5, 0.85),
+    ];
+    let layout = SpatialLayoutMap::from_spans(spans, (100, 100));
+    assert_eq!(
+        TriageGate::new(0.85).doubtful_lines(&layout),
+        [
+            r#"Low OCR confidence on line "Total 7.00": "7.00" read at 0.40, required 0.85"#,
+            r#"Low OCR confidence on line "Milk 1.00": "1.00" read at 0.80, required 0.85"#,
+        ]
+    );
+    assert!(TriageGate::new(0.4).doubtful_lines(&layout).is_empty());
+}
+
+#[test]
 fn test_triage_queue_fifo() {
     let queue = TriageQueue::new();
     assert_eq!(queue.pending_count(), 0);

@@ -77,6 +77,47 @@ impl TriageGate {
     }
 }
 
+impl TriageGate {
+    /// Most lines that [`TriageGate::doubtful_lines`] names one by one.
+    const MAX_NAMED_LINES: usize = 5;
+
+    /// One reason for each line of the page holding text that was read below the threshold, the most
+    /// doubtful first. A long list ends with the number of lines left out.
+    ///
+    /// Every line counts, not only those the extraction seems to use: the model does not say which line a
+    /// value came from, and a doubtful line can also be the reason that a value is missing.
+    #[must_use]
+    pub fn doubtful_lines(&self, layout: &SpatialLayoutMap) -> Vec<String> {
+        let mut doubtful: Vec<_> = layout
+            .lines
+            .iter()
+            .filter_map(|line| Some((line, line.weakest_span()?)))
+            .filter(|(_, span)| span.confidence < self.min_token_confidence)
+            .collect();
+        doubtful.sort_by(|(_, a), (_, b)| a.confidence.total_cmp(&b.confidence));
+        let mut reasons: Vec<String> = doubtful
+            .iter()
+            .take(Self::MAX_NAMED_LINES)
+            .map(|(line, span)| {
+                let row: Vec<&str> = line.text.split_whitespace().collect();
+                format!(
+                    "Low OCR confidence on line \"{}\": \"{}\" read at {:.2}, required {:.2}",
+                    row.join(" "),
+                    span.text.trim(),
+                    span.confidence,
+                    self.min_token_confidence
+                )
+            })
+            .collect();
+        match doubtful.len().saturating_sub(Self::MAX_NAMED_LINES) {
+            0 => {}
+            1 => reasons.push("Low OCR confidence on 1 more line".to_string()),
+            more => reasons.push(format!("Low OCR confidence on {more} more lines")),
+        }
+        reasons
+    }
+}
+
 /// An extraction item queued for human specialist review.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TriageItem {

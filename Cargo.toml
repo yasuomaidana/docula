@@ -64,6 +64,7 @@ tempfile = "3.27.0"
 pdf_oxide = { version = "0.3", features = ["rendering"] }
 tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
 rxing = "0.9.3"
+lopdf = "0.45"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 zip = { version = "9.1.2", default-features = false, features = ["deflate"] }
 chrono = { version = "0.4", features = ["serde"] }

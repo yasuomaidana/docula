@@ -20,6 +20,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 /// Enum representing the candidate's reason for leaving a position.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -517,7 +521,7 @@ async fn test_handwritten_application_itemized_table_extraction(fixture_applicat
     let canned_json = serde_json::to_string(&expected_itemized).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
     let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_ocr_engine(clear_text("Full Name: Jane Doe"))
         .with_llm_backend(mock_llm)
         .build();
 

@@ -5,6 +5,10 @@ use image::{ExtendedColorType, ImageEncoder, Rgba, RgbaImage, codecs::png::PngEn
 use rstest::{fixture, rstest};
 use std::sync::Arc;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 docula_model! {
     pub struct CustomBillWithFallback {
         pub vendor: String,
@@ -67,7 +71,7 @@ async fn test_pipeline_strict_vs_soft_modes(create_test_image_source: DocumentSo
 
     let mock_llm_valid = Arc::new(MockLlmBackend::with_canned_response(valid_json));
     let pipeline_strict = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_ocr_engine(clear_text("Acme Global Total 90.00"))
         .with_llm_backend(mock_llm_valid)
         .build();
 
