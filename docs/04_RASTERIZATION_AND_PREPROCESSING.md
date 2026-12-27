@@ -142,7 +142,7 @@ traces, and most lie on a dark or a bright table; the grey levels are those of t
 | 30 | 0, now 136 of 151 | 0, now 17 of 57 |
 
 Of the photographed ones that are not right one is turned wrongly, the others stay as they are. Another threshold would find
-few of them: on the pages used for choosing, the best of seven thresholds for each page levelled 147 of 209 with print 40 to
+few of them: on the pages used for choosing, the best of seven thresholds for each page levelled 148 of 209 with print 40 to
 60 levels from the paper, the rule 128. On a table with strong stripes the filter can follow the stripes: 9 of 62 tilted
 pages end at a wrong angle.
 
