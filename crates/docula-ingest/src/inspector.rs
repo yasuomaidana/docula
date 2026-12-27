@@ -2,7 +2,8 @@ use crate::error::IngestError;
 use crate::types::RouterConfig;
 use docula_core::{BoundingBox, SpatialSpan};
 use lopdf::content::Content;
-use lopdf::{Document, Object, ObjectId};
+use lopdf::{Document, Encoding, Object, ObjectId};
+use std::collections::BTreeMap;
 
 /// Internal evaluation details for a single PDF page.
 #[derive(Debug, Clone)]
@@ -17,7 +18,7 @@ pub struct PageInspection {
     pub is_tounicode_corrupted: bool,
     /// Whether the page contains embedded raster images.
     pub has_images: bool,
-    /// Whether the page has an image and invisible text: a scan with the text layer of some OCR software.
+    /// Whether the page has an image and invisible characters: a scan with the text layer of some OCR software.
     pub is_searchable_scan: bool,
     /// Extracted spatial text spans for born-digital routing.
     pub spatial_spans: Vec<SpatialSpan>,
@@ -53,7 +54,7 @@ impl PdfInspector {
             .unwrap_or_else(|_| Content { operations: vec![] });
         let has_images = Self::inspect_embedded_images(doc, page_id)
             || content.operations.iter().any(|op| op.operator == "BI");
-        let is_searchable_scan = has_images && Self::has_invisible_text(&content);
+        let is_searchable_scan = has_images && Self::has_invisible_text(doc, page_id, &content);
 
         // 3. Extract digital text and check text quality
         let (has_valid_text, extracted_text) =
@@ -185,25 +186,66 @@ impl PdfInspector {
         })
     }
 
-    /// Whether text is written in rendering mode 3, neither filled nor stroked. The mode is part of the
-    /// graphics state that `q` saves and `Q` restores.
-    fn has_invisible_text(content: &Content) -> bool {
+    /// Whether characters, not only blanks, are written in rendering mode 3, neither filled nor stroked. Mode and
+    /// font are part of the graphics state that `q` saves and `Q` restores.
+    fn has_invisible_text(doc: &Document, page_id: ObjectId, content: &Content) -> bool {
         const INVISIBLE: f32 = 3.0;
-        let mut mode = 0.0;
+        let fonts = doc.get_page_fonts(page_id).unwrap_or_default();
+        let encodings: BTreeMap<_, _> = fonts
+            .into_iter()
+            .filter_map(|(name, font)| Some((name, font.get_font_encoding(doc).ok()?)))
+            .collect();
+        let mut state = (0.0, None);
         let mut saved = Vec::new();
         for op in &content.operations {
+            let operand = op.operands.first();
             match op.operator.as_str() {
-                "q" => saved.push(mode),
-                "Q" => mode = saved.pop().unwrap_or(0.0),
-                "Tr" => {
-                    let operand = op.operands.first();
-                    mode = operand.and_then(|o| o.as_float().ok()).unwrap_or(0.0);
+                "q" => saved.push(state),
+                "Q" => state = saved.pop().unwrap_or((0.0, None)),
+                "Tr" => state.0 = operand.and_then(|o| o.as_float().ok()).unwrap_or(0.0),
+                "Tf" => {
+                    let name = operand.and_then(|o| o.as_name().ok());
+                    state.1 = name.and_then(|name| encodings.get(name));
                 }
-                "Tj" | "TJ" | "'" | "\"" if mode == INVISIBLE => return true,
+                "Tj" | "TJ" | "'" | "\"" if state.0 == INVISIBLE => {
+                    // The text is the last operand; `"` has two numbers before it.
+                    let text = op.operands.last();
+                    if text.is_some_and(|text| Self::holds_character(text, state.1)) {
+                        return true;
+                    }
+                }
                 _ => {}
             }
         }
         false
+    }
+
+    /// Whether the string, or a string of the array, has a character that is not a blank. Text that cannot be
+    /// decoded counts as characters.
+    fn holds_character(text: &Object, encoding: Option<&Encoding>) -> bool {
+        let is_blank = |c: char| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(
+                    c,
+                    '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}'
+                )
+        };
+        match text {
+            Object::Array(parts) => parts.iter().any(|p| Self::holds_character(p, encoding)),
+            Object::String(bytes, _) if !bytes.is_empty() => {
+                // An encoding of one byte per character leaves out bytes it does not know, so each is decoded alone.
+                let size = match encoding {
+                    Some(Encoding::UnicodeMapEncoding(_)) => bytes.len(),
+                    _ => 1,
+                };
+                let decode = |part| Document::decode_text(encoding?, part).ok();
+                bytes.chunks(size).any(|part| {
+                    decode(part).is_none_or(|text| text.is_empty() || !text.chars().all(is_blank))
+                })
+            }
+            _ => false,
+        }
     }
 
     /// Extracts text and evaluates character counts and replacement character ratios.

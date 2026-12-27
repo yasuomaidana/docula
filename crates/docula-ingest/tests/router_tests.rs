@@ -317,7 +317,25 @@ fn pdf_with_operators(content: &str, image_in: &ImageIn) -> Vec<u8> {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
         "Encoding" => "WinAnsiEncoding",
     };
-    let mut resources = dictionary! { "Font" => dictionary! { "F1" => font } };
+    // Two-byte codes as in embedded subsets: 0003 is the space and 0020 an "A".
+    let codes =
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /X def\n\
+        1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
+        2 beginbfchar\n<0003> <0020>\n<0020> <0041>\nendbfchar\n\
+        endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n";
+    let codes = doc.add_object(Stream::new(dictionary! {}, codes.to_vec()));
+    let subset = dictionary! {
+        "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "ABCDEF+Arial",
+        "Encoding" => "Identity-H", "ToUnicode" => codes,
+    };
+    let named = dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ABCDEF+Scan",
+        "Encoding" => dictionary! {
+            "Type" => "Encoding", "Differences" => vec![1.into(), Object::Name(b"g17".to_vec())],
+        },
+    };
+    let mut resources =
+        dictionary! { "Font" => dictionary! { "F1" => font, "F2" => subset, "F3" => named } };
     if !matches!(image_in, ImageIn::Nowhere) {
         resources.set("XObject", dictionary! { "X" => x_object });
     }
@@ -382,6 +400,41 @@ fn pdf_with_operators(content: &str, image_in: &ImageIn) -> Vec<u8> {
     "BT /F1 9 Tf 3 Tr 0 Tr (Acme invoice 72.50) Tj ET /X Do",
     ImageIn::Page,
     false
+)]
+#[case::blanks_beside_a_logo(
+    "BT /F1 9 Tf 3 Tr (  ) Tj [( ) -9 (\\240)] TJ 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::blanks_then_invisible_text(
+    "BT /F1 9 Tf 3 Tr ( ) Tj 1 0 (Acme invoice 72.50) \" ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::blank_in_the_code_of_the_font(
+    "BT /F2 9 Tf 3 Tr <0003> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::letter_in_the_code_of_the_font(
+    "BT /F2 9 Tf 3 Tr <00030020> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::font_restored(
+    "BT /F2 9 Tf q /F1 9 Tf Q 3 Tr <0003> Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    false
+)]
+#[case::blanks_and_a_glyph_without_a_known_name(
+    "BT /F3 9 Tf 3 Tr ( \\001 ) Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
+)]
+#[case::unknown_font(
+    "BT /F9 9 Tf 3 Tr (#) Tj /F1 9 Tf 0 Tr (Acme invoice 72.50) Tj ET /X Do",
+    ImageIn::Page,
+    true
 )]
 fn a_searchable_scan_has_invisible_text_and_an_image(
     #[case] content: &str,
