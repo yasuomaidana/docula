@@ -117,8 +117,8 @@ pub struct RouterConfig {
     pub default_dpi: u32,
     /// Maximum allowed ratio of replacement characters (`\u{FFFD}`) before routing to OCR.
     pub max_replacement_char_ratio: f32,
-    /// From this share of the page on, 0.0 to 1.0, pictures may hold its content. A till receipt scanned on an A4
-    /// page covers a quarter of it; a logo stays below a tenth.
+    /// From this share of the page on, 0.0 to 1.0, pictures may hold its content. A receipt of 80 by 100 mm covers an
+    /// eighth of an A4 page; most logos stay below a tenth. A smaller picture is never read and never reported.
     pub min_picture_share: f32,
     /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
     /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
@@ -132,7 +132,7 @@ impl Default for RouterConfig {
             min_text_chars: 10,
             default_dpi: 300,
             max_replacement_char_ratio: 0.15,
-            min_picture_share: 0.15,
+            min_picture_share: 0.10,
             min_chars_on_picture: 250,
         }
     }

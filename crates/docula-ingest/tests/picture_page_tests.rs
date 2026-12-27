@@ -161,6 +161,22 @@ fn a_graphics_state_ends_with_the_next_one() {
     assert_eq!(reads(&bytes, RouterConfig::default()), Reads::TextOfAScan);
 }
 
+/// A receipt of 80 mm by 100 mm is an eighth of an A4 page.
+#[rstest]
+#[case::small_receipt("", "q 227 0 0 284 180 300 cm /X Do Q", Reads::Picture)]
+#[case::wide_logo("", "q 300 0 0 100 150 740 cm /X Do Q", Reads::Text)]
+#[case::pale_watermark("/ca 0.1", "/G gs q 400 0 0 400 100 200 cm /X Do Q", Reads::Text)]
+#[case::strong_see_through("/ca 0.7", "/G gs q 400 0 0 400 100 200 cm /X Do Q", Reads::Picture)]
+fn a_picture_beside_one_line_of_text(
+    #[case] state: &str,
+    #[case] draw: &str,
+    #[case] expected: Reads,
+) {
+    let text = "BT /F1 10 Tf 40 700 Td (Expense receipt attached, see picture) Tj ET";
+    let bytes = page(&format!("{text} q {draw} Q"), &picture(""), state);
+    assert_eq!(reads(&bytes, RouterConfig::default()), expected);
+}
+
 #[test]
 fn the_amount_of_little_text_can_be_set() {
     let bytes = page(&format!("{FULL_PAGE} {STAMP}"), &picture(""), "");

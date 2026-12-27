@@ -145,7 +145,7 @@ impl DoculaPipeline {
     ///
     /// A scanned page with a little digital text on it, such as a stamp, is read by OCR; one with hidden text goes to
     /// review. A picture beside a lot of digital text, such as a receipt pasted into a report, is not read, and
-    /// nothing says so.
+    /// nothing says so. The same holds for a picture that covers less than a tenth of the page, beside any text.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,
