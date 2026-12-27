@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
 mod common;
+use clear_text::clear_text;
 use common::{ocr_spans, page, png};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -274,6 +277,7 @@ async fn a_poisoned_one_off_is_never_retrieved_but_the_recurring_layout_is() {
             max_repair_attempts: 1,
             ..PipelineConfig::default()
         })
+        .with_ocr_engine(clear_text("Invoice"))
         .with_llm_backend(Arc::new(backend.clone()))
         .build()
         .with_configured_exemplars()

@@ -47,6 +47,6 @@ strip_non_storing_fields = true      # Exclude NonStored<T> fields from persiste
 # OCR
 # -----------------------------------------------------------------------------
 [ocr]
-# model_dir = "/opt/docula/models"   # Omit to use default assets
+# model_dir = "/opt/docula/models"   # OCR models; omit for $DOCULA_OCR_MODELS or the user cache directory
 dpi = 300
 default_languages = ["en"]

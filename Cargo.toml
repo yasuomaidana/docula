@@ -21,6 +21,10 @@ members = [
 [workspace.dependencies]
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
+# oxipix after v0.2.1, with `adaptive_threshold`, `resize_area`, an optional FFT and the Hough transform in chosen angle
+# steps (oxipix #101, #102, #119 and #120, together on the branch OXI-219-docula-pin, not released yet); crates pick their
+# own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "1123c3a749cfb7e1d0e732916c22bf11304157ed", default-features = false }
 
 [package]
 name = "docula"
@@ -52,12 +56,22 @@ async-trait = "0.1"
 tokio = { version = "1.43", features = ["rt", "macros"] }
 uuid = { version = "1.10", features = ["v7", "serde"] }
 
+[[test]]
+name = "native_receipts"
+path = "tests/native/receipts.rs"
+required-features = ["native-ocr"]
+
+[features]
+# Real OCR in native Rust, see docs/05. Models are fetched once with `docula ocr-models download`.
+native-ocr = ["docula-ocr/native-ocr"]
+
 [dev-dependencies]
 rstest = "0.28.0"
 tempfile = "3.27.0"
 pdf_oxide = { version = "0.3", features = ["rendering"] }
 tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
 rxing = "0.9.3"
+lopdf = "0.45"
 criterion = { version = "0.8.2", features = ["html_reports"] }
 zip = { version = "9.1.2", default-features = false, features = ["deflate"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -71,3 +85,7 @@ harness = false
 # released version once that lands in a release.
 [patch.crates-io]
 diesel-cte-ext = { git = "https://github.com/yasuomaidana/diesel-cte-ext", branch = "sync-features-without-diesel-async" }
+
+# The image kernels run over millions of pixels; without optimisation the tests on whole pages take minutes.
+[profile.dev.package.oxipix-imgproc]
+opt-level = 3

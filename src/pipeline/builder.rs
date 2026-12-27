@@ -6,7 +6,7 @@ use docula_exemplar::ExemplarPool;
 use docula_hitl::{TriageGate, TriageQueue};
 use docula_ingest::DocumentRouter;
 use docula_llm::{LlmBackend, MockLlmBackend};
-use docula_ocr::{MockOcrEngine, OcrEngine};
+use docula_ocr::{OcrEngine, UnconfiguredOcrEngine};
 use docula_preprocess::OfficeRasterizer;
 use docula_rag::RagRetriever;
 use docula_vision_codes::OpticalCodeDetector;
@@ -44,6 +44,8 @@ impl DoculaPipelineBuilder {
         self
     }
 
+    /// The engine that reads pages without a text layer. Without one, such a page is an error
+    /// ([`docula_ocr::OcrError::NotConfigured`]).
     #[must_use]
     pub fn with_ocr_engine(mut self, ocr_engine: Arc<dyn OcrEngine>) -> Self {
         self.ocr_engine = Some(ocr_engine);
@@ -94,7 +96,7 @@ impl DoculaPipelineBuilder {
             office_rasterizer: OfficeRasterizer::new(),
             ocr_engine: self
                 .ocr_engine
-                .unwrap_or_else(|| Arc::new(MockOcrEngine::new())),
+                .unwrap_or_else(|| Arc::new(UnconfiguredOcrEngine)),
             code_detector: OpticalCodeDetector::new(),
             compliance_redactor: self.compliance_redactor.unwrap_or_default(),
             exemplar_pool: self.exemplar_pool.unwrap_or_default(),

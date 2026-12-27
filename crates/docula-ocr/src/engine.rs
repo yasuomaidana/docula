@@ -1,11 +1,13 @@
-use crate::crnn::CrnnRecognizer;
-use crate::dbnet::DbNetDetector;
 use crate::error::OcrError;
 use docula_core::SpatialSpan;
-use docula_preprocess::PreprocessingFilterChain;
 use image::RgbaImage;
 
 /// Strategy trait for optical character recognition engines.
+///
+/// The confidence of each span decides whether a person checks the document, so it must be the engine's own
+/// doubt about that text, from 0.0 to 1.0. An engine without scores reports 0.0, not 1.0: then everything is
+/// checked. Text that could hardly be read is returned with a low confidence, not left out. In a pipeline, spans
+/// without visible text are ignored, and a confidence that is NaN or outside 0.0 to 1.0 counts as 0.0.
 pub trait OcrEngine: Send + Sync {
     /// Extracts spatial text spans and normalized coordinates from an image.
     ///
@@ -14,103 +16,26 @@ pub trait OcrEngine: Send + Sync {
     fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError>;
 }
 
-/// Neural multi-lingual OCR pipeline combining DBNet detection and CRNN recognition.
-pub struct NeuralOcrEngine {
-    detector: DbNetDetector,
-    recognizer: CrnnRecognizer,
-    preprocessor: Option<PreprocessingFilterChain>,
-}
+/// The engine of a pipeline that was given none: every call fails with [`OcrError::NotConfigured`].
+///
+/// An empty or invented text would look like a page that was read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnconfiguredOcrEngine;
 
-impl Default for NeuralOcrEngine {
-    fn default() -> Self {
-        Self::new()
+impl OcrEngine for UnconfiguredOcrEngine {
+    fn extract_spans(&self, _image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
+        Err(OcrError::NotConfigured)
     }
 }
 
-impl NeuralOcrEngine {
-    /// Creates a new `NeuralOcrEngine` with default detection and recognition settings.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            detector: DbNetDetector::default(),
-            recognizer: CrnnRecognizer::new(),
-            preprocessor: None,
-        }
-    }
-
-    /// Configures custom DBNet detection parameters.
-    #[must_use]
-    pub fn with_detector(mut self, detector: DbNetDetector) -> Self {
-        self.detector = detector;
-        self
-    }
-
-    /// Attaches an optional image preprocessing filter chain to clean and normalize images before OCR.
-    #[must_use]
-    pub fn with_filter_chain(mut self, preprocessor: PreprocessingFilterChain) -> Self {
-        self.preprocessor = Some(preprocessor);
-        self
-    }
-
-    /// Configures robust degraded document preprocessing mode for high-noise and poor-quality scans.
-    #[must_use]
-    pub fn with_degraded_document_mode(mut self) -> Self {
-        self.preprocessor = Some(PreprocessingFilterChain::robust_degraded_document_pipeline());
-        self
-    }
-
-    /// Returns a reference to the internal CRNN recognizer.
-    #[must_use]
-    pub const fn recognizer(&self) -> &CrnnRecognizer {
-        &self.recognizer
-    }
-
-    /// Returns a reference to the internal DBNet detector.
-    #[must_use]
-    pub const fn detector(&self) -> &DbNetDetector {
-        &self.detector
-    }
-
-    /// Returns a reference to the optional preprocessor filter chain.
-    #[must_use]
-    pub const fn preprocessor(&self) -> Option<&PreprocessingFilterChain> {
-        self.preprocessor.as_ref()
-    }
-}
-
-impl OcrEngine for NeuralOcrEngine {
-    fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
-        let (width, height) = image.dimensions();
-        if width == 0 || height == 0 {
-            return Err(OcrError::EmptyImage { width, height });
-        }
-
-        let preprocessed = if let Some(ref preprocessor) = self.preprocessor {
-            let mut img = image.clone();
-            preprocessor
-                .process(&mut img)
-                .map_err(|e| OcrError::Preprocessing(e.to_string()))?;
-            img
-        } else {
-            image.clone()
-        };
-
-        // 1. Text detection via DBNet
-        let boxes = self.detector.detect(&preprocessed)?;
-
-        // 2. Parallel character recognition via CRNN with Rayon
-        self.recognizer.recognize_batch(&preprocessed, &boxes, 0)
-    }
-}
-
-/// Deterministic mock OCR engine for hermetic test execution.
+/// Returns the spans it was given, whatever the image shows. For tests.
 #[derive(Clone, Debug, Default)]
 pub struct MockOcrEngine {
     spans: Vec<SpatialSpan>,
 }
 
 impl MockOcrEngine {
-    /// Creates an empty `MockOcrEngine` macro.
+    /// Creates a mock that finds no text.
     #[must_use]
     pub fn new() -> Self {
         Self { spans: Vec::new() }

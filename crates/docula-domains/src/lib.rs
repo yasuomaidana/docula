@@ -25,6 +25,11 @@ pub mod receipt;
 #[cfg(feature = "receipt")]
 pub use receipt::{ReceiptData, ReceiptItem};
 
+#[cfg(feature = "line-items")]
+pub mod line_items;
+#[cfg(feature = "line-items")]
+pub use line_items::{Money, ParsedReceipt, parse_receipt};
+
 #[cfg(feature = "logistics")]
 pub mod logistics;
 #[cfg(feature = "logistics")]

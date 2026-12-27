@@ -1,9 +1,11 @@
 use crate::error::IngestError;
+use crate::image_pages::page_count;
 use crate::inspector::PdfInspector;
+use crate::loading;
 use crate::office::OfficeInspector;
+use crate::page::PdfReader;
 use crate::types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
 use docula_core::DocumentSource;
-use lopdf::Document;
 use std::fs;
 
 /// Intelligent document routing orchestrator.
@@ -54,35 +56,21 @@ impl DocumentRouter {
             DocumentSource::OfficeBytes { .. } | DocumentSource::OfficePath { .. } => {
                 OfficeInspector::inspect_source(source)
             }
-            DocumentSource::ImageBytes { data, .. } => {
-                if data.is_empty() {
-                    return Err(IngestError::EmptyPayload);
-                }
-                Ok(DocumentRoutingReport::new(vec![PageRoute::NeedsOcr {
-                    page_index: 0,
-                    raster_job: RasterJob::new(0, self.config.default_dpi),
-                }]))
-            }
-            DocumentSource::ImagePath(path) => {
-                let metadata = fs::metadata(path)?;
-                if metadata.len() == 0 {
-                    return Err(IngestError::EmptyPayload);
-                }
-                Ok(DocumentRoutingReport::new(vec![PageRoute::NeedsOcr {
-                    page_index: 0,
-                    raster_job: RasterJob::new(0, self.config.default_dpi),
-                }]))
-            }
+            DocumentSource::ImageBytes { data, .. } => self.route_image(data),
+            DocumentSource::ImagePath(path) => self.route_image(&fs::read(path)?),
             DocumentSource::BatchImages(batch) => self.route_batch(batch.len()),
             DocumentSource::BatchFiles(paths) => self.route_batch(paths.len()),
         }
     }
 
-    /// Evaluates raw PDF bytes, traversing all pages and classifying routing dispositions.
-    ///
-    /// # Errors
-    /// Returns [`IngestError::EmptyPayload`] if bytes are empty.
-    /// Returns [`IngestError::ParseError`] if PDF binary format is invalid.
+    /// Routes an image file: every picture in it is a page that needs OCR.
+    fn route_image(&self, data: &[u8]) -> Result<DocumentRoutingReport, IngestError> {
+        if data.is_empty() {
+            return Err(IngestError::EmptyPayload);
+        }
+        self.route_batch(page_count(data))
+    }
+
     /// Routes a batch of `count` images or files, each page needing OCR.
     fn route_batch(&self, count: usize) -> Result<DocumentRoutingReport, IngestError> {
         if count == 0 {
@@ -97,14 +85,18 @@ impl DocumentRouter {
         Ok(DocumentRoutingReport::new(routes))
     }
 
+    /// Evaluates raw PDF bytes, traversing all pages and classifying routing dispositions.
+    ///
+    /// # Errors
+    /// Returns [`IngestError::EmptyPayload`] if bytes are empty.
+    /// Returns [`IngestError::ParseError`] if PDF binary format is invalid.
+    /// Returns [`IngestError::UnpacksTooLarge`] if the objects of the PDF would take too much memory.
     pub fn route_pdf_bytes(&self, bytes: &[u8]) -> Result<DocumentRoutingReport, IngestError> {
         if bytes.is_empty() {
             return Err(IngestError::EmptyPayload);
         }
 
-        let doc = Document::load_mem(bytes).map_err(|e| {
-            IngestError::ParseError(format!("Failed to load PDF memory stream: {e}"))
-        })?;
+        let doc = loading::load(bytes, self.config.max_unpacked_objects)?;
 
         let pages = doc.get_pages();
         if pages.is_empty() {
@@ -113,21 +105,24 @@ impl DocumentRouter {
             ));
         }
 
+        let mut reader = PdfReader::new(&doc);
         let mut routes = Vec::with_capacity(pages.len());
 
         for (page_idx, (&page_num, &page_id)) in pages.iter().enumerate() {
+            let page = (page_num, page_id);
             let inspection =
-                PdfInspector::inspect_page(&doc, page_idx, page_num, page_id, &self.config)?;
+                PdfInspector::inspect(&mut reader, &doc, page_idx, page, &self.config)?;
 
             let route = if inspection.is_tounicode_corrupted {
                 PageRoute::NeedsOcr {
                     page_index: page_idx,
                     raster_job: RasterJob::new(page_idx, self.config.default_dpi),
                 }
-            } else if inspection.has_valid_text {
+            } else if inspection.has_valid_text && !inspection.is_annotated_scan {
                 PageRoute::BornDigital {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,
+                    is_searchable_scan: inspection.is_searchable_scan,
                 }
             } else {
                 PageRoute::NeedsOcr {

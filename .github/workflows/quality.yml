@@ -60,9 +60,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/ci-scope.sh
 
-      - name: Clone sibling repository (embedag)
-        uses: ./.github/actions/sibling-repos
-        if: steps.scope.outputs.code == 'true'
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview

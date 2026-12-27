@@ -1,0 +1,290 @@
+//! What the engine read on a page.
+
+use super::geometry::Quad;
+use super::recognize::Glyph;
+use docula_core::{BoundingBox, SpatialSpan};
+
+/// Lines whose tilt is averaged around a line when a page is levelled.
+const TILT_NEIGHBOURS: usize = 7;
+/// Regions without a character count from this many pixels on, in both directions. On the fixtures, also shrunk to a
+/// sixth, blurred and faded, the smallest region that gave a character had 2.6 x 3.6 pixels.
+const MIN_UNREADABLE_SIDE: f32 = 2.0;
+
+/// A word of a line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OcrWord {
+    pub text: String,
+    /// Score of the least certain character.
+    pub confidence: f32,
+    /// Corners in image pixels, estimated from the character positions.
+    pub quad: Quad,
+}
+
+/// A line of text, or the part of a line up to a wide gap (a table cell, a price column).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OcrLine {
+    pub text: String,
+    /// Score of the least certain character, from 0 to 1. One doubtful digit makes a whole amount doubtful,
+    /// and an average over the line would hide it.
+    pub confidence: f32,
+    /// Mean score of the characters, the usual PP-OCR line score.
+    pub mean_confidence: f32,
+    /// Corners in image pixels.
+    pub quad: Quad,
+    pub words: Vec<OcrWord>,
+}
+
+impl OcrLine {
+    /// Builds a line from decoded characters; `None` when they hold no visible text.
+    pub(super) fn from_glyphs(glyphs: &[Glyph], quad: Quad) -> Option<Self> {
+        let words: Vec<OcrWord> = glyphs
+            .split(|glyph| glyph.text.trim().is_empty())
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                // Half a character on each side of the outermost centres.
+                let half = 0.5 / glyphs.len() as f32;
+                let from = (word[0].at - half).max(0.0);
+                let to = (word[word.len() - 1].at + half).min(1.0);
+                OcrWord {
+                    text: word.iter().map(|glyph| glyph.text.as_str()).collect(),
+                    confidence: weakest(word),
+                    quad: quad.slice(from, to),
+                }
+            })
+            .collect();
+        if words.is_empty() {
+            return None;
+        }
+        let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+        Some(Self {
+            text: text.join(" "),
+            confidence: weakest(glyphs),
+            mean_confidence: mean(glyphs),
+            quad,
+            words,
+        })
+    }
+}
+
+/// The lowest score. NaN counts as 0.0; `f32::min` alone would skip it.
+fn weakest(glyphs: &[Glyph]) -> f32 {
+    let scores = glyphs.iter().map(|glyph| glyph.score);
+    scores
+        .map(|score| if score.is_nan() { 0.0 } else { score })
+        .fold(1.0, f32::min)
+}
+
+pub(super) fn mean(glyphs: &[Glyph]) -> f32 {
+    if glyphs.is_empty() {
+        return 0.0;
+    }
+    glyphs.iter().map(|glyph| glyph.score).sum::<f32>() / glyphs.len() as f32
+}
+
+/// The text of one image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OcrPage {
+    /// Lines from top to bottom, then left to right, by their centres.
+    pub lines: Vec<OcrLine>,
+    /// Image width in pixels.
+    pub width: u32,
+    /// Image height in pixels.
+    pub height: u32,
+}
+
+impl OcrPage {
+    pub(super) fn new(mut lines: Vec<OcrLine>, (width, height): (u32, u32)) -> Self {
+        lines.sort_by(|a, b| {
+            let ((ax, ay), (bx, by)) = (a.quad.center(), b.quad.center());
+            ay.total_cmp(&by).then(ax.total_cmp(&bx))
+        });
+        Self {
+            lines,
+            width,
+            height,
+        }
+    }
+
+    /// One span per line, with its box in the image.
+    #[must_use]
+    pub fn spans(&self) -> Vec<SpatialSpan> {
+        let span = |line: &OcrLine| self.span(&line.text, line.confidence, &line.quad);
+        self.lines.iter().map(span).collect()
+    }
+
+    /// A span with the text U+FFFD and confidence 0 for every region that gave no visible character, except specks.
+    pub(super) fn unreadable_spans(&self, regions: &[Quad]) -> Vec<SpatialSpan> {
+        regions
+            .iter()
+            .filter(|quad| quad.width().min(quad.height()) >= MIN_UNREADABLE_SIDE)
+            .map(|quad| self.span("\u{FFFD}", 0.0, quad))
+            .collect()
+    }
+
+    /// One span per word, with its box in the image.
+    #[must_use]
+    pub fn word_spans(&self) -> Vec<SpatialSpan> {
+        self.lines
+            .iter()
+            .flat_map(|line| &line.words)
+            .map(|word| self.span(&word.text, word.confidence, &word.quad))
+            .collect()
+    }
+
+    /// One span per line, with the tilt of the page taken out, for code that groups spans into rows by height.
+    ///
+    /// On a tilted photograph the price of an item can sit level with the name of the next one. Each line is
+    /// moved along the tilt of the lines around it, as if the page had been turned level around its vertical
+    /// middle axis. The boxes no longer point at the pixels of the image; use [`OcrPage::spans`] for those,
+    /// which come in the same order.
+    ///
+    /// Crumpled or curled paper can still leave a column up to a row off, because its rows do not follow the
+    /// tilt of the text.
+    #[must_use]
+    pub fn level_spans(&self) -> Vec<SpatialSpan> {
+        let (width, height) = (self.width as f32, self.height as f32);
+        self.lines
+            .iter()
+            .map(|line| {
+                let (x, y) = line.quad.center();
+                let level = y - self.tilt_around(line) * (x - width / 2.0);
+                let (half_w, half_h) = (line.quad.width() / 2.0, line.quad.height() / 2.0);
+                let bbox = BoundingBox::from_coords_clamped(
+                    (x - half_w) / width,
+                    (level - half_h) / height,
+                    (x + half_w) / width,
+                    (level + half_h) / height,
+                );
+                SpatialSpan::with_clamped_confidence(&line.text, bbox, 0, line.confidence)
+            })
+            .collect()
+    }
+
+    /// Median slope of the lines nearest in height, weighted by their length: a long line shows the tilt
+    /// better than a two-digit number.
+    fn tilt_around(&self, line: &OcrLine) -> f32 {
+        let y = line.quad.center().1;
+        let mut near: Vec<&Quad> = self.lines.iter().map(|other| &other.quad).collect();
+        near.sort_by(|a, b| {
+            (a.center().1 - y)
+                .abs()
+                .total_cmp(&(b.center().1 - y).abs())
+        });
+        near.truncate(TILT_NEIGHBOURS);
+        near.sort_by(|a, b| a.slope().total_cmp(&b.slope()));
+        let half = near.iter().map(|quad| quad.width()).sum::<f32>() / 2.0;
+        let mut covered = 0.0;
+        near.iter()
+            .find(|quad| {
+                covered += quad.width();
+                covered >= half
+            })
+            .map_or(0.0, |quad| quad.slope())
+    }
+
+    fn span(&self, text: &str, confidence: f32, quad: &Quad) -> SpatialSpan {
+        let bbox = quad.bounding_box(self.width, self.height);
+        SpatialSpan::with_clamped_confidence(text, bbox, 0, confidence)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn glyphs(text: &str, scores: &[f32]) -> Vec<Glyph> {
+        let count = text.chars().count() as f32;
+        text.chars()
+            .zip(scores)
+            .enumerate()
+            .map(|(i, (c, score))| Glyph {
+                text: c.to_string(),
+                score: *score,
+                at: (i as f32 + 0.5) / count,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_character_without_a_score_makes_the_line_doubtful() {
+        assert_eq!(weakest(&glyphs("7.5", &[0.9, f32::NAN, 0.8])), 0.0);
+    }
+
+    /// A line of text `width` wide centred at `(x, y)`, on a page tilted by `slope`.
+    fn line(text: &str, x: f32, y: f32, width: f32, slope: f32) -> OcrLine {
+        let (dx, dy) = (width / 2.0, width / 2.0 * slope);
+        let quad = Quad([
+            (x - dx, y - dy - 8.0),
+            (x + dx, y + dy - 8.0),
+            (x + dx, y + dy + 8.0),
+            (x - dx, y - dy + 8.0),
+        ]);
+        OcrLine::from_glyphs(&glyphs(text, &vec![0.9; text.len()]), quad).expect("text")
+    }
+
+    #[test]
+    fn a_region_without_a_character_is_kept_unless_it_is_a_speck() {
+        let region = |width: f32, height: f32| {
+            Quad([
+                (20.0, 40.0),
+                (20.0 + width, 40.0),
+                (20.0 + width, 40.0 + height),
+                (20.0, 40.0 + height),
+            ])
+        };
+        let page = OcrPage::new(Vec::new(), (100, 100));
+        let regions = [region(1.0, 1.0), region(30.0, 1.0), region(3.0, 4.0)];
+        let spans = page.unreadable_spans(&regions);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(
+            (spans[0].text.as_str(), spans[0].confidence),
+            ("\u{FFFD}", 0.0)
+        );
+        assert!((spans[0].bbox.top_left.y - 0.4).abs() < 1e-6);
+        assert!(page.spans().is_empty());
+    }
+
+    #[test]
+    fn a_line_is_as_certain_as_its_weakest_character() {
+        let quad = Quad([(0.0, 0.0), (100.0, 0.0), (100.0, 10.0), (0.0, 10.0)]);
+        let read = OcrLine::from_glyphs(&glyphs("ab 7", &[1.0, 0.9, 1.0, 0.5]), quad);
+        let line = read.expect("text");
+        assert_eq!((line.text.as_str(), line.confidence), ("ab 7", 0.5));
+        assert!((line.mean_confidence - 0.85).abs() < 1e-6);
+        assert_eq!(
+            (line.words[0].text.as_str(), line.words[0].confidence),
+            ("ab", 0.9)
+        );
+        assert!((line.words[0].quad.0[1].0 - 50.0).abs() < 1e-3);
+        assert!((line.words[1].quad.0[0].0 - 75.0).abs() < 1e-3);
+        assert_eq!(OcrLine::from_glyphs(&glyphs("  ", &[1.0, 1.0]), quad), None);
+    }
+
+    #[test]
+    fn levelling_puts_a_price_back_on_the_row_of_its_item() {
+        // Rows are 20 pixels apart, but over 300 pixels the page rises by 60.
+        let slope = -0.2;
+        let row = |name: &str, price: &str, y: f32| {
+            [
+                line(name, 50.0, y, 90.0, slope),
+                line(price, 350.0, y + 300.0 * slope, 40.0, slope),
+            ]
+        };
+        let lines = [
+            row("milk", "1.00", 100.0),
+            row("eggs", "2.00", 120.0),
+            row("rice", "3.00", 140.0),
+        ];
+        let page = OcrPage::new(lines.into_iter().flatten().collect(), (400, 400));
+        let y_of = |spans: &[SpatialSpan], text: &str| {
+            let span = spans.iter().find(|s| s.text == text).expect("span");
+            span.bbox.centroid().y * 400.0
+        };
+        let level = page.level_spans();
+        for (name, price) in [("milk", "1.00"), ("eggs", "2.00"), ("rice", "3.00")] {
+            assert!((y_of(&level, name) - y_of(&level, price)).abs() < 1.0);
+            assert!((y_of(&page.spans(), name) - y_of(&page.spans(), price)).abs() > 50.0);
+        }
+        assert_eq!(page.word_spans().len(), 6);
+    }
+}

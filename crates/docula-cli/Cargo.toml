@@ -12,7 +12,7 @@ name = "docula"
 path = "src/main.rs"
 
 [dependencies]
-docula = { path = "../.." }
+docula = { path = "../..", features = ["native-ocr"] }
 clap = { version = "4.5", features = ["derive"] }
 tokio = { version = "1.43", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -28,3 +28,4 @@ pdf_oxide = { version = "0.3", features = ["rendering"] }
 assert_cmd = "2.0"
 predicates = "3.1"
 rxing = "0.9.3"
+lopdf = "0.45"

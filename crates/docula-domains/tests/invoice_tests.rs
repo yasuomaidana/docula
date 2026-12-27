@@ -160,11 +160,18 @@ fn test_invoice_sepa_epc_adapter(#[from(blank_invoice)] base: InvoiceData) {
 
 #[cfg(feature = "vision-codes")]
 #[rstest]
-fn test_invoice_sat_cfdi_adapter(#[from(blank_invoice)] base: InvoiceData) {
+#[case::keeps_a_known_currency("USD", "USD")]
+#[case::falls_back_to_mxn("", "MXN")]
+fn test_invoice_sat_cfdi_adapter(
+    #[from(blank_invoice)] base: InvoiceData,
+    #[case] currency: &str,
+    #[case] expected_currency: &str,
+) {
     use docula_vision_codes::types::MexicanSatCfdiPayload;
 
     let mut invoice = InvoiceData {
         vendor_name: "Empresa Mexicana SA de CV".to_string(),
+        currency: currency.to_string(),
         subtotal_amount: 1000.0,
         tax_amount: 160.0,
         ..base
@@ -179,7 +186,7 @@ fn test_invoice_sat_cfdi_adapter(#[from(blank_invoice)] base: InvoiceData) {
     };
 
     invoice.apply_sat_cfdi(&cfdi);
-    assert_eq!(invoice.currency, "MXN");
+    assert_eq!(invoice.currency, expected_currency);
     assert_eq!(invoice.total_amount, 1160.0);
     assert_eq!(invoice.vendor_tax_id, Some("AAA010101AAA".to_string()));
     assert_eq!(

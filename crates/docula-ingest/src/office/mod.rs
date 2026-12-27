@@ -77,6 +77,7 @@ pub(crate) fn born_digital_routes(
         .map(|(page_index, text_layer)| PageRoute::BornDigital {
             page_index,
             text_layer,
+            is_searchable_scan: false,
         })
         .collect()
 }

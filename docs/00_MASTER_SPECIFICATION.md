@@ -16,7 +16,7 @@ flowchart TD
         InputDoc["Raw Document (PDF / Image / Video / Batch)"]
         Ingest["Ingestion & Routing (lopdf / pdf_oxide)"]
         Preprocess["Pure-Rust Preprocessing & CV (oxipix / tiny-skia / image)"]
-        OCR["PP-OCRv6 DBNet & CRNN (rusto-rs / ocrs)"]
+        OCR["PP-OCRv6 small on rten"]
         Codes["Pure-Rust Optical Code Extraction: QR & 1D Barcodes (rxing)"]
         SpatialAgg["Spatial Layout Map & Reading-Order Aggregator"]
         Crops["Document Screenshots & Region Cropping Engine (oxipix)"]
@@ -58,7 +58,7 @@ flowchart TD
    - Deconstructs born-digital PDFs or rasterizes scanned documents via pure-Rust engines (`pdf_oxide`, `tiny-skia`).
    - Normalizes images using **`oxipix`** (pure-Rust OpenCV and FFmpeg alternative): Hough deskewing, Otsu/Bradley-Roth adaptive binarization, morphological filtering, and SIMD resizing.
    - Multi-photo camera captures are seamlessly stitched using `oxipix` pure-Rust FAST/ORB keypoints and RANSAC homography.
-   - Detects and recognizes text tokens across 50+ languages using PP-OCRv6 neural architectures (`rusto-rs`).
+   - Detects and recognizes text tokens in Latin and CJK scripts using PP-OCRv6 small on `rten`.
    - Slices full-page screenshots and spatial region-of-interest (ROI) image crops (`ImageCrop` for signatures, seals, logos, stamps) via `oxipix`.
    - Scans 1D and 2D optical barcodes/QR codes (`rxing`).
    - Clusters reading order into a unified 2D-aligned `SpatialLayoutMap` using the in-tree spatial clustering in `docula-ocr`.
@@ -81,10 +81,10 @@ flowchart TD
 
 | Component / Crate | Upstream Repository | Architectural Role in `docula` | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | crates.io | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
+| **`oxipix`** | [`oxipix`](https://github.com/yasuomaidana/oxipix) (git, after 0.2.1) | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
 | **`candle`** | [`huggingface/candle`](https://github.com/huggingface/candle) | Pure-Rust Hugging Face tensor and LLM inference engine. | 100% Pure Rust |
 | **`tract`** | [`sonos/tract`](https://github.com/sonos/tract) | Pure-Rust neural runtime engine. | 100% Pure Rust |
-| **`embedag_rag`** | [`embedag`](https://github.com/cool-japan/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
+| **`embedag_rag`** | [`embedag`](https://github.com/yasuomaidana/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |
 | **`oxrdf`** | [`oxigraph/oxrdf`](https://github.com/oxigraph/oxigraph/tree/main/lib/oxrdf) | RDF data model used by the in-memory Document Knowledge Graph. | 100% Pure Rust |
 | **`oxixml`** | [`cool-japan/oxixml`](https://github.com/cool-japan/oxixml) | Pure-Rust XML / XSD / Schematron / JSON-LD / SVG library for validating structured e-invoicing standards (Factur-X, ZUGFeRD, UBL 2.1). | 100% Pure Rust (`fail0 + Clippy0`) |
 | **`diesel-cte-ext`** | [`leynos/diesel-cte-ext`](https://github.com/leynos/diesel-cte-ext) | Recursive Common Table Expressions (CTEs) for Diesel (`RecursiveCTEExt`, `RecursiveParts`, `with_recursive`). Drives hierarchical document ASTs and HITL correction lineage DAGs. | 100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`) |
@@ -101,7 +101,7 @@ The technical specification is organized into the following single-responsibilit
 | **[02. Design Patterns & Architecture](02_DESIGN_PATTERNS_AND_ARCHITECTURE.md)** | Rust design patterns evaluation, crate topology, consumer integration & justification | docula monorepo design, diesel-cte-ext |
 | **[03. Ingestion and Intelligent Routing](03_INGESTION_AND_ROUTING.md)** | PDF parsing, text-vs-image routing, multi-file and multi-page batch handling | pdf_oxide, lopdf, image, rayon |
 | **[04. Rasterization and Preprocessing](04_RASTERIZATION_AND_PREPROCESSING.md)** | Pure-Rust PDF rendering (tiny-skia), image normalization, deskew, binarization, resizing | oxipix, pdf_oxide, image, tiny-skia |
-| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Multi-lingual text detection (DBNet) & recognition (CRNN), 50 languages, spatial mapping | rusto-rs (PP-OCRv6), ocrs, rayon |
+| **[05. OCR and Spatial Text Extraction](05_OCR_AND_SPATIAL_EXTRACTION.md)** | Text detection & recognition, spatial mapping, line items without a model | rten, PP-OCRv6 small |
 | **[06. LLM and Local/Embedded Backends](06_LLM_AND_LOCAL_EMBEDDED_BACKENDS.md)** | Modular LLM backend design, Cargo feature flags, local-first inference (`candle`, `tract`) | candle, tract, rig-core |
 | **[07. Structured Extraction and Constrained Decoding](07_STRUCTURED_EXTRACTION_AND_CONSTRAINED_DECODING.md)** | Compile-time schema extraction, logits processors, DFA token masking, self-repair loops | schemars, typedlm, serde, serde_json |
 | **[08. End-to-End Invoice Example](08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md)** | Complete Rust code walkthrough using InvoiceData, custom schemas, and multi-image processing | End-to-end integration and API consumption |
@@ -150,8 +150,7 @@ remote-openai    = ["rig-core/openai"]
 remote-ollama    = ["rig-core/ollama"]
 
 # OCR Engines
-ocr-multilingual = ["rusto-rs"]                       # PP-OCRv6 50-language engine
-ocr-latin-fast   = ["ocrs"]                           # Pure-Rust Latin OCR via RTen
+native-ocr       = ["docula-ocr/native-ocr"]          # PP-OCRv6 small on rten (what is free of C and C++: docs/05 section 2)
 ```
 
 ---

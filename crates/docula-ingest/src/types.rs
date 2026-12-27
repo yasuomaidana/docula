@@ -8,10 +8,15 @@ pub enum PageRoute {
     BornDigital {
         /// 0-indexed page number.
         page_index: usize,
-        /// Extracted spatial text spans with normalized coordinates $[0.0, 1.0]$.
+        /// Extracted spatial text spans with normalized coordinates $[0.0, 1.0]$. Text that is there but could not
+        /// be read is a span with U+FFFD and confidence 0, and so is a span with digits that can be one number or two;
+        /// the pipeline sends such a page to review.
         text_layer: Vec<SpatialSpan>,
+        /// The page has a picture and text nobody sees, because it is invisible or lies under the picture: a scan
+        /// whose text layer some OCR software added. How well that text matches the picture is not known.
+        is_searchable_scan: bool,
     },
-    /// Scanned page, corrupt font map, or image requiring rasterization and deep learning OCR.
+    /// Scanned page, also one with a little digital text on it (a stamp, a fax header, a signature), corrupt font map, or image requiring rasterization and deep learning OCR.
     NeedsOcr {
         /// 0-indexed page number.
         page_index: usize,
@@ -112,6 +117,17 @@ pub struct RouterConfig {
     pub default_dpi: u32,
     /// Maximum allowed ratio of replacement characters (`\u{FFFD}`) before routing to OCR.
     pub max_replacement_char_ratio: f32,
+    /// From this share of the page on, 0.0 to 1.0, pictures may hold its content. A receipt of 80 by 100 mm covers an
+    /// eighth of an A4 page; most logos stay below a tenth. A smaller picture is never read and never reported.
+    pub min_picture_share: f32,
+    /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
+    /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
+    /// and 148, 235 together, and a short invoice of one item has 289.
+    pub min_chars_on_picture: usize,
+    /// How many bytes the object streams of a PDF, which hold its fonts, pages and links, may unpack to. For each packed
+    /// byte 16 more are allowed, so that large files need no other setting. A file with more is refused with
+    /// [`IngestError::UnpacksTooLarge`](crate::IngestError::UnpacksTooLarge). Reading it can take 50 times as much memory.
+    pub max_unpacked_objects: usize,
 }
 
 impl Default for RouterConfig {
@@ -120,6 +136,9 @@ impl Default for RouterConfig {
             min_text_chars: 10,
             default_dpi: 300,
             max_replacement_char_ratio: 0.15,
+            min_picture_share: 0.10,
+            min_chars_on_picture: 250,
+            max_unpacked_objects: 4_000_000,
         }
     }
 }
@@ -143,6 +162,27 @@ impl RouterConfig {
     #[must_use]
     pub const fn with_max_replacement_char_ratio(mut self, ratio: f32) -> Self {
         self.max_replacement_char_ratio = ratio;
+        self
+    }
+
+    /// Configures the share of the page from which pictures may hold its content.
+    #[must_use]
+    pub const fn with_min_picture_share(mut self, share: f32) -> Self {
+        self.min_picture_share = share;
+        self
+    }
+
+    /// Configures the number of characters below which a page with that much picture is read by OCR.
+    #[must_use]
+    pub const fn with_min_chars_on_picture(mut self, chars: usize) -> Self {
+        self.min_chars_on_picture = chars;
+        self
+    }
+
+    /// Configures how many bytes the object streams of a PDF may unpack to.
+    #[must_use]
+    pub const fn with_max_unpacked_objects(mut self, bytes: usize) -> Self {
+        self.max_unpacked_objects = bytes;
         self
     }
 }

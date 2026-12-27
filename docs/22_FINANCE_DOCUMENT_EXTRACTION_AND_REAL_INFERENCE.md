@@ -12,7 +12,7 @@ Requested by: downstream personal-finance consumers (their reviews and specifica
 2. **The LLM backends are stubs.** `CandleBackend::generate_constrained` and `TractBackend::generate_constrained` ignore their prompts and return canned output or `"{}"` (the former `OxiLlamaBackend` was removed in DOCULA-46). The `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
 3. **Money is `f64`** in `ReceiptData`, `InvoiceData` and `BankStatementData`, and the validators compare with an epsilon.
 4. **CFDI support covers the QR URL only** (`MexicanSatCfdiPayload`). The `cfdi:Comprobante` XML is not parsed, even though `quick-xml` is already a dependency.
-5. **Portability:** `docula-rag` depends on `../../../embedag` through a relative path, and there is no mobile or wasm profile.
+5. **Portability:** there is no mobile or wasm profile.
 6. **Board hygiene:** Plane lists Milestones 9, 10 and 11 twice, with and without the crate suffix.
 7. **What already works and is valuable:** lopdf text extraction, CSV/XLSX/DOCX ingestion, rxing QR decoding with SEPA/CFDI-QR parsers, the domain validators, deskew/binarize filters, and BM25.
 
@@ -49,6 +49,8 @@ Every current `LlmBackend` returns canned output or `"{}"` (`docula-llm/src/cand
 *Unblocks extraction of photographed receipts in consumers.*
 
 ### DOC-1202: Wire the specified neural OCR backends (rusto-rs PP-OCRv6 primary, ocrs optional) into docula-ocr
+
+> **Implemented** with PP-OCRv6 small on `rten` instead of `rusto-rs`/`ocrs`; the comparison is in `docs/05` §2.1. Open: the CER on photographed Mexican receipts, for which there are no fixtures. The text below is the original request.
 
 `docs/05_OCR_AND_SPATIAL_EXTRACTION.md` §2 specifies `rusto-rs` (pure-Rust RapidOCR / PP-OCRv6 on MNN) as the primary engine and `ocrs` (RTen) as an optional one. Neither is a dependency today:
 - `DbNetDetector` is Otsu thresholding plus connected components.
@@ -116,6 +118,10 @@ A consumer highlights each extracted value on the image and records user correct
 
 ### DOC-1207: Deterministic line-item parser for Mexican thermal receipts
 
+> **Implemented** as `docula_domains::parse_receipt` (`docs/05` §3.3). Open: the field accuracy on fixtures of 5 chains, which do not exist yet. The text below is the original request.
+>
+> Libraries considered: `fair-split` (ours) provides the scaled integers and exact arithmetic, and is used. `chobo` (ours, private, not published) has ledger postings and nothing for receipts. Neither reads numbers from text; deciding whether `1,234` is a thousand depends on the rest of the document, so that part is OCR interpretation and stays here.
+
 Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layouts.
 
 **Request:** a heuristic parser that works on the OCR layout text. It should extract line items (qty, description, unit price, amount), subtotal, IVA/IEPS, total, folio and the date, with a confidence score, *before* falling back to the LLM. That way the AI-off profile still extracts receipts.
@@ -126,7 +132,7 @@ Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layo
 
 ### DOC-1208: Replace relative `../../../embedag` path dependency with optional git/workspace dependency
 
-`docula-rag` cannot build unless embedag sits next to it on disk, which breaks downstream consumers.
+`docula-rag` used a relative path to embedag, so it could not build on its own, which broke downstream consumers. It now uses an optional git dependency pinned to the embedag 0.2.1 commit, behind the `embedag-integration` feature. The lean build in the acceptance criteria needs the feature profile of DOC-1209.
 
 **Request:** make embedag an optional git dependency behind an `embedag` feature.
 

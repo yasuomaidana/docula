@@ -34,6 +34,7 @@ pub trait PromotionPolicy: Send + Sync {
             document_type: document_type.to_string(),
             layout_fingerprint: triad.metadata.layout_fingerprint,
             created_at_unix: triad.metadata.captured_at.timestamp().max(0) as u64,
+            is_searchable_scan: false,
         };
 
         Ok(TemplatePair {

@@ -1,15 +1,15 @@
 //! # docula
 //!
-//! Sovereign, pure-Rust zero-FFI document intelligence engine.
+//! Sovereign document intelligence engine in Rust.
 
 pub mod pipeline;
 
 pub use docula_compliance as compliance;
 pub use docula_composer as composer;
 pub use docula_composer::{
-    ComposerError, DocumentReconstructor, MultiDocumentSegmenter, PairwiseAlignment,
-    ReconstructedDocument, ReconstructionConfig, RegistrationMethod, SegmentationConfig,
-    SegmentedSubDocument, StitchMode, SubDocumentIdentity,
+    ComposerError, DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter,
+    PairwiseAlignment, ReconstructedDocument, ReconstructionConfig, RegistrationMethod,
+    Segmentation, SegmentationConfig, SegmentedSubDocument, StitchMode, SubDocumentIdentity,
 };
 pub use docula_core::*;
 pub use docula_domains as domains;
@@ -26,7 +26,9 @@ pub use docula_schema::{
     DocuValidate, ValidationError, ValidationMode, ValidationOutcome, Validator, docula_model,
 };
 pub use docula_vision_codes as vision_codes;
-pub use pipeline::{DoculaPipeline, DoculaPipelineBuilder, ExtractionResult, PipelineConfig};
+pub use pipeline::{
+    BatchExtraction, DoculaPipeline, DoculaPipelineBuilder, ExtractionResult, PipelineConfig,
+};
 
 #[cfg(test)]
 mod tests {

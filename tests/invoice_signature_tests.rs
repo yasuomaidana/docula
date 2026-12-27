@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 /// Merchant details.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Merchant {
@@ -515,7 +519,10 @@ async fn test_end_to_end_invoice_example_pipeline_extraction(
     let canned_json = serde_json::to_string_pretty(&expected_invoice).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
 
-    let pipeline = DoculaPipeline::builder().with_llm_backend(mock_llm).build();
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(clear_text("East Repair Inc. Total 154.06"))
+        .with_llm_backend(mock_llm)
+        .build();
 
     let source = DocumentSource::from_image_path(path);
     let result = pipeline

@@ -2,6 +2,9 @@ use crate::error::OcrError;
 use docula_core::{BoundingBox, Point, Polygon};
 use docula_preprocess::{compute_otsu_level, rgba_to_grayscale};
 use image::{GrayImage, RgbaImage};
+use oxipix::imgproc::arith::convert_scale;
+use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
+use oxipix::imgproc::threshold::threshold_binary;
 
 /// Detected text polygon and bounding box from the DBNet stage.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,11 +61,8 @@ impl DbNetDetector {
         let otsu = compute_otsu_level(&gray);
         let threshold = otsu.max(128);
 
-        let dark_count = gray.pixels().filter(|p| p[0] <= threshold).count();
-        let light_count = (width as usize * height as usize) - dark_count;
-        let text_is_dark = dark_count <= light_count;
-
-        let raw_boxes = self.extract_connected_components(&gray, threshold, text_is_dark);
+        let mask = Self::text_mask(&gray, threshold);
+        let raw_boxes = self.extract_connected_components(&mask);
         let merged_boxes = Self::merge_horizontal_boxes(raw_boxes, width, height);
 
         let mut detections = self.unclip_and_create_detections(merged_boxes, width, height);
@@ -71,138 +71,29 @@ impl DbNetDetector {
         Ok(detections)
     }
 
-    /// Extracts connected components exceeding minimum area threshold.
-    fn extract_connected_components(
-        &self,
-        gray: &GrayImage,
-        threshold: u8,
-        text_is_dark: bool,
-    ) -> Vec<(u32, u32, u32, u32, u32)> {
-        let (width, height) = gray.dimensions();
-        let mut visited = vec![false; (width as usize) * (height as usize)];
-        let mut raw_boxes = Vec::new();
-
-        for y in 0..height {
-            for x in 0..width {
-                if let Some(comp) =
-                    self.scan_component_at(gray, &mut visited, (x, y), threshold, text_is_dark)
-                {
-                    raw_boxes.push(comp);
-                }
-            }
-        }
-
-        raw_boxes
-    }
-
-    /// Checks if a pixel starts an unvisited foreground component and extracts it.
-    fn scan_component_at(
-        &self,
-        gray: &GrayImage,
-        visited: &mut [bool],
-        pos: (u32, u32),
-        threshold: u8,
-        text_is_dark: bool,
-    ) -> Option<(u32, u32, u32, u32, u32)> {
-        let (x, y) = pos;
-        let width = gray.width();
-        let idx = (y as usize) * (width as usize) + (x as usize);
-        if visited[idx] {
-            return None;
-        }
-
-        let val = gray.get_pixel(x, y)[0];
-        if !Self::is_foreground(val, threshold, text_is_dark) {
-            visited[idx] = true;
-            return None;
-        }
-
-        let comp = Self::flood_fill_component(gray, visited, pos, threshold, text_is_dark);
-        if comp.4 >= self.min_box_area {
-            Some(comp)
+    /// The text as a mask, 255 on text. Text is the rarer of the dark and the light pixels; a pixel at the
+    /// threshold itself belongs to either.
+    fn text_mask(gray: &GrayImage, threshold: u8) -> GrayImage {
+        let light = threshold_binary(gray, threshold);
+        let light_count = light.pixels().filter(|p| p[0] == u8::MAX).count();
+        if light_count * 2 >= light.as_raw().len() {
+            convert_scale(&light, -1.0, 255.0)
         } else {
-            None
+            threshold_binary(gray, threshold - 1)
         }
     }
 
-    /// Flood-fills a connected component starting at `pos`.
-    fn flood_fill_component(
-        gray: &GrayImage,
-        visited: &mut [bool],
-        pos: (u32, u32),
-        threshold: u8,
-        text_is_dark: bool,
-    ) -> (u32, u32, u32, u32, u32) {
-        let (x, y) = pos;
-        let width = gray.width();
-        let start_idx = (y as usize) * (width as usize) + (x as usize);
-        visited[start_idx] = true;
-
-        let mut comp_bounds = (x, y, x, y);
-        let mut pixel_count = 0u32;
-        let mut queue = vec![(x, y)];
-
-        while let Some((cx, cy)) = queue.pop() {
-            pixel_count += 1;
-            comp_bounds.0 = comp_bounds.0.min(cx);
-            comp_bounds.1 = comp_bounds.1.min(cy);
-            comp_bounds.2 = comp_bounds.2.max(cx);
-            comp_bounds.3 = comp_bounds.3.max(cy);
-
-            Self::visit_neighbors(gray, visited, &mut queue, (cx, cy), threshold, text_is_dark);
-        }
-
-        (
-            comp_bounds.0,
-            comp_bounds.1,
-            comp_bounds.2,
-            comp_bounds.3,
-            pixel_count,
-        )
-    }
-
-    /// Visits 4-connected neighbors and pushes unvisited foreground pixels to the queue.
-    fn visit_neighbors(
-        gray: &GrayImage,
-        visited: &mut [bool],
-        queue: &mut Vec<(u32, u32)>,
-        pos: (u32, u32),
-        threshold: u8,
-        text_is_dark: bool,
-    ) {
-        let (cx, cy) = pos;
-        let (width, height) = gray.dimensions();
-        let neighbors = [
-            (cx.wrapping_sub(1), cy, cx > 0),
-            (cx + 1, cy, cx + 1 < width),
-            (cx, cy.wrapping_sub(1), cy > 0),
-            (cx, cy + 1, cy + 1 < height),
-        ];
-
-        for (nx, ny, valid) in neighbors {
-            if !valid {
-                continue;
-            }
-            let n_idx = (ny as usize) * (width as usize) + (nx as usize);
-            if visited[n_idx] {
-                continue;
-            }
-            visited[n_idx] = true;
-            let n_val = gray.get_pixel(nx, ny)[0];
-            if Self::is_foreground(n_val, threshold, text_is_dark) {
-                queue.push((nx, ny));
-            }
-        }
-    }
-
-    /// Determines whether a pixel intensity represents foreground text.
-    #[inline]
-    fn is_foreground(val: u8, threshold: u8, text_is_dark: bool) -> bool {
-        if text_is_dark {
-            val <= threshold
-        } else {
-            val >= threshold
-        }
+    /// Boxes `(x0, y0, x1, y1)` of the 4-connected components that are large enough, in raster order.
+    fn extract_connected_components(&self, mask: &GrayImage) -> Vec<(u32, u32, u32, u32)> {
+        let (_, components) = connected_components_with_stats(mask, Connectivity::Four);
+        components
+            .iter()
+            .filter(|component| component.area >= self.min_box_area)
+            .map(|component| {
+                let (left, top, width, height) = component.bbox;
+                (left, top, left + width - 1, top + height - 1)
+            })
+            .collect()
     }
 
     /// Unclips merged boxes using Vatti expansion ratio and constructs polygonal detection objects.
@@ -256,7 +147,7 @@ impl DbNetDetector {
 
     /// Merges horizontally adjacent character bounding boxes into cohesive word/line segments.
     fn merge_horizontal_boxes(
-        mut boxes: Vec<(u32, u32, u32, u32, u32)>,
+        mut boxes: Vec<(u32, u32, u32, u32)>,
         _width: u32,
         _height: u32,
     ) -> Vec<(u32, u32, u32, u32)> {
@@ -268,7 +159,7 @@ impl DbNetDetector {
 
         let mut merged: Vec<(u32, u32, u32, u32)> = Vec::new();
 
-        for (x0, y0, x1, y1, _) in boxes {
+        for (x0, y0, x1, y1) in boxes {
             let mut was_merged = false;
 
             for m in &mut merged {

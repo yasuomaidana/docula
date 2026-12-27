@@ -399,7 +399,7 @@ pub struct SpatialSpan {
     pub bbox: BoundingBox,
     /// 0-indexed page number.
     pub page_index: usize,
-    /// Recognition or extraction confidence score $[0.0, 1.0]$.
+    /// Recognition or extraction confidence score $[0.0, 1.0]$; see [`SpatialSpan::known_confidence`].
     pub confidence: f32,
 }
 
@@ -425,7 +425,18 @@ impl SpatialSpan {
         })
     }
 
-    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$.
+    /// The confidence, or 0.0 when it is not a number between 0 and 1: such a score says nothing about the
+    /// text. Compare this value rather than the field, because every comparison with NaN is false.
+    #[must_use]
+    pub fn known_confidence(&self) -> f32 {
+        if (0.0..=1.0).contains(&self.confidence) {
+            self.confidence
+        } else {
+            0.0
+        }
+    }
+
+    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0.
     pub fn with_clamped_confidence(
         text: impl Into<String>,
         bbox: BoundingBox,
@@ -436,7 +447,11 @@ impl SpatialSpan {
             text: text.into(),
             bbox,
             page_index,
-            confidence: confidence.clamp(0.0, 1.0),
+            confidence: if confidence.is_nan() {
+                0.0
+            } else {
+                confidence.clamp(0.0, 1.0)
+            },
         }
     }
 }
