@@ -23,6 +23,9 @@ const EDGE_PER_CONTRAST: f32 = 1.8;
 const PRINT_RADIUS: u32 = 12;
 /// One in so many pixels is darker than the contrast of the print tells.
 const DARKEST_SHARE: u32 = 20;
+/// Fewer edge pixels than this say nothing: a few grains of the paper lie on one line by chance. A short line of print has
+/// more.
+const LEAST_EDGES: u32 = 1000;
 /// Tilts per degree that are tried.
 const STEPS: usize = 10;
 /// The first tilt tried is 45 degrees to the left, so this is the place of level among them.
@@ -165,6 +168,9 @@ fn print_contrast(gray: &GrayImage) -> f32 {
 
 /// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
 fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
+    if histogram(edges.as_raw())[255] < LEAST_EDGES {
+        return Ok(None);
+    }
     // Lines are named by their normal: that of a column leans like the page, that of a row by 90 degrees more. A page
     // shows its tilt in both, so their product tells how well a tilt fits.
     let columns = gathering(edges, 0.0)?;
@@ -312,7 +318,29 @@ mod tests {
     /// No picture of the working size is too large for the search. If it ever is, pages must not stay tilted unnoticed.
     #[test]
     fn a_failed_search_is_an_error() {
-        let edges = GrayImage::new(40_000, 1);
+        let edges = GrayImage::from_pixel(40_000, 1, image::Luma([255]));
         assert_eq!(tilt_of(&edges), Err(LineError::TooFine));
+    }
+
+    /// The outlines of a few grains of paper. By chance some of them lie on one line, which is no row of print.
+    #[test]
+    fn scattered_specks_have_no_direction() {
+        let mut state = 7u32;
+        let mut random = |most: u32| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state % most
+        };
+        for page in 0..150 {
+            let mut edges = GrayImage::new(500, 700);
+            for _ in 0..30 {
+                let (left, top) = (random(495), random(695));
+                for (x, y) in [(1, 0), (2, 0), (0, 1), (3, 1), (1, 2), (2, 2)] {
+                    edges.put_pixel(left + x, top + y, image::Luma([255]));
+                }
+            }
+            assert_eq!(tilt_of(&edges), Ok(None), "page {page}");
+        }
     }
 }
