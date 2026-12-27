@@ -76,7 +76,6 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let merged = self.merge_document_source(fragments, config)?;
         let doc_id = fragments
             .first()
             .map(|s| s.infer_document_id())
@@ -89,6 +88,8 @@ impl DoculaPipeline {
                 _ => format!("{page} of fragment {}", i + 1),
             }));
         }
+        // The router has refused what would fill the memory, so the fragments can be rendered.
+        let merged = self.merge_document_source(fragments, config)?;
         let reading = self.read_buffer(merged.buffer, unread)?;
         self.extract_with_reading(&doc_id, reading).await
     }
@@ -107,8 +108,9 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let subdocs = self.segment_multi_document_source(source, config)?;
+        // First, because it refuses what would fill the memory.
         let unread = self.unread_pages(source)?;
+        let subdocs = self.segment_multi_document_source(source, config)?;
         let mut results = Vec::with_capacity(subdocs.len());
 
         for subdoc in subdocs {

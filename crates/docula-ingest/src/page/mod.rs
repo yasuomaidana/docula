@@ -1,0 +1,138 @@
+//! Reads what a page draws: its content stream and the form XObjects it names.
+//!
+//! Nothing is left out in silence. A code without a known character, or an operand that is no text, becomes U+FFFD in
+//! its run; content that cannot be followed to its end, or only with more work than a file may ask for, makes the page
+//! incomplete. Only what nobody sees is left out: text beside the page and in layers that are off.
+
+mod budget;
+mod font;
+mod geometry;
+mod known;
+mod layers;
+mod lookup;
+mod reader;
+mod text;
+
+use geometry::{Rect, covered_share};
+use lookup::Ancestry;
+use lopdf::{Dictionary, Object, ObjectId};
+use reader::PageReader;
+use std::collections::HashSet;
+
+pub(crate) use known::PdfReader;
+pub(crate) use text::Run;
+
+/// So many comparisons of a picture with a run of text cost one unit.
+const COMPARISONS_PER_UNIT: usize = 8;
+
+/// What a page draws.
+#[derive(Debug, Default)]
+pub(crate) struct PageContent {
+    /// The text in the order in which it is painted.
+    pub runs: Vec<Run>,
+    pictures: Vec<Picture>,
+    pub has_inline_picture: bool,
+}
+
+#[derive(Debug)]
+struct Picture {
+    area: Rect,
+    /// Nothing below it can be seen.
+    is_opaque: bool,
+    /// How many runs of text were painted before it.
+    runs_below: usize,
+}
+
+impl PageContent {
+    /// The share of the page that pictures cover, from 0 to 1.
+    pub fn picture_share(&self) -> f32 {
+        covered_share(self.pictures.iter().map(|picture| picture.area))
+    }
+}
+
+impl<'a> PdfReader<'a> {
+    pub fn read_page(&mut self, page_id: ObjectId) -> PageContent {
+        PageReader::read(self, page_id)
+    }
+
+    /// Marks text as not visible that an opaque picture was painted over. If there are too many of both to compare,
+    /// the page counts as not read to its end.
+    pub fn hide_text_below_pictures(&mut self, content: &mut PageContent) {
+        for picture in content.pictures.iter().filter(|picture| picture.is_opaque) {
+            let runs = picture.runs_below.min(content.runs.len());
+            if !self.budget.spend(runs / COMPARISONS_PER_UNIT) {
+                content.runs.push(Run::of_unread_rest());
+                return;
+            }
+            for run in &mut content.runs[..runs] {
+                run.is_visible &= !picture.area.has_centre_of(run.area);
+            }
+        }
+    }
+
+    /// The fonts that the page can use. Of two with the same name it uses the first.
+    pub fn page_fonts(&mut self, page_id: ObjectId) -> Vec<&'a Dictionary> {
+        let mut names = HashSet::new();
+        self.page_entries(page_id, b"Font")
+            .into_iter()
+            .filter(|(name, _)| names.insert(*name))
+            .filter_map(|(_, font)| font.as_dict().ok())
+            .collect()
+    }
+
+    /// Whether the resources of the page, or of the forms in them, hold a picture.
+    pub fn has_picture(&mut self, page_id: ObjectId) -> bool {
+        let mut seen = HashSet::new();
+        let mut open = self.page_entries(page_id, b"XObject");
+        while let Some((_, object)) = open.pop() {
+            let Object::Stream(stream) = object else {
+                continue;
+            };
+            match stream.dict.get(b"Subtype").and_then(Object::as_name) {
+                Ok(b"Image") => return true,
+                Ok(b"Form") if seen.insert(std::ptr::from_ref(stream)) => {
+                    let own = lookup::dictionary(self.doc, &stream.dict, b"Resources");
+                    open.extend(own.map_or_else(Vec::new, |own| self.entries(own, b"XObject")));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// The names and objects of a category in the resources of the page, its own and inherited ones.
+    fn page_entries(&mut self, page_id: ObjectId, category: &[u8]) -> Vec<(&'a [u8], &'a Object)> {
+        let nodes = Ancestry::of(self.doc, page_id).resources(self.doc);
+        nodes
+            .into_iter()
+            .flat_map(|node| self.entries(node, category))
+            .collect()
+    }
+
+    fn entries(
+        &mut self,
+        resources: &'a Dictionary,
+        category: &[u8],
+    ) -> Vec<(&'a [u8], &'a Object)> {
+        let doc = self.doc;
+        let entries = lookup::dictionary(doc, resources, category);
+        let Some(entries) = entries.filter(|entries| self.budget.spend(entries.len())) else {
+            return Vec::new();
+        };
+        let object = |object: &'a Object| match object {
+            Object::Reference(id) => doc.objects.get(id),
+            object => Some(object),
+        };
+        entries
+            .iter()
+            .filter_map(|(name, entry)| Some((name.as_slice(), object(entry)?)))
+            .collect()
+    }
+
+    /// Whether a `/ToUnicode` entry is no map: missing, damaged, or something else.
+    pub fn is_damaged_map(&mut self, map: &'a Object) -> bool {
+        let map = self.doc.dereference(map).ok();
+        let map = map.and_then(|(_, map)| map.as_stream().ok());
+        map.is_none_or(|map| self.code_map(map).is_none())
+    }
+}
