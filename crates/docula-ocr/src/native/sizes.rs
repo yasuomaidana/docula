@@ -22,6 +22,8 @@ const MIN_HEIGHT: f32 = 0.17;
 ///
 /// Small digits are not higher than this.
 const SMALL: f32 = 0.78;
+/// No digit of the same font is as low as this beside another one.
+const VERY_SMALL: f32 = 0.62;
 /// Digits lower than this are not of the same size.
 const SAME_SIZE: f32 = 0.88;
 /// Digits stand on one line if their lower ends differ by less than this.
@@ -30,8 +32,6 @@ const LEVEL: f32 = 0.12;
 const RAISED: f32 = 0.2;
 /// The space around a digit is up to this, and a blank between words is wider.
 const WORD_GAP: f32 = 0.35;
-/// Digits further apart than this are two numbers, whatever was read.
-const MAX_GAP: f32 = 0.7;
 /// The space that a digit has on each side.
 const MARGIN: f32 = 0.1;
 /// Digits are not wider than this, in parts of their own height. Wider ones are two that touch, or low 0, 1 and 2 of a
@@ -107,6 +107,11 @@ fn is_amount_behind(glyphs: &[Glyph], at: usize) -> bool {
         .is_some_and(is_currency)
 }
 
+/// Small raised "00" that touch are read as this.
+fn is_degree(glyph: Option<&Glyph>) -> bool {
+    glyph.is_some_and(|glyph| matches!(glyph.text.as_str(), "°" | "º"))
+}
+
 /// Whether an amount without printed cents has not one mark for each of its digits: some touch, or were not read.
 fn has_lost_digits(marks: &[Mark], glyphs: &[Glyph]) -> bool {
     let of_number = |glyph: &Glyph| is_digit(glyph) || is_separator(glyph);
@@ -123,7 +128,7 @@ fn has_lost_digits(marks: &[Mark], glyphs: &[Glyph]) -> bool {
             digits > 1
                 && is_amount_behind(glyphs, place.start)
                 && !has_cents(run.iter().map(is_separator))
-                && printed.count() < digits
+                && (is_degree(glyphs.get(place.end)) || printed.count() < digits)
         })
 }
 
@@ -269,12 +274,13 @@ fn numbers(marks: &[Mark], glyphs: &[Glyph]) -> Vec<Range<usize>> {
         let between = glyphs.get(from + 1..to).unwrap_or_default();
         let is_of_number =
             |glyph: &Glyph| is_digit(glyph) || is_separator(glyph) || is_space(glyph);
-        let has_blank = between.iter().any(is_space);
-        let max_gap = if has_blank { WORD_GAP } else { MAX_GAP };
+        // Without a blank the network took them for one number, however far apart they are.
+        let is_read_apart = between.iter().any(is_space)
+            && b.left - a.right > WORD_GAP * a.height().max(b.height());
         is_digit(&glyphs[from])
             && is_digit(&glyphs[to])
             && between.iter().all(is_of_number)
-            && b.left - a.right <= max_gap * a.height().max(b.height())
+            && !is_read_apart
     };
     let mut start = 0;
     let mut numbers = Vec::new();
@@ -333,16 +339,14 @@ impl<'a> Number<'a> {
         between.is_some_and(|between| between.iter().any(is_separator))
     }
 
-    /// Whether cents were read behind a separator, so that no digit can be missing one.
+    /// Whether cents were read behind a separator, also where two digits touch.
     fn has_cents(&self) -> bool {
-        let (first, last) = (
-            self.digits[0].glyph,
-            self.digits[self.digits.len() - 1].glyph,
-        );
-        let read = first
-            .zip(last)
-            .and_then(|(first, last)| self.glyphs.get(first..=last));
-        read.is_some_and(|read| has_cents(read.iter().map(is_separator)))
+        let read = self.digits[0]
+            .glyph
+            .map_or(&[][..], |first| &self.glyphs[first..]);
+        let of_number = |glyph: &&Glyph| is_digit(glyph) || is_separator(glyph);
+        let end = read.iter().take_while(of_number).count();
+        has_cents(read[..end].iter().map(is_separator))
     }
 
     fn has_currency(&self) -> bool {
@@ -366,39 +370,44 @@ impl<'a> Number<'a> {
         } else {
             (at..count, behind, before)
         };
-        if !small.is_even || !large.is_even {
+        if !small.is_even || !large.is_even || self.has_separator_before(at) {
             return None;
         }
         // Two words that were read as one number.
         if self.gap(at) > WORD_GAP && small.height < SAME_SIZE * large.height {
             return Some(Change::To(run));
         }
-        if small.height > SMALL * large.height || self.has_separator_before(at) {
+        // Low ones in front are no cents, and they are common in fonts with old-style figures.
+        if is_first || small.height > SMALL * large.height {
             return None;
         }
         let rise = (large.bottom - small.bottom) / large.height;
-        // A single low digit on the line, or low ones in front, are not whole.
-        if rise < RAISED && (run.len() == 1 || is_first) {
+        let is_raised = rise >= RAISED;
+        // Low digits behind a deep one look raised in such a font: "750".
+        let may_be_low = !self.has_currency() && small.height > VERY_SMALL * large.height;
+        if run.len() == 1 && (!is_raised || may_be_low) {
             return None;
         }
-        let is_plain = (rise >= RAISED || rise.abs() <= LEVEL) && self.is_slim(run.clone());
-        if is_plain {
+        if (is_raised || rise.abs() <= LEVEL) && self.is_slim(run.clone()) {
             Some(Change::To(run))
         } else {
-            (!is_first && !self.has_cents()).then_some(Change::Unclear)
+            (!may_be_low && !self.has_cents()).then_some(Change::Unclear)
         }
     }
 
-    /// Whether the last two digits are smaller and higher than the others.
+    /// Whether the last two digits are smaller and higher than the others. Wide ones without a currency are low digits of a
+    /// font with old-style figures.
     fn has_raised_end(&self) -> bool {
         let Some(at) = self.digits.len().checked_sub(2).filter(|at| *at > 0) else {
             return false;
         };
         let before = self.group(0..at);
-        self.digits[at..].iter().all(|digit| {
-            before.bottom - digit.bottom > MARGIN * before.height
-                && digit.height() < SAME_SIZE * before.height
-        })
+        let is_slim = self.has_currency() || self.is_slim(at..self.digits.len());
+        is_slim
+            && self.digits[at..].iter().all(|digit| {
+                before.bottom - digit.bottom > MARGIN * before.height
+                    && digit.height() < SAME_SIZE * before.height
+            })
     }
 }
 
@@ -547,6 +556,7 @@ mod tests {
     #[case::raised_beside_a_deep_digit(&[("5", [30, 12, 24, 40]), ("0", [58, 12, 14, 24]), ("0", [76, 12, 14, 24])], 2)]
     #[case::wide_after_a_digit_of_its_kind(&[("2", [30, 12, 30, 40]), ("2", [64, 12, 16, 22]), ("5", [84, 12, 14, 22])], 2)]
     #[case::very_small(&[ONE, ("9", [46, 12, 8, 13]), ("9", [58, 12, 8, 13])], 2)]
+    #[case::two_words_far_apart(&[ONE, ("9", [80, 30, 14, 22]), ("9", [98, 30, 14, 22])], 2)]
     #[case::two_amounts(&[ONE, RAISED[0], ("-", [90, 30, 4, 4]), ("1", [110, 12, 12, 40]), ("5", [126, 12, 14, 22])], 4)]
     fn several_sizes(#[case] printed: &[Printed], #[case] parts: usize) {
         assert!(matches!(sizes(printed, 250), Sizes::Several(found) if found.len() == parts));
@@ -562,9 +572,13 @@ mod tests {
     #[case::one_size(&[ONE, ("5", [46, 13, 24, 39])], true)]
     #[case::separator_between(&[ONE, (".", [46, 46, 6, 6]), ("9", [56, 30, 14, 22])], true)]
     #[case::letters(&[("T", [30, 12, 20, 40]), ("o", [54, 30, 14, 22]), ("1", [90, 12, 12, 40]), ("2", [106, 12, 24, 40])], true)]
-    #[case::two_columns(&[ONE, ("9", [100, 30, 14, 22]), ("9", [118, 30, 14, 22])], true)]
+    #[case::old_style_low_last(&[("7", [30, 20, 24, 40]), ("5", [58, 20, 24, 40]), ("0", [86, 20, 22, 28])], true)]
+    #[case::old_style_low_first(&[("2", [30, 20, 22, 28]), ("4", [56, 20, 26, 40])], true)]
+    #[case::old_style_hundreds(&[("5", [30, 20, 24, 40]), ("0", [58, 20, 26, 28]), ("0", [88, 20, 26, 28])], true)]
     #[case::two_words(&[ONE, (" ", [50, 30, 1, 1]), ("5", [62, 22, 18, 30]), ("9", [84, 22, 18, 30])], true)]
     #[case::old_style_amount(&[("$", [6, 12, 20, 40]), ONE, ("3", [46, 20, 24, 40]), (".", [72, 46, 6, 6]), ("5", [82, 20, 24, 40]), ("0", [110, 20, 26, 28])], true)]
+    #[case::old_style_wide_point(&[("7", [30, 12, 24, 40]), (".", [60, 34, 6, 6]), ("1", [74, 12, 14, 28]), ("0", [92, 12, 26, 28])], true)]
+    #[case::cents_that_touch(&[("$", [2, 12, 20, 40]), ("4", [30, 12, 26, 40]), (".", [60, 46, 6, 6]), ("9", [72, 14, 40, 30]), ("9", [104, 0, 0, 0])], true)]
     #[case::old_style_date(&[("2", [30, 24, 26, 28]), ("7", [60, 24, 24, 38])], true)]
     #[case::a_creased_digit(&[ONE, ("5", [46, 28, 24, 24]), ("2", [74, 12, 24, 40])], true)]
     #[case::a_creased_digit_behind_a_comma(&[ONE, (",", [46, 40, 6, 16]), ("5", [56, 18, 14, 24]), ("0", [74, 18, 22, 38])], true)]
@@ -574,9 +588,11 @@ mod tests {
     #[case::faint_and_raised(&[ONE, ("2", [46, 12, 9, 12]), ("5", [59, 13, 10, 17])], false)]
     #[case::uneven_amount(&[("$", [6, 12, 20, 40]), ONE, ("5", [46, 12, 24, 40]), ("2", [74, 24, 24, 28])], false)]
     #[case::digits_that_touch(&[("$", [6, 12, 20, 40]), ONE, ("5", [46, 12, 24, 40]), ("2", [60, 0, 0, 0])], false)]
-    #[case::wide_ones(&[("1", [30, 12, 28, 40]), ("1", [62, 12, 20, 28]), ("1", [86, 12, 20, 28])], false)]
-    #[case::old_style_ones(&[("9", [30, 20, 24, 40]), ("1", [58, 20, 18, 28]), ("1", [80, 20, 18, 28])], false)]
-    #[case::old_style_zero(&[("9", [30, 12, 30, 40]), ("0", [64, 12, 24, 29])], false)]
+    #[case::zeros_read_as_a_degree(&[("$", [2, 12, 20, 40]), ONE, ("2", [46, 12, 24, 40]), ("°", [74, 12, 24, 20])], false)]
+    #[case::wide_ones(&[("$", [2, 12, 20, 40]), ("1", [30, 12, 28, 40]), ("1", [62, 12, 20, 28]), ("1", [86, 12, 20, 28])], false)]
+    #[case::old_style_ones(&[("9", [30, 20, 24, 40]), ("1", [58, 20, 18, 28]), ("1", [80, 20, 18, 28])], true)]
+    #[case::old_style_ones_behind_a_currency(&[("$", [2, 12, 20, 40]), ("9", [30, 20, 24, 40]), ("1", [58, 20, 18, 28]), ("1", [80, 20, 18, 28])], false)]
+    #[case::old_style_zero(&[("9", [30, 12, 30, 40]), ("0", [64, 12, 24, 29])], true)]
     #[case::digits_grown_together(&[ONE, ("9", [46, 12, 34, 20]), ("9", [46, 12, 34, 20])], false)]
     #[case::something_below(&[ONE, RAISED[0], RAISED[1], ("", [50, 38, 24, 16])], false)]
     fn other_lines(#[case] printed: &[Printed], #[case] is_one: bool) {
