@@ -1638,11 +1638,16 @@ version = "0.1.0"
 dependencies = [
  "csv",
  "docula-core",
+ "gif",
+ "image-webp",
  "lopdf",
+ "png",
  "quick-xml",
  "rstest",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
+ "tiff",
  "zip",
 ]
 

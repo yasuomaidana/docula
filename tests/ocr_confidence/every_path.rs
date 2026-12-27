@@ -10,6 +10,9 @@ use std::path::Path;
 #[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
 mod zip_fixture;
 
+#[path = "../../crates/docula-ingest/tests/common/image_fixture.rs"]
+mod image_fixture;
+
 const IBAN: &str = "ES9121000418450200051332";
 
 /// The public functions that extract data from a document.
@@ -111,6 +114,36 @@ async fn unread_pages_are_seen_from_every_entry_point_that_gets_the_file(
     let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
     let result = entry.run(&pipeline, &source).await;
     assert!(reasons(&result).contains("page 2"), "{result:?}");
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+#[rstest]
+#[case::two_pages(image_fixture::tiff(2, 0))]
+#[case::damaged(image_fixture::tiff(1, 9_999_999))]
+#[case::endless(image_fixture::tiff(2, image_fixture::FIRST_PAGE))]
+#[tokio::test]
+async fn later_pages_of_a_tiff_are_reported(
+    #[values(
+        Entry::Process,
+        Entry::ProcessDocument,
+        Entry::Reconstruct,
+        Entry::Segment
+    )]
+    entry: Entry,
+    #[values(true, false)] from_file: bool,
+    #[case] data: Vec<u8>,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("scan.tiff");
+    std::fs::write(&path, &data).expect("tiff");
+    let source = if from_file {
+        DocumentSource::from_image_path(path)
+    } else {
+        DocumentSource::from_image_bytes(data, Some("tiff"))
+    };
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let result = entry.run(&pipeline, &source).await;
+    assert_eq!(reasons(&result), "1 page was not read: page 2");
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
 }
 

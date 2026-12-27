@@ -14,6 +14,7 @@
 //! - [`IngestError`]: Strongly typed ingestion error hierarchy.
 
 pub mod error;
+mod image_pages;
 pub mod inspector;
 pub mod office;
 pub mod router;
