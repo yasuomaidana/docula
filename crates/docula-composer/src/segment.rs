@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::ComposerError;
+use crate::joined::JoinedDocument;
 use crate::regions::{Region, SPECK_AREA, Segmentation, select};
 use crate::sheet::Labels;
 
@@ -93,6 +94,11 @@ impl Default for SegmentationConfig {
 /// - **Dim light:** paper has to be brighter than [`SegmentationConfig::luminance_threshold`]. What is darker is neither
 ///   found nor counted.
 ///
+/// - **Receipts that were not told apart:** on a table with grain or a pattern, receipts on a dark folder are one
+///   document if none of them has a few lines of legible text; so are receipts on a mat that is seen around them by
+///   less than 1 % of the picture. [`Segmentation::joined`] names each such document with the reason
+///   ([`JoinReason`](crate::JoinReason)).
+///
 /// A photo works best with the receipts flat and apart on something plain and dark, in good light.
 #[derive(Clone, Debug)]
 pub struct MultiDocumentSegmenter {
@@ -148,7 +154,7 @@ impl MultiDocumentSegmenter {
         let min_area_px = (canvas_area * self.config.min_area_ratio) as u32;
 
         let (regions, labels) = self.detect_regions(parent, min_area_px.max(SPECK_AREA));
-        let (regions, dropped) = select(regions, &labels, canvas_area, &self.config);
+        let (regions, dropped, whole) = select(regions, &labels, canvas_area, &self.config);
 
         let mut raw_subdocs = Vec::new();
         for region in regions {
@@ -180,7 +186,7 @@ impl MultiDocumentSegmenter {
             let bbox = BoundingBox::from_coords(norm_x0, norm_y0, norm_x1, norm_y1)
                 .map_err(|e| ComposerError::ImageError(e.to_string()))?;
 
-            raw_subdocs.push((bbox, quad, enhanced_img, region.confidence));
+            raw_subdocs.push((bbox, quad, enhanced_img, region.confidence, region.joined));
         }
 
         if raw_subdocs.is_empty() {
@@ -192,7 +198,7 @@ impl MultiDocumentSegmenter {
                 (f64::from(canvas_w), f64::from(canvas_h)),
                 (0.0, f64::from(canvas_h)),
             ];
-            raw_subdocs.push((bbox, quad, parent.clone(), 1.0));
+            raw_subdocs.push((bbox, quad, parent.clone(), 1.0, whole));
         }
 
         raw_subdocs.sort_by(|a, b| {
@@ -209,7 +215,9 @@ impl MultiDocumentSegmenter {
         });
 
         let mut results = Vec::with_capacity(raw_subdocs.len());
-        for (idx, (bbox, quad, img, confidence)) in raw_subdocs.into_iter().enumerate() {
+        let mut joined = Vec::new();
+        for (idx, (bbox, quad, img, confidence, reason)) in raw_subdocs.into_iter().enumerate() {
+            joined.extend(reason.map(|reason| JoinedDocument { index: idx, reason }));
             let identity = self.compute_subdoc_identity(&img, idx);
             let (w, h) = img.dimensions();
             let buffer = PageRasterBuffer::new(idx, img, dpi)
@@ -229,6 +237,7 @@ impl MultiDocumentSegmenter {
         Ok(Segmentation {
             documents: results,
             dropped,
+            joined,
         })
     }
 
@@ -317,6 +326,7 @@ impl MultiDocumentSegmenter {
                     is_too_small: r.area < min_area_px,
                     is_blank_strip: false,
                     label: Some(label),
+                    joined: None,
                 }
             })
             .collect();
@@ -339,6 +349,7 @@ impl MultiDocumentSegmenter {
                 is_too_small: false,
                 is_blank_strip: false,
                 label: None,
+                joined: None,
             })
             .collect()
     }

@@ -2,8 +2,9 @@
 
 use super::{DoculaPipeline, DoculaPipelineError, ExtractionResult};
 use docula_composer::{
-    DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter, ReconstructedDocument,
-    ReconstructionConfig, Segmentation, SegmentationConfig, SubDocumentIdentity,
+    DocumentReconstructor, DroppedRegions, JoinedDocument, MultiDocumentSegmenter,
+    ReconstructedDocument, ReconstructionConfig, Segmentation, SegmentationConfig,
+    SubDocumentIdentity,
 };
 use docula_core::DocumentSource;
 use docula_preprocess::PageRasterBuffer;
@@ -39,6 +40,10 @@ pub struct BatchExtraction<T> {
     /// Regions of the picture that were not read. They do not send the results to review, because most are bright
     /// spots; show [`DroppedRegions::reasons`] to whoever took the picture.
     pub dropped: DroppedRegions,
+    /// Those of the results that may hold several receipts, which the segmenter could not tell apart: the index in
+    /// `results`, and the reason. Their rows can come from more than one receipt, so refuse them or send them to
+    /// review; the pipeline does not do that by itself. Empty for sheets of paper on a plain ground.
+    pub joined: Vec<JoinedDocument>,
 }
 
 impl DoculaPipeline {
@@ -124,7 +129,8 @@ impl DoculaPipeline {
     /// - Receipts on a dark mat, folder or tray are documents of their own, on a plain table as well as on wood, stone or a
     ///   patterned cloth and in dim light. The mat has to be seen around them by more than 1 % of the picture (the square
     ///   root of its pixels), and on a table that is not plain, one receipt on it needs a few lines of legible text. Else
-    ///   all is one document. A receipt that lies beside the mat, or half on it, is left out with the table.
+    ///   all is one document, and [`BatchExtraction::joined`] names it with the reason. A receipt that lies beside the
+    ///   mat, or half on it, is left out with the table.
     /// - A table that fills the picture is counted in [`BatchExtraction::dropped`]. One that does not is a document too,
     ///   and the receipts on it are read twice. Dark stripes, joints between boards, strong grain or a deep shadow can
     ///   cut a table into pieces. Long strips of it are left out and counted, because no lines of text are on them; so is a
@@ -144,8 +150,11 @@ impl DoculaPipeline {
     {
         // First, because it refuses what would fill the memory.
         let unread = self.unread_pages(source)?;
-        let Segmentation { documents, dropped } =
-            self.segment_multi_document_source(source, config)?;
+        let Segmentation {
+            documents,
+            dropped,
+            joined,
+        } = self.segment_multi_document_source(source, config)?;
         let mut results = Vec::with_capacity(documents.len());
 
         for subdoc in documents {
@@ -156,6 +165,10 @@ impl DoculaPipeline {
             results.push((subdoc.identity, ext));
         }
 
-        Ok(BatchExtraction { results, dropped })
+        Ok(BatchExtraction {
+            results,
+            dropped,
+            joined,
+        })
     }
 }

@@ -1,6 +1,8 @@
 //! Every kind of picture that a rule for "what lies within a bright region" once got wrong, in one table. A change of
 //! the rule has to pass all of them. They are drawn small: 640 x 480, where a line may be 5 pixels wide.
 
+#[path = "scenes/joined.rs"]
+mod joined;
 #[path = "common/scene.rs"]
 mod scene;
 

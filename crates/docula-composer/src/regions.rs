@@ -1,5 +1,6 @@
 //! Which bright regions of a photo are documents, and what happened to the others.
 
+use crate::joined::{JoinReason, JoinedDocument};
 use crate::segment::{SegmentationConfig, SegmentedSubDocument};
 use crate::sheet::{Labels, Sheet};
 use crate::strip::is_blank_strip;
@@ -21,6 +22,10 @@ pub struct Segmentation {
     pub documents: Vec<SegmentedSubDocument>,
     /// Regions whose text, if they have any, is in none of the documents.
     pub dropped: DroppedRegions,
+    /// Those of the documents that may be several receipts, which could not be told apart. A caller that reads one
+    /// receipt from each document refuses them or sends them to review. A sheet of paper on a plain ground is never
+    /// among them.
+    pub joined: Vec<JoinedDocument>,
 }
 
 /// How many regions of a picture were left out, by reason. Specks of less than 30 pixels and regions within a document
@@ -89,6 +94,8 @@ pub(crate) struct Region {
     pub is_blank_strip: bool,
     /// Its number in the [`Labels`], if it has one.
     pub label: Option<u32>,
+    /// Why it may be several receipts. Set by [`select`].
+    pub joined: Option<JoinReason>,
 }
 
 impl Region {
@@ -134,7 +141,8 @@ impl Region {
 }
 
 /// The regions that are documents, the largest first, and the count of the others. If there is no document, the
-/// caller takes the whole picture, and nothing is lost.
+/// caller takes the whole picture, and nothing is lost; the reason that comes last says whether that picture may be
+/// several receipts.
 ///
 /// What lies on a page belongs to it: the rows and cells of a table, the box around a total, also receipts on a sheet
 /// that is as bright as they are. What lies on a bright table, for example on a dark mat, does not; see [`Sheet`]. A
@@ -144,7 +152,7 @@ pub(crate) fn select(
     labels: &Labels,
     canvas_area: f64,
     config: &SegmentationConfig,
-) -> (Vec<Region>, DroppedRegions) {
+) -> (Vec<Region>, DroppedRegions, Option<JoinReason>) {
     let mut unused = DroppedRegions::default();
     for region in &mut regions {
         let is_usable = region.fault(canvas_area, config, &mut unused).is_none();
@@ -164,7 +172,8 @@ pub(crate) fn select(
             let sheet = Sheet::of(region, &candidates, labels);
             if sheet.is_page {
                 on_pages.extend(sheet.parts);
-                pages.push(*region);
+                let joined = sheet.joined;
+                pages.push(Region { joined, ..*region });
             }
         }
     }
@@ -175,12 +184,14 @@ pub(crate) fn select(
             if sheet.is_page {
                 on_pages.extend(sheet.parts);
             }
-            documents.push(*region);
+            let joined = sheet.joined;
+            documents.push(Region { joined, ..*region });
         }
     }
     let mut dropped = DroppedRegions::default();
     if documents.is_empty() {
-        return (documents, dropped);
+        let joined = pages.iter().find_map(|page| page.joined);
+        return (documents, dropped, joined);
     }
     documents.splice(0..0, pages);
     let over_limit = documents.split_off(documents.len().min(MAX_DOCUMENTS));
@@ -196,5 +207,5 @@ pub(crate) fn select(
             dropped.largest = Some(region.size());
         }
     }
-    (documents, dropped)
+    (documents, dropped, None)
 }

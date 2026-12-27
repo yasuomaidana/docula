@@ -39,6 +39,7 @@ fn boxes(canvas: &RgbaImage) -> (Vec<(u32, u32, u32, u32)>, DroppedRegions) {
         })
         .collect();
     boxes.sort_unstable();
+    assert!(segmentation.joined.is_empty(), "{:?}", segmentation.joined);
     (boxes, segmentation.dropped)
 }
 

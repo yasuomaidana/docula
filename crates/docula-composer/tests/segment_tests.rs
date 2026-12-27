@@ -68,11 +68,13 @@ fn test_segment_multi_documents_spatial_order_and_identity(
     let Segmentation {
         documents: subdocs,
         dropped,
+        joined,
     } = segmenter
         .segment_from_buffer(&buffer)
         .expect("Multi-document segmentation must succeed");
 
     assert_eq!(dropped, DroppedRegions::default());
+    assert!(joined.is_empty(), "{joined:?}");
     assert_eq!(
         subdocs.len(),
         3,
@@ -116,11 +118,13 @@ fn test_segment_single_isolated_document() {
     let Segmentation {
         documents: subdocs,
         dropped,
+        joined,
     } = segmenter
         .segment_from_rgba(&canvas, 300)
         .expect("Single isolated document segmentation must succeed");
 
     assert_eq!(dropped, DroppedRegions::default());
+    assert!(joined.is_empty(), "{joined:?}");
     assert_eq!(subdocs.len(), 1);
     let doc = &subdocs[0];
     assert_eq!(doc.identity.reading_order_index, 0);
@@ -143,6 +147,7 @@ fn test_segment_fallback_to_canvas_when_no_subdocs_detected() {
     let Segmentation {
         documents: subdocs,
         dropped,
+        joined,
     } = segmenter
         .segment_from_rgba(&canvas, 300)
         .expect("Fallback segmentation must succeed");
@@ -150,6 +155,7 @@ fn test_segment_fallback_to_canvas_when_no_subdocs_detected() {
     // Falls back gracefully to treating the full canvas as a single document instance
     // and nothing is lost with it
     assert_eq!(dropped, DroppedRegions::default());
+    assert!(joined.is_empty(), "{joined:?}");
     assert_eq!(subdocs.len(), 1);
     assert_eq!(subdocs[0].width, 150);
     assert_eq!(subdocs[0].height, 150);
@@ -180,11 +186,13 @@ fn test_segment_from_document_source(
     let Segmentation {
         documents: subdocs,
         dropped,
+        joined,
     } = segmenter
         .segment_from_source(&source)
         .expect("Segment from DocumentSource must succeed");
 
     assert_eq!((subdocs.len(), dropped.total()), (3, 0));
+    assert!(joined.is_empty(), "{joined:?}");
 }
 
 /// Cuts a dark photo of 1000 x 1000 pixels with these bright cards `(x, y, width, height)` on it.

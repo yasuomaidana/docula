@@ -114,6 +114,24 @@ cargo run -p docula-cli -- codes   --input invoice.png   # QR codes and barcodes
 
 `docula-domains` ships `InvoiceData`, `ReceiptData`, `BankStatementData` and `BillOfLadingData` with arithmetic validation, plus macros (`docula_invoice!`, `docula_receipt!`, `docula_bank_statement!`, `docula_bill_of_lading!`) to extend them with your own fields. Worked examples are in [docs/08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md](docs/08_INVOICE_AND_GENERIC_SCHEMA_EXAMPLE.md) and [docs/23_LINE_ITEM_SCHEMAS_AND_EXTRACT_ONLY_PROFILE.md](docs/23_LINE_ITEM_SCHEMAS_AND_EXTRACT_ONLY_PROFILE.md).
 
+### Several receipts in one photo
+
+`DoculaPipeline::segment_and_extract_batch` cuts a photo into its documents and reads each one. Lay the receipts flat and apart on something plain and dark, in good light. The result names what it is not sure of:
+
+```rust,ignore
+let batch = pipeline.segment_and_extract_batch::<Receipt>(&photo, None).await?;
+for joined in &batch.joined {
+    // This result may hold the rows of several receipts: refuse it, or send it to a person.
+    let (identity, _) = &batch.results[joined.index];
+    eprintln!("{}: {}", identity.instance_id, joined.reason.sentence());
+}
+for reason in batch.dropped.reasons() {
+    eprintln!("{reason}"); // Regions that were not read at all.
+}
+```
+
+`joined` lists the results that may be several receipts which were not told apart, with a `JoinReason`: `NoLegibleText` (receipts on a dark folder on a table with grain or a pattern, none of them with a few lines of legible text) or `NarrowMargin` (the dark ground is seen around the receipts by less than 1 % of the picture). The pipeline does not send them to review by itself. One sheet of paper on a plain ground is not reported; a page with fields of another colour in a dark panel, or a blank sheet with nothing but framed blocks of text, can be. This is tested on drawn pictures only, not on photos. Details are in the documentation of `MultiDocumentSegmenter` and `segment_and_extract_batch`.
+
 ## Configuration
 
 Every setting has an in-memory default. Override them with a TOML file, a string, or environment variables; unknown keys are rejected so typos fail fast. Start from the commented template [`Docula.toml`](Docula.toml) and load it with `DoculaConfig::from_file`. Details: [docs/15_CONSUMER_CONFIGURATION_AND_TOML.md](docs/15_CONSUMER_CONFIGURATION_AND_TOML.md).
