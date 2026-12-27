@@ -161,11 +161,31 @@ Known limits:
 
 `docula_domains::parse_receipt` (feature `line-items`, DOC-1207) turns `level_spans()` into items (description,
 quantity, unit price, amount), subtotal, taxes, total, folio and date. Amounts are fixed-point integers
-(`fair_split::Scaled`), never floating point. It does not guess: a row that fits no rule comes back in `unparsed` with
-a reason, a number such as `1,234` is only read when the rest of the document shows which separator marks decimals,
-a price without a name withdraws every item that quantity and unit price do not confirm, because names and prices may
-be off by a row (this happens on the crumpled `receipt-v2.png` and `receipt-v3.png`, whose items all go to a
-person), and `reconcile()` compares the sums to the cent. `needs_review(min_confidence)` combines all of this.
+(`fair_split::Scaled`), never floating point. A row that fits no rule comes back in `unparsed` with a reason. When a rule
+could either read more or be wrong, it reads less:
+
+- **Amounts** need exactly two decimals. Digits, a minus or a currency sign left directly before one (`$ 1 234.50`,
+  `- 5.00`, but also `Refresco 600 | 18.00`) make the row unparsed; groups of digits are not joined.
+- **Quantities** need a times sign (`2 x Pan`) or a unit price that multiplies to the amount within half a cent.
+  Otherwise the number stays in the description ("7 Up", "2X4 Madera"). A name above its price line
+  (`Coca Cola` / `2 x 15.50  31.00`) is joined when a quantity other than one proves the product.
+- **The line directly above the first item** is returned as unparsed unless it is a table heading or has a date, a time or
+  a receipt number, because it may be the start of a long name. A receipt without a heading is therefore often reviewed.
+- **`reconcile()`** compares the sums to the cent. `Balanced` also needs every row with an amount to be understood, and every
+  tax to be added to the items, or included in them as the subtotal or the printed rate shows. An included tax on only
+  a part of the items cannot be proven and goes to a person.
+
+`needs_review(min_confidence)` combines all of this with the confidence of the amounts.
+
+**Remaining risk.** On curled or tilted paper the price column can be off by a row, and a name is paired with a
+neighbouring price *even when the sums balance*. A price without a name withdraws every item whose own quantity, other
+than one, does not prove the pair (this happens on `receipt-v2.png` and `receipt-v3.png`, whose items all go to a
+person). When the rows at both ends were lost as well, or two prices changed places, nothing shows it. Do not present
+items from such a page as certain unless quantity x unit price confirms them.
+
+**Several photos of one receipt.** `level_spans()` numbers every picture as page 0. Set `page_index` of each photo's spans to
+its place in the order before joining them. Stitch overlapping photos first: repeated rows are all counted, because
+two equal rows can be two purchases.
 
 ### 3.4 Spatial Layout Reconstruction (`SpatialLayoutMap`)
 
