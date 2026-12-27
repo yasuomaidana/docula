@@ -99,9 +99,10 @@ fn a_price_without_a_name_puts_the_other_items_in_doubt() {
     let receipt = parse(SLIPPED);
     assert_eq!(receipt.items, []);
     let slipped = [
+        UnparsedReason::NoAmount,
+        UnparsedReason::RowsSlipped,
+        UnparsedReason::RowsSlipped,
         UnparsedReason::NoDescription,
-        UnparsedReason::RowsSlipped,
-        UnparsedReason::RowsSlipped,
     ];
     assert_eq!(reasons(&receipt), slipped);
 }

@@ -13,6 +13,8 @@ use rstest::rstest;
 #[case::three_groups("Casa | 1 234 500.00 \n TOTAL | 1 234 500.00")]
 #[case::damaged_group("Laptop | $ l 234.50 \n TOTAL | $ 1 234.50")]
 #[case::code_before_the_groups("Laptop | MXN 1 234.50 \n TOTAL | MXN 1 234.50")]
+#[case::colon_between("Laptop | 1 : 234.50 \n TOTAL | 1 : 234.50")]
+#[case::star_between("Laptop | 1 * 234.50 \n TOTAL | 1 * 234.50")]
 #[case::code_between("Laptop | 1 MXN 234.50 \n TOTAL | 1 MXN 234.50")]
 #[case::every_amount_of_the_row("1 Laptop | 1 234.50 | 1 234.50 \n TOTAL | 1 234.50")]
 fn a_part_left_before_an_amount_makes_the_row_unclear(#[case] text: &str) {
@@ -20,6 +22,44 @@ fn a_part_left_before_an_amount_makes_the_row_unclear(#[case] text: &str) {
     assert_eq!(items(&receipt), []);
     assert!(receipt.total.is_none());
     assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount; 2]);
+}
+
+/// A "1" read as a letter, in the item and lost in the total.
+#[rstest]
+#[case("Laptop | l 234.50")]
+#[case("Laptop I | 234.50")]
+fn a_lone_letter_may_be_a_damaged_group(#[case] row: &str) {
+    let receipt = parse(&format!("{row} \n TOTAL | 234.50"));
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+}
+
+/// A space read anywhere inside an amount, the same way in the item and in the total.
+#[rstest]
+fn no_split_of_an_amount_gives_another_one(
+    #[values(
+        "1,234.50",
+        "1.234,50",
+        "12.50",
+        "7,50",
+        "$1,234.50",
+        "1234.50",
+        "-123.45"
+    )]
+    printed: &str,
+    #[values(" ", " | ")] gap: &str,
+) {
+    for at in 1..printed.len() {
+        let (left, right) = printed.split_at(at);
+        let receipt = parse(&format!(
+            "Laptop | {left}{gap}{right} \n TOTAL | {left}{gap}{right}"
+        ));
+        let whole = parse(&format!("Laptop | {printed} \n TOTAL | {printed}"));
+        let is_right = items(&receipt) == items(&whole);
+        assert!(
+            is_right || !is_silent(&receipt),
+            "{left}{gap}{right}: {receipt:?}"
+        );
+    }
 }
 
 #[test]

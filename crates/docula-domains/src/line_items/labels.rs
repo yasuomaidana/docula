@@ -104,8 +104,94 @@ fn plain(word: &str) -> String {
         .collect()
 }
 
+/// Units of measure and packaging, which name no article.
+const MEASURES: &[&str] = &[
+    "lt", "lts", "ltr", "ml", "cl", "gr", "grs", "kg", "kgs", "kilo", "kilos", "oz", "lb", "lbs",
+    "cm", "mm", "pz", "pza", "pzas", "pzs", "pc", "pcs", "st", "stk", "ea", "un", "und", "uds",
+];
+/// Words of the heading above the columns of a table.
+const HEADINGS: &[&str] = &[
+    "cant",
+    "cantidad",
+    "qty",
+    "quantity",
+    "menge",
+    "anzahl",
+    "aantal",
+    "description",
+    "descripcion",
+    "desc",
+    "articulo",
+    "articulos",
+    "producto",
+    "concepto",
+    "item",
+    "items",
+    "artikel",
+    "bezeichnung",
+    "omschrijving",
+    "unit",
+    "unitario",
+    "unidad",
+    "price",
+    "precio",
+    "prijs",
+    "preis",
+    "einzelpreis",
+    "punit",
+    "pu",
+    "p",
+    "importe",
+    "amount",
+    "total",
+    "betrag",
+    "bedrag",
+    "gesamt",
+    "codigo",
+    "clave",
+    "no",
+];
+
+/// True for a word such as `kg`, `1.5L` or a single letter.
+pub(super) fn is_measure(word: &str) -> bool {
+    let word = plain(word);
+    word.chars().count() == 1 || MEASURES.contains(&word.as_str())
+}
+
+/// True when some word can be the name of an article.
+pub(super) fn names_something<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
+    words.any(|word| word.contains(char::is_alphabetic) && !is_measure(word))
+}
+
+/// True when all words are those of a table heading.
+pub(super) fn is_heading<'a>(words: impl Iterator<Item = &'a str>) -> bool {
+    let mut plain = words.map(plain).filter(|word| !word.is_empty()).peekable();
+    plain.peek().is_some() && plain.all(|word| HEADINGS.contains(&word.as_str()))
+}
+
+/// A word with its look-alike characters made equal: `IMPUEST0` and `lVA`.
+fn look(word: &str) -> String {
+    let same = |c| match c {
+        '0' => 'o',
+        '1' | 'l' | '|' => 'i',
+        '5' => 's',
+        c => c,
+    };
+    let letters = word.to_lowercase();
+    plain(&letters.chars().map(same).collect::<String>())
+}
+
+/// True when a word can be a damaged `total`, `subtotal` or `iva`.
+fn is_damaged_summary(word: &str) -> bool {
+    let seen = look(word);
+    let mut known = [SUBTOTAL, TAX, TOTAL].into_iter().flatten();
+    seen.len() > 1 && known.any(|summary| look(summary) == seen)
+}
+
 pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
-    let mut plain: Vec<String> = words.map(plain).filter(|word| !word.is_empty()).collect();
+    let words: Vec<&str> = words.collect();
+    let plain = words.iter().map(|word| plain(word));
+    let mut plain: Vec<String> = plain.filter(|word| !word.is_empty()).collect();
     if plain.len() >= 2 && plain[0] == "sub" && plain[1] == "total" {
         plain.splice(..2, ["subtotal".to_string()]);
     }
@@ -117,7 +203,12 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
         (TAX, Label::Tax),
     ];
     let Some((_, label)) = kinds.into_iter().find(|(list, _)| has(list)) else {
-        return Label::Other;
+        let damaged = words.iter().any(|word| is_damaged_summary(word));
+        return if damaged {
+            Label::Unclear
+        } else {
+            Label::Other
+        };
     };
     let known = |word: &String| {
         let word = word.as_str();
@@ -152,6 +243,9 @@ mod tests {
     #[case("Total incl. BTW:", Label::Total)]
     #[case("Tarjeta de Crédito", Label::Payment)]
     #[case("Balance Due", Label::Payment)]
+    #[case("T0TAL", Label::Unclear)]
+    #[case("SUBT0TAL", Label::Unclear)]
+    #[case("1VA 16%", Label::Unclear)]
     #[case("TOTAL IVA", Label::Unclear)]
     #[case("Total IVA incluido", Label::Unclear)]
     #[case("Subtotal IVA", Label::Unclear)]

@@ -7,6 +7,8 @@
 mod amount;
 mod labels;
 mod parser;
+mod printed_ids;
+mod quantity;
 mod read_row;
 mod reconcile;
 mod rows;
@@ -26,12 +28,16 @@ pub struct Printed {
     pub spans: Vec<usize>,
 }
 
-/// A purchased item. When the quantity and the unit price were both read, they multiply to the amount.
+/// A purchased item. When the quantity and the unit price were both read, they multiply to the amount within half a
+/// cent.
+///
+/// Only a quantity other than one confirms the pairing of name and price that way. With one piece, or without a
+/// quantity, the unit price merely repeats the amount and nothing shows that the price is that of this name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParsedItem {
     pub description: String,
-    /// The number in front of the description; `None` when there is none. Without a unit price nothing confirms
-    /// it: "7 Up" is read as seven pieces of "Up".
+    /// The number in front of the description, when a times sign (`2 x Pan`) or the unit price shows that it is a
+    /// quantity. Otherwise it is `None` and the number stays in the description: "7 Up", "2X4 Madera".
     pub quantity: Option<Money>,
     /// `None` when the row shows none.
     pub unit_price: Option<Money>,
@@ -58,9 +64,10 @@ pub struct StatedText {
 /// Why a row was not understood.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnparsedReason {
-    /// Between the items, but without a readable amount: a second line of a description, or a damaged price.
+    /// Between the items or directly above the first, but without a readable amount: a line of a description
+    /// printed on several, an item whose price was not read, or the last line of a header.
     NoAmount,
-    /// An amount with nothing in front of it.
+    /// An amount with no name in front of it. A size such as `1.5 L` is no name.
     NoDescription,
     /// More amounts than an item or a summary row has. A tax may stand beside its base when the printed rate
     /// shows which is which.
@@ -70,8 +77,9 @@ pub enum UnparsedReason {
     UnclearAmount,
     /// The amounts do not multiply out, so which one is the price is unknown.
     AmountsDisagree,
-    /// A price without a name stands among the items, so names and prices may be off by a row, and no
-    /// quantity and unit price confirm that this pair belongs together.
+    /// A price without a name stands among the items, so names and prices may be off by a row, and
+    /// nothing confirms that this pair belongs together: a quantity other than one, printed with the name and on no
+    /// other row, that multiplies out.
     RowsSlipped,
     /// The label may or may not be that of a total.
     UnclearLabel,
@@ -100,8 +108,7 @@ pub struct ParsedReceipt {
     pub date: Option<StatedText>,
     /// Payment, change and similar rows.
     pub payments: Vec<StatedAmount>,
-    /// Header, footer, table heading and separator rows, which hold no amount, and repeated totals. A *first* item
-    /// whose price was not read looks like a heading and ends up here too; the sums do not reconcile then.
+    /// Header, footer, table heading and separator rows, which hold no amount, and repeated totals.
     pub other: Vec<Printed>,
     /// Rows a person or a model has to look at.
     pub unparsed: Vec<UnparsedRow>,

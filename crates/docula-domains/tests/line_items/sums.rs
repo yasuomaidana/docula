@@ -26,9 +26,12 @@ fn the_total_of_the_taxes_is_not_the_total(#[case] text: &str) {
 }
 
 /// A tax whose label was damaged must not become a purchase.
-#[test]
-fn a_rate_before_the_amount_is_no_item() {
-    let receipt = parse("Pan | 100.00 \n 1VA 16% | 16.00 \n TOTAL | 116.00");
+#[rstest]
+#[case::rate("Pan | 100.00 \n 1WA 16% | 16.00 \n TOTAL | 116.00")]
+#[case::zero_for_a_letter("Pan | 100.00 \n IMPUEST0 | 16.00 \n TOTAL | 116.00")]
+#[case::l_for_i("Pan | 100.00 \n lVA | 16.00 \n TOTAL | 116.00")]
+fn a_damaged_tax_is_no_item(#[case] text: &str) {
+    let receipt = parse(text);
     assert_eq!(items(&receipt), [("Pan", -1, -1, 1_000_000)]);
     assert_eq!(reasons(&receipt), [UnparsedReason::UnclearLabel]);
 }

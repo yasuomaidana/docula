@@ -67,15 +67,22 @@ pub(super) fn may_belong_to(amount: &str, before: &str) -> bool {
         return true;
     }
     if before.contains(char::is_alphabetic) {
-        // `TOTAL:1 234.50`: only a group of three digits can continue a number.
+        // `TOTAL:1 234.50` or `l 234.50`: only a group of three digits can continue a number.
         let digits = strip_currency(amount)
             .bytes()
             .take_while(u8::is_ascii_digit);
-        return before.ends_with(|c: char| c.is_ascii_digit()) && digits.count() == 3;
+        let may_be_group =
+            before.ends_with(|c: char| c.is_ascii_digit()) || before.chars().count() == 1;
+        return may_be_group && digits.count() == 3;
     }
-    let leader = before != "." && before.chars().all(|c| ".:=_·…*".contains(c));
     let rate = before.trim_end_matches([')', ':']).ends_with('%');
-    !leader && !rate
+    !rate
+}
+
+/// Marks that only fill the space between a label and its amount: `:` or `....`. A single point may be a part of
+/// the amount.
+pub(super) fn is_leader(word: &str) -> bool {
+    word != "." && word.chars().all(|c| ".:=_·…*".contains(c))
 }
 
 /// True for a number printed with more decimals than cents, such as a unit price or a misread thousand.
@@ -273,7 +280,6 @@ mod tests {
     #[case::name_with_a_number("34.50", "nr.2", false)]
     #[case::minus("5.00", "-", true)]
     #[case::rate("16.00", "(16%):", false)]
-    #[case::leader("5.00", "....", false)]
     #[case::lone_point("50.00", ".", true)]
     #[case::name("234.50", "Laptop", false)]
     fn finds_parts_of_an_amount(

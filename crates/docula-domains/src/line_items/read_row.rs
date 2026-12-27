@@ -1,10 +1,12 @@
 //! One printed row: its label, its amounts, and the item or summary value they make.
 
 use super::amount::{
-    DecimalMark, Money, has_thousandths, is_added_tax, is_currency, is_included_tax, may_belong_to,
-    multiplies, parse_amount, parse_quantity,
+    DecimalMark, Money, has_thousandths, is_added_tax, is_currency, is_included_tax, is_leader,
+    may_belong_to, multiplies, parse_amount, parse_quantity,
 };
-use super::labels::{Label, classify};
+use super::labels::{Label, classify, is_heading, is_measure, names_something};
+use super::printed_ids::{find_date, find_folio, is_time};
+use super::quantity::{Leading, confirms, leading, of_price_line};
 use super::rows::{Row, Word};
 use super::{ParsedItem, Printed, StatedAmount, UnparsedReason};
 use docula_core::SpatialSpan;
@@ -17,6 +19,9 @@ pub(super) struct ReadRow<'a> {
     /// What stands around the last amount may change its value.
     pub unclear_amount: bool,
     pub printed: Printed,
+    /// The quantity, when it and the amounts were printed on a line of their own below the name.
+    price_line: Option<Money>,
+    after_times: bool,
 }
 
 impl<'a> ReadRow<'a> {
@@ -26,7 +31,12 @@ impl<'a> ReadRow<'a> {
         let mut amounts = Vec::new();
         let mut after_times = false;
         while let Some(word) = label.last().copied() {
-            if let Some(amount) = parse_amount(word.text, mark) {
+            let amount = parse_amount(word.text, mark);
+            if after_times && amount.is_some() {
+                // A weight: "0.350 x 89.90".
+                break;
+            }
+            if let Some(amount) = amount {
                 amounts.push((amount, word));
                 after_times = false;
             } else if !stands_by_amount(word.text, amounts.is_empty()) {
@@ -51,12 +61,91 @@ impl<'a> ReadRow<'a> {
                 confidence: row.confidence(spans),
                 spans: row.0.clone(),
             },
+            price_line: None,
+            after_times,
         }
     }
 
+    fn has_name(&self) -> bool {
+        names_something(self.label.iter().map(|word| word.text))
+    }
+
     pub fn is_price_alone(&self) -> bool {
-        let named = |word: &Word| word.text.contains(char::is_alphabetic);
-        !self.amounts.is_empty() && !self.label.iter().any(named)
+        !self.amounts.is_empty() && !self.has_name()
+    }
+
+    /// A row that belongs above the items: a table heading, or one with a date, a time or a receipt number.
+    pub fn is_header(&self) -> bool {
+        let is_dated = |word: &Word| find_date(word.text).is_some() || is_time(word.text);
+        is_heading(self.label.iter().map(|word| word.text))
+            || self.label.iter().any(is_dated)
+            || find_folio(&self.label).is_some()
+    }
+
+    /// A row of digits without an amount or a word.
+    pub fn is_bare_number(&self) -> bool {
+        let text = &self.printed.text;
+        self.amounts.is_empty()
+            && text.contains(|c: char| c.is_ascii_digit())
+            && !text.contains(char::is_alphabetic)
+    }
+
+    /// Whether this row may be the name, or a part of it, of an item whose price stands on a later row.
+    pub fn may_name_item(&self) -> bool {
+        self.amounts.is_empty() && self.has_name() && !self.is_header()
+    }
+
+    /// The number the label starts with, whether or not it is a quantity.
+    pub fn first_number(&self, mark: Option<DecimalMark>) -> Option<Money> {
+        let first = self.label.first()?;
+        let glued = first.text.split_once(['x', 'X', '×']);
+        parse_quantity(glued.map_or(first.text, |(count, _)| count), mark)
+    }
+
+    /// The quantity on the price line `2 x 15.50  31.00` printed below this name, when the product proves that
+    /// `below` is one.
+    pub fn quantity_below(&self, below: &Self, mark: Option<DecimalMark>) -> Option<Money> {
+        let is_name = self.kind == Label::Other
+            && self.may_name_item()
+            && !self.label.iter().any(|word| is_damaged_price(word.text))
+            && !self.label.last().is_some_and(|word| is_number(word.text));
+        if !is_name || below.unclear_amount {
+            return None;
+        }
+        let [(unit, _), (amount, _)] = *below.amounts else {
+            return None;
+        };
+        of_price_line(&below.label, below.after_times, mark)
+            .filter(|quantity| confirms(*quantity, unit, amount))
+    }
+
+    /// Joins a name with the price line below it.
+    pub fn join(self, below: Self, quantity: Money) -> Self {
+        let (name, price) = (self.printed, below.printed);
+        Self {
+            amounts: below.amounts,
+            printed: Printed {
+                text: format!("{} {}", name.text, price.text),
+                confidence: name.confidence.min(price.confidence),
+                spans: name.spans.into_iter().chain(price.spans).collect(),
+            },
+            price_line: Some(quantity),
+            ..self
+        }
+    }
+
+    /// Whether the numbers prove that the name of this row belongs to its price: a quantity other than one,
+    /// printed with the name, multiplies out.
+    pub fn is_confirmed(&self, item: &ParsedItem) -> bool {
+        let together = matches!(*self.label, [number, name, ..] if number.span == name.span)
+            || self
+                .label
+                .first()
+                .is_some_and(|word| names_something([word.text].into_iter()));
+        let product = item.quantity.zip(item.unit_price);
+        self.price_line.is_none()
+            && together
+            && product.is_some_and(|(quantity, unit)| confirms(quantity, unit, item.amount))
     }
 
     /// The amount of a summary row, or why it is unknown.
@@ -94,37 +183,75 @@ impl<'a> ReadRow<'a> {
 
     /// The item of the row, or why it is not one.
     pub fn item(&self, mark: Option<DecimalMark>) -> Result<ParsedItem, UnparsedReason> {
-        let (quantity, mut words) = split_quantity(&self.label, mark);
-        let mut amounts = self.amounts.as_slice();
-        // A number in the same span as the description, with the price in another column, belongs to the
-        // description ("Still 0,75") unless it multiplies out as a unit price.
-        if let [(inner, word), (amount, column)] = amounts
-            && word.span != column.span
-            && words.last().is_some_and(|last| last.span == word.span)
-            && !multiplies(quantity, *inner, *amount)
-        {
-            words.push(*word);
-            amounts = &amounts[1..];
+        // Another cell after an amount: two articles side by side.
+        let goes_on = |pair: &[Word]| {
+            pair[0].span != pair[1].span
+                && !is_measure(pair[1].text)
+                && parse_amount(pair[0].text, mark).is_some()
+        };
+        if self.price_line.is_none() && self.label.windows(2).any(goes_on) {
+            return Err(UnparsedReason::TooManyAmounts);
         }
-        let description: Vec<&str> = words.iter().map(|word| word.text).collect();
-        let description = description.join(" ");
-        if !description.chars().any(char::is_alphabetic) {
+        let leading = leading(&self.label, mark);
+        let counted = leading.as_ref().map(|leading| leading.value);
+        let (quantity, words, unit_price, amount) = match *self.amounts {
+            [(unit, _), (amount, _)] if self.price_line.is_some() => {
+                (self.price_line, self.label.clone(), Some(unit), amount)
+            }
+            [(unit, _), (amount, _)] if multiplies(counted, unit, amount) => {
+                let name = leading.map_or_else(|| self.label.clone(), |leading| leading.name);
+                (counted, name, Some(unit), amount)
+            }
+            [(_, inner), (amount, column)] if self.belongs_to_name(inner, column) => {
+                let (quantity, mut name) = self.name_alone(leading);
+                name.push(inner);
+                (quantity, name, None, amount)
+            }
+            [(amount, _)] => {
+                let (quantity, name) = self.name_alone(leading);
+                (quantity, name, None, amount)
+            }
+            [_, _] if self.has_name() => return Err(UnparsedReason::AmountsDisagree),
+            _ if self.has_name() => return Err(UnparsedReason::TooManyAmounts),
+            _ => return Err(UnparsedReason::NoDescription),
+        };
+        if !names_something(words.iter().map(|word| word.text)) {
             return Err(UnparsedReason::NoDescription);
         }
-        let (unit_price, amount) = match *amounts {
-            [(amount, _)] => (None, amount),
-            [(unit, _), (amount, _)] if multiplies(quantity, unit, amount) => (Some(unit), amount),
-            [_, _] => return Err(UnparsedReason::AmountsDisagree),
-            _ => return Err(UnparsedReason::TooManyAmounts),
-        };
+        let description: Vec<&str> = words.iter().map(|word| word.text).collect();
         Ok(ParsedItem {
-            description,
+            description: description.join(" "),
             quantity,
             unit_price,
             amount,
             printed: self.printed.clone(),
         })
     }
+
+    /// A number in the same span as the name, with the price in another column, belongs to the name: "Still 0,75".
+    fn belongs_to_name(&self, number: Word, price: Word) -> bool {
+        let last = self.label.last();
+        number.span != price.span && last.is_some_and(|last| last.span == number.span)
+    }
+
+    /// Quantity and name of a row without a unit price: only a times sign makes a number a quantity there.
+    fn name_alone(&self, leading: Option<Leading<'a>>) -> (Option<Money>, Vec<Word<'a>>) {
+        match leading {
+            Some(leading) if leading.explicit => (Some(leading.value), leading.name),
+            _ => (None, self.label.clone()),
+        }
+    }
+}
+
+/// A price that was not read, such as `6,0I` or `$l2`. A size such as `1.5` looks the same.
+fn is_damaged_price(word: &str) -> bool {
+    word.contains(['$', '€', '£'])
+        || word.contains(|c: char| c.is_ascii_digit()) && word.contains(['.', ','])
+}
+
+/// A number, also one with letters read among its digits, but not a size such as `600ml`.
+fn is_number(word: &str) -> bool {
+    word.contains(|c: char| c.is_ascii_digit()) && !is_measure(word)
 }
 
 /// Words between a quantity and a unit price.
@@ -139,7 +266,8 @@ fn is_unclear(label: &[Word], amounts: &[(Money, Word)], after_times: bool) -> b
         return false;
     };
     let part_left = label
-        .last()
+        .iter()
+        .rfind(|word| !is_leader(word.text))
         .is_some_and(|before| !after_times && may_belong_to(first.text, before.text));
     let sign_left = label.iter().any(|word| word.text.contains(['$', '€', '£']));
     let unit_price_alone = after_times && amounts.len() == 1;
@@ -180,37 +308,4 @@ fn stands_by_amount(word: &str, at_row_end: bool) -> bool {
         } else {
             is_times(word)
         }
-}
-
-/// Takes the quantity off the start of a label: `2 Leche`, `2 x Leche` or `2xLeche`.
-fn split_quantity<'a>(
-    label: &[Word<'a>],
-    mark: Option<DecimalMark>,
-) -> (Option<Money>, Vec<Word<'a>>) {
-    let Some((first, rest)) = label.split_first() else {
-        return (None, Vec::new());
-    };
-    if rest
-        .iter()
-        .any(|word| word.text.chars().any(char::is_alphabetic))
-        && let Some(quantity) = parse_quantity(first.text, mark)
-    {
-        let times = |word: &Word| matches!(word.text, "x" | "X");
-        let skip = usize::from(rest.first().is_some_and(times));
-        return (Some(quantity), rest[skip..].to_vec());
-    }
-    if let Some((count, name)) = first.text.split_once(['x', 'X'])
-        && let Some(quantity) = parse_quantity(count, mark)
-    {
-        let name = Word {
-            text: name,
-            ..*first
-        };
-        let name = (!name.text.is_empty()).then_some(name);
-        return (
-            Some(quantity),
-            name.into_iter().chain(rest.iter().copied()).collect(),
-        );
-    }
-    (None, label.to_vec())
 }
