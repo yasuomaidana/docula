@@ -3,8 +3,9 @@
 use super::geometry::Quad;
 use super::inference_error;
 use crate::error::OcrError;
-use image::{GrayImage, Luma, RgbImage, imageops};
+use image::{GrayImage, Luma, RgbImage};
 use oxipix::imgproc::contours::{Retrieval, find_contours};
+use oxipix::imgproc::resize::{ResizeCompat, resize, resize_area};
 use rten::Model;
 use rten_imageproc::{
     BoundingRect, IMAGENET_MEAN, IMAGENET_STD_DEV, Point, RotatedRect, min_area_rect,
@@ -51,7 +52,11 @@ pub(super) fn detect(
 ) -> Result<Vec<Quad>, OcrError> {
     let (width, height) = image.dimensions();
     let (in_width, in_height) = limits.input_size(width, height);
-    let resized = imageops::resize(image, in_width, in_height, imageops::FilterType::Triangle);
+    let resized = if in_width <= width && in_height <= height {
+        resize_area(image, in_width, in_height)
+    } else {
+        resize(image, in_width, in_height, ResizeCompat::Portable)
+    };
     let shape = [1, 3, in_height as usize, in_width as usize];
     let input = NdTensor::<f32, 4>::from_fn(shape, |[_, c, y, x]| {
         // The network was trained on BGR images normalised with the RGB constants in this order.
