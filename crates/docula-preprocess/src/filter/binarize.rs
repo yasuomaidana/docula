@@ -71,7 +71,7 @@ pub fn rgba_to_grayscale(img: &RgbaImage) -> GrayImage {
 }
 
 /// Computes the Otsu optimal bimodal threshold level for a grayscale buffer: the brightest level that still belongs
-/// to the dark class. A picture of one single grey level gives 0.
+/// to the dark class. A picture of one single grey level gives 0, an empty one too.
 #[must_use]
 pub fn compute_otsu_level(gray: &GrayImage) -> u8 {
     otsu_level(gray)
@@ -104,7 +104,9 @@ impl ImageFilter for AdaptiveBinarizeFilter {
                         ),
                     });
                 }
-                // Even paper must come out white: the mean is rounded, so a pixel may be one level below it.
+                // White has to be every pixel that is not below the mean cut off to a whole level, which keeps even
+                // paper white. oxipix rounds the mean and gives white from `round(mean) - (offset - 1)` on. 2 is the
+                // smallest whole offset with which that is never above `floor(mean)`.
                 adaptive_threshold(&gray, block_radius, 2.0)
             }
             BinarizeMethod::Otsu => threshold_binary(&gray, compute_otsu_level(&gray)),

@@ -18,7 +18,7 @@ flowchart LR
 
     subgraph Preprocessing["oxipix & oxipix Hardware Accelerated CV Pipeline"]
         RawImg[oxipix FrameBuffer] --> Deskew["Deskew: Hough Line Transform (oxipix / SIMD)"]
-        Deskew --> Binarize["Adaptive Binarization: Otsu & Bradley-Roth (oxipix)"]
+        Deskew --> Binarize["Adaptive Binarization: Otsu & Local Mean (oxipix)"]
         Binarize --> Morph["Morphological Cleaning & Shadow Suppression (oxipix)"]
         Morph --> Resample["Rescaling & Normalization (image)"]
         Resample --> ModelTensor["Normalized OCR-Ready Tensor Buffer"]
@@ -33,7 +33,7 @@ flowchart LR
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | `0.2.1` (git) | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
+| **`oxipix`** | after `0.2.1` (git, pinned commit) | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | **`pdf_oxide`** | `^0.3` (features: `rendering`) | Sovereign pure-Rust PDF parser and `tiny-skia` based high-fidelity rasterizer. | **100% Pure Rust** |
 
 ---

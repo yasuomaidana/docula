@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An example PDF with a text layer gives its text directly; it used to be rendered and read by OCR, which also needed an engine.
 - Image kernels written by hand in docula (grey levels, Otsu, adaptive threshold, resizing, contrast stretch, ink masks, connected components, crops of text lines) are replaced by `oxipix`, pinned to commit `39c70c5` after 0.2.1. `scripts/check-oxipix-usage.py` keeps it that way in CI; the places that wait for a missing kernel are in `scripts/oxipix-allowlist.toml` (DOCULA-57). What changes in the results:
   - `AdaptiveBinarizeFilter` follows OpenCV: beyond the border the window repeats the edge pixels (it used to shrink), and a pixel is white when it is less than two levels below the rounded mean (it used to be the mean, cut off), so even paper has fewer black dots. On our fixtures the text is read better: 326 wrong characters instead of 390, of 2386. A `block_radius` above 1023 is an error, like 0.
-  - `AdaptiveBinarizeFilter::otsu` turns a page of one single grey level white; a dark one used to come out black. `compute_otsu_level` returns 0 for it instead of 128.
+  - `AdaptiveBinarizeFilter::otsu` turns a page of one single grey level white; a dark one used to come out black. `compute_otsu_level` returns 0 instead of 128 for such a page and for an empty picture.
   - `SimdResizeFilter` averages the area under each pixel when it shrinks and is bilinear when it enlarges, both equal to OpenCV.
   - `ContrastFilter` and `VisualRegion::isolate_foreground` round to the nearest level instead of cutting off: at most one level of difference.
 

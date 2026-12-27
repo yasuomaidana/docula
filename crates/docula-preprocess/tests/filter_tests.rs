@@ -259,6 +259,14 @@ fn test_even_page_is_white(
     assert!(img.pixels().all(|p| p.0 == [255; 4]));
 }
 
+#[rstest]
+#[case::empty(0, 0)]
+#[case::one_level(8, 8)]
+fn test_otsu_level_without_two_classes_is_zero(#[case] width: u32, #[case] height: u32) {
+    let gray = image::GrayImage::from_pixel(width, height, image::Luma([90]));
+    assert_eq!(docula_preprocess::compute_otsu_level(&gray), 0);
+}
+
 /// Paper is never perfectly even. Two pixels in three have the level 201, so the mean rounds to 201, and the others
 /// must not become black dots.
 #[test]
