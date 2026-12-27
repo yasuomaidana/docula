@@ -2,6 +2,7 @@
 
 use super::*;
 use docula::llm::MockLlmBackend;
+use docula::pipeline::DoculaPipelineError;
 use docula::preprocess::PageRasterBuffer;
 use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
 use docula_compliance::CensorPattern;
@@ -31,6 +32,14 @@ impl Entry {
         pipeline: &DoculaPipeline,
         source: &DocumentSource,
     ) -> ExtractionResult<Doc> {
+        self.try_run(pipeline, source).await.expect("extraction")
+    }
+
+    async fn try_run(
+        self,
+        pipeline: &DoculaPipeline,
+        source: &DocumentSource,
+    ) -> Result<ExtractionResult<Doc>, DoculaPipelineError> {
         match self {
             Self::Process => pipeline.process(source).await,
             Self::ProcessDocument => pipeline.process_document("doc", source).await,
@@ -47,7 +56,6 @@ impl Entry {
                 .await
                 .map(|mut results| results.remove(0).1),
         }
-        .expect("extraction")
     }
 }
 
@@ -415,4 +423,28 @@ async fn text_censored_by_a_custom_pattern_is_not_quoted(scan: DocumentSource) {
         .await
         .expect("extraction");
     assert!(!reasons(&result).contains("Jane"));
+}
+
+/// The router refuses a PDF that would fill the memory. The renderer has no such limit, so it must not come first.
+#[rstest]
+#[case::process(Entry::Process)]
+#[case::reconstruct(Entry::Reconstruct)]
+#[case::segment(Entry::Segment)]
+#[tokio::test]
+async fn a_pdf_is_checked_before_it_is_rendered(#[case] entry: Entry) {
+    let source = DocumentSource::from_pdf_bytes(b"%PDF-1.7 and nothing else".to_vec());
+    let result = entry.try_run(&pipeline(NoOcrExpected), &source).await;
+    assert!(
+        matches!(result, Err(DoculaPipelineError::Ingest(_))),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn an_example_is_checked_before_it_is_rendered() {
+    let dir = tempfile::tempdir().expect("dir");
+    std::fs::write(dir.path().join("a.json"), "{}").expect("json");
+    std::fs::write(dir.path().join("a.pdf"), "%PDF-1.7 and nothing else").expect("pdf");
+    let result = pipeline(NoOcrExpected).load_exemplar_pool(dir.path());
+    assert!(matches!(result, Err(DoculaPipelineError::Ingest(_))));
 }

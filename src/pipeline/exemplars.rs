@@ -67,9 +67,11 @@ impl DoculaPipeline {
         } else {
             DocumentSource::from_image_path(artifact.clone())
         };
+        // First, because it refuses what would fill the memory.
+        let report = self.router.route_source(&source)?;
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
         let mut is_searchable_scan = false;
-        let spans = match self.router.route_source(&source)?.routes.into_iter().next() {
+        let spans = match report.routes.into_iter().next() {
             // Its boxes fit the page as it is, so the picture is not restored either.
             Some(PageRoute::BornDigital {
                 text_layer,
