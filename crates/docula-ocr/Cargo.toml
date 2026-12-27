@@ -10,7 +10,7 @@ readme = "README.md"
 [features]
 default = ["ocr-latin", "region-detector"]
 # `DbNetDetector`: threshold and connected components, finds regions, reads nothing.
-region-detector = ["dep:docula-preprocess"]
+region-detector = ["dep:docula-preprocess", "dep:oxipix"]
 # Real OCR in native Rust: PP-OCRv6 weights on the `rten` runtime. scripts/check-ocr-native-rust.sh keeps
 # `--no-default-features --features native-ocr` free of C and C++.
 native-ocr = ["dep:oxipix", "dep:rten", "dep:rten-imageproc", "dep:rten-tensor", "dep:sha2"]

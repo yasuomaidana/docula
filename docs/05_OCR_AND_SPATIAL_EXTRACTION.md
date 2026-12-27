@@ -37,7 +37,10 @@ cargo tree -p docula-ocr --no-default-features --features native-ocr --edges nor
 ```
 
 They contain no C or C++ code, no bindings and no prebuilt libraries. `scripts/check-ocr-native-rust.sh` enforces exactly
-this in CI: by crate name, by the `links` key, and by searching the packages for foreign source and library files.
+this in CI: by crate name, by the `links` key, and by searching the packages for foreign source and library files. In a
+package without a build script the search leaves out `tests`, `examples`, `benches` and packages nested outside `src`,
+unless a source of the package names a file there. Cargo does not compile them for a dependency; the git checkout of
+`oxipix` has C++ programs there that make its reference data.
 It does not hold for anything larger. The same command without the feature flags, or for another crate, shows:
 
 | What is built | In the tree | Where it comes from |
@@ -117,7 +120,7 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 
 ### 3.2 Accuracy
 
-Measured on 2026-12-26 with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
+Measured on 2026-12-27 on an Apple computer with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
 worse than the limits set there, which allow two or three more wrong characters. The transcripts are in
 `tests/fixtures/ocr`. Rows a person cannot read have no error rate; the last column counts the characters the engine
 reported on them, which nobody can check.
@@ -125,13 +128,13 @@ reported on them, which nobody can check.
 | Fixture | CER | Key fields | Characters on unreadable rows |
 |---|---|---|---|
 | `receipt.png`, photograph, German | 0.25 % | 14/15 | 0 |
-| `receipt-v2.png`, crumpled and tilted, English | 1.35 % | 16/16 | 0 |
-| `receipt-v3.png`, badly damaged, Dutch | 20.19 % | 11/22 | 27 |
+| `receipt-v2.png`, crumpled and tilted, English | 1.69 % | 16/16 | 0 |
+| `receipt-v3.png`, badly damaged, Dutch | 20.50 % | 11/22 | 26 |
 | `invoice_example.png`, digital, English | 0.20 % | 22/22 | 9 |
 | `application.png`, form filled in by hand, English | 7.27 % | 13/20 | 0 |
 | `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 | 0 |
 
-`receipt`, `invoice_example` and `recibo-sintetico` turned either way: at most 1.74 % at 8 and 20 degrees, and 2.73 % at 30
+`receipt`, `invoice_example` and `recibo-sintetico` turned either way: at most 1.24 % at 8 and 20 degrees, and 2.48 % at 30
 and 40 degrees.
 
 A line counts as right when it holds whole words of its row and no word beside it is missing: "2,50" is wrong for "12,50".
@@ -139,9 +142,9 @@ At a confidence of 0.85, on the first five pictures:
 
 | Lines | Pass | Sent to a person |
 |---|---|---|
-| Wrong (24) | 3: "312 EK Rotterdam", "6,01", "0.00" | 21 |
-| Right (154) | 136 | 18 |
-| On unreadable rows (8) | 0 | 8 |
+| Wrong (25) | 3: "312 EK Rotterdam", "6,01", "0.00" | 22 |
+| Right (153) | 136 | 17 |
+| On unreadable rows (7) | 1: "Aari" | 6 |
 
 Known limits:
 

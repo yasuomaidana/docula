@@ -857,7 +857,8 @@ async fn test_scenario_2_singleshot_multidocument_segmentation_identity_and_batc
     // 1. Stage 2: Instance Segmentation
     let subdocs = pipeline
         .segment_multi_document_source(&scene_source, Some(seg_config.clone()))
-        .expect("Stage 2: Instance segmentation must succeed");
+        .expect("Stage 2: Instance segmentation must succeed")
+        .documents;
     assert_eq!(subdocs.len(), 2, "Should identify both sub-documents");
 
     // Verify deterministic identities and reading order
@@ -881,6 +882,8 @@ async fn test_scenario_2_singleshot_multidocument_segmentation_identity_and_batc
         .await
         .expect("Facade segment_and_extract_batch must succeed");
 
+    assert_eq!(batch_results.dropped.total(), 0);
+    let batch_results = batch_results.results;
     assert_eq!(batch_results.len(), 2);
     for (idx, (identity, ext)) in batch_results.iter().enumerate() {
         assert_eq!(identity.reading_order_index, idx);

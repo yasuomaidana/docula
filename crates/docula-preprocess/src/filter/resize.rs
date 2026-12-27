@@ -1,7 +1,7 @@
 use super::ImageFilter;
 use crate::error::PreprocessError;
 use image::RgbaImage;
-use image::imageops::{FilterType, resize};
+use oxipix::imgproc::resize::{ResizeCompat, resize, resize_area};
 
 /// Scaling strategy for [`SimdResizeFilter`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,10 +18,8 @@ pub enum ResizeMode {
     Scale { factor_x: f32, factor_y: f32 },
 }
 
-/// Bilinear image rescaler on `image::imageops::resize`.
-///
-/// Implements [`ImageFilter`] for CPU scaling that keeps the aspect ratio. The work is done by the `image`
-/// crate; the filter does not use SIMD or a GPU itself.
+/// Image rescaler on the `oxipix` kernels, which equal OpenCV: an axis that shrinks averages the source area under
+/// each pixel (`INTER_AREA`), so thin strokes survive, and an axis that grows is bilinear (`INTER_LINEAR`).
 #[derive(Debug, Clone, Copy)]
 pub struct SimdResizeFilter {
     mode: ResizeMode,
@@ -164,7 +162,13 @@ impl ImageFilter for SimdResizeFilter {
             return Ok(());
         }
 
-        *img = resize(img, dst_w, dst_h, FilterType::Triangle);
+        let (small_w, small_h) = (src_w.min(dst_w), src_h.min(dst_h));
+        if (small_w, small_h) != (src_w, src_h) {
+            *img = resize_area(img, small_w, small_h);
+        }
+        if (small_w, small_h) != (dst_w, dst_h) {
+            *img = resize(img, dst_w, dst_h, ResizeCompat::Portable);
+        }
         Ok(())
     }
 }

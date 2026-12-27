@@ -29,6 +29,21 @@ jobs:
       - name: Test the documentation-only scope
         run: sh scripts/tests/ci-scope.test.sh
 
+      - name: Test the oxipix gate
+        run: python3 -I scripts/tests/check_oxipix_usage_test.py
+
+      - name: Install Rust toolchain (cargo metadata)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Image kernels come from oxipix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # An issue that was closed is a warning, and an error for the entries this pull request adds or edits.
+        run: |
+          if [ -n "$BASE_SHA" ]; then git fetch --quiet --depth=1 origin "$BASE_SHA"; fi
+          python3 -I scripts/check-oxipix-usage.py --check-issues ${BASE_SHA:+--base "$BASE_SHA"}
+
   format:
     name: Code Formatting (rustfmt)
     runs-on: ubuntu-latest
@@ -183,13 +198,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.code == 'true'
 
-      - name: Test the native-Rust gate
-        run: sh scripts/tests/check-ocr-native-rust.test.sh
-
-      - name: No C or C++ in the OCR feature
-        run: sh scripts/check-ocr-native-rust.sh
-        if: steps.scope.outputs.code == 'true'
-
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
         if: steps.scope.outputs.code == 'true'
@@ -212,6 +220,15 @@ jobs:
       - name: A photographed receipt from pixels to line items
         run: cargo test --release --locked --features native-ocr --test native_receipts -- --include-ignored --nocapture
         if: steps.scope.outputs.code == 'true'
+
+      # Last, and also after a failure, so that neither this check nor the accuracy hides the result of the other.
+      - name: Test the native-Rust gate
+        run: sh scripts/tests/check-ocr-native-rust.test.sh
+        if: ${{ !cancelled() }}
+
+      - name: No C or C++ in the OCR feature
+        run: sh scripts/check-ocr-native-rust.sh
+        if: ${{ !cancelled() && steps.scope.outputs.code == 'true' }}
 
   persistence-integration:
     name: Mandatory Persistent Layer Tests (Testcontainers)

@@ -2,6 +2,8 @@ use docula_composer::{ComposerError, DocumentReconstructor, ReconstructionConfig
 use docula_core::DocumentSource;
 use docula_preprocess::PageRasterBuffer;
 use image::{ImageFormat, Rgba, RgbaImage};
+use oxipix::imgproc::blur::box_blur;
+use oxipix::imgproc::warp::warp_perspective;
 
 /// Generates a test RGBA pattern with distinct non-periodic vertical gradients and text-like blocks.
 fn make_test_pattern(width: u32, height: u32) -> RgbaImage {
@@ -226,4 +228,78 @@ fn test_reconstruct_from_document_sources() {
 
     assert_eq!(reconstructed.fragment_count, 2);
     assert!(reconstructed.stitched_height >= 100);
+}
+
+/// A page of words that never repeat: dark blocks of random size and shade. The edges are as
+/// soft as in a photograph; the stitcher finds no corners on perfectly sharp upright blocks.
+fn printed_page(width: u32, height: u32) -> RgbaImage {
+    let mut state = 11u32;
+    let mut random = move |below: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state % below
+    };
+    let mut page = RgbaImage::from_pixel(width, height, Rgba([250, 250, 245, 255]));
+    for top in (8..height - 24).step_by(24) {
+        let mut left = 8 + random(20);
+        while left < width - 50 {
+            let (long, high, shade) = (8 + random(34), 6 + random(12), random(120) as u8);
+            for (x, y) in (0..long * high).map(|i| (left + i % long, top + i / long)) {
+                page.put_pixel(x, y, Rgba([shade, shade, shade, 255]));
+            }
+            left += long + 7 + random(12);
+        }
+    }
+    box_blur(&page, 1)
+}
+
+/// Two photographs of one page, the second taken from an angle. The first one defines the plane, so the stitched
+/// picture must show the page itself, also where only the second photograph saw it.
+#[test]
+fn test_planar_homography_restores_the_page() {
+    let page = printed_page(480, 560);
+    let top = image::imageops::crop_imm(&page, 0, 0, 480, 330).to_image();
+    // Pixel (x, y) of the second photograph shows the page at ((x + 0.04 y + 10) / w, ...), so it covers the
+    // page from row 185 to row 498.
+    let view = [1.0, 0.04, 10.0, -0.03, 1.02, 200.0, 0.00004, 0.00005, 1.0];
+    let bottom = warp_perspective(&page, &view, (400, 300));
+
+    let stitched = DocumentReconstructor::new(ReconstructionConfig {
+        stitch_mode: StitchMode::PlanarHomography,
+        ..Default::default()
+    })
+    .reconstruct_from_rgba(&[top, bottom], 300)
+    .expect("stitching");
+
+    assert!(
+        stitched.alignments.is_empty(),
+        "the homography failed and strips were used"
+    );
+    let size = (stitched.stitched_width, stitched.stitched_height);
+    assert!(
+        size.0.abs_diff(480) <= 2 && size.1.abs_diff(499) <= 2,
+        "{size:?}"
+    );
+
+    // Mean difference to the page moved by some pixels, in a part that only the second photograph shows.
+    let difference = |dx: u32, dy: u32| {
+        let (columns, rows) = (40..380, 345..465);
+        let area = f64::from(columns.len() as u32 * rows.len() as u32);
+        let at = |x, y| f64::from(stitched.image().get_pixel(x, y)[0]);
+        let points = rows.flat_map(|y| columns.clone().map(move |x| (x, y)));
+        points
+            .map(|(x, y)| (at(x, y) - f64::from(page.get_pixel(x + dx, y + dy)[0])).abs())
+            .sum::<f64>()
+            / area
+    };
+    let exact = difference(0, 0);
+    assert!(exact < 5.0, "mean difference {exact}");
+    for (dx, dy) in [(1, 0), (0, 1)] {
+        let moved = difference(dx, dy);
+        assert!(
+            moved > exact * 1.5,
+            "moved by ({dx}, {dy}): {moved}, in place: {exact}"
+        );
+    }
 }

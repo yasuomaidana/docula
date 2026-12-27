@@ -1,0 +1,68 @@
+# Places that process pictures themselves because oxipix lacks the kernel. Checked by scripts/check-oxipix-usage.py.
+#
+# Each entry cites the open oxipix issue that asks for the kernel; when that is released, the place moves to oxipix and the
+# entry goes. There is no other reason for an entry. `item` is the function, or `use` for the head of a file.
+# `unseen = true` marks a place that the check does not recognise by itself.
+
+# A picture as the input of a neural network (cv::dnn::blobFromImage): planes, channel order, mean and scale.
+[[allow]]
+path = "crates/docula-ocr/src/native/detect.rs"
+item = "detect"
+issue = "https://github.com/yasuomaidana/oxipix/issues/111"
+reason = "tensor of a picture, BGR with mean and standard deviation"
+
+[[allow]]
+path = "crates/docula-ocr/src/native/recognize.rs"
+item = "read"
+issue = "https://github.com/yasuomaidana/oxipix/issues/111"
+reason = "tensor of a picture, BGR in -1..=1, padded on the right"
+
+[[allow]]
+path = "crates/docula-preprocess/src/filter/preprocessed.rs"
+item = "from_rgba"
+issue = "https://github.com/yasuomaidana/oxipix/issues/111"
+reason = "tensor of a picture, RGB in 0..=1"
+
+# Warps with a border colour (cv::BORDER_CONSTANT with a value).
+[[allow]]
+path = "crates/docula-preprocess/src/filter/deskew.rs"
+item = "apply"
+issue = "https://github.com/yasuomaidana/oxipix/issues/113"
+reason = "warp_affine leaves transparent black outside the source; paper is white"
+unseen = true
+
+# Quotient of two pictures (cv::divide with a scale).
+[[allow]]
+path = "crates/docula-preprocess/src/filter/enhance/clahe.rs"
+item = "apply"
+issue = "https://github.com/yasuomaidana/oxipix/issues/114"
+reason = "division of a page by its blurred background"
+
+# Smallest rotated rectangle around points (cv::minAreaRect).
+[[allow]]
+path = "crates/docula-ocr/src/native/detect.rs"
+item = "use"
+issue = "https://github.com/yasuomaidana/oxipix/issues/115"
+reason = "min_area_rect of rten_imageproc, for tilted text"
+
+# Threshold and masked mean of a picture of f32 values (cv::threshold, cv::mean).
+[[allow]]
+path = "crates/docula-ocr/src/native/detect.rs"
+item = "regions"
+issue = "https://github.com/yasuomaidana/oxipix/issues/116"
+reason = "threshold of the probability map"
+unseen = true
+
+[[allow]]
+path = "crates/docula-ocr/src/native/detect.rs"
+item = "mean_inside"
+issue = "https://github.com/yasuomaidana/oxipix/issues/116"
+reason = "mean of the probability map inside a rotated rectangle"
+unseen = true
+
+# A picture with transparency on a background colour.
+[[allow]]
+path = "crates/docula-ocr/src/native/mod.rs"
+item = "on_white"
+issue = "https://github.com/yasuomaidana/oxipix/issues/117"
+reason = "blending by the alpha of each pixel"
