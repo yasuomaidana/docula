@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation no longer describes `oxirs`, `scirs2`, `oxiz` or KitaSan/COOLJAPAN branding as dependencies; docs 00, 01, 02, 04, 06, 07, 09, 10, 11, 12, 18, README and DEV_STATUS match the manifests. Milestone 11 (`oxipix::FrameBuffer`, cancelled) is a superseded note.
 - Withdrew `docs/21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md` and `docs/oxipix/` (DOC-1101..1104 were cancelled).
 - `docs/oxipix/` no longer carries the five oxipix design documents; they live in the oxipix repository now and `docs/oxipix/README.md` points to them, to docs.rs and to how docula uses the crate.
-- `docula-composer` and `docula-preprocess` depend on `oxipix` 0.2.1 as a git dependency pinned to the v0.2.1 tag commit, declared once in `[workspace.dependencies]`, instead of a sibling checkout (`../../../oxipix`).
-- `docula-rag` depends on `embedag-rag` 0.2.1 as an optional git dependency pinned to a commit instead of `../../../embedag`, so a clone builds on its own; the `sibling-repos` CI action is gone. `deny.toml` allows only the git repositories in use (DOC-1208).
+- `docula-composer` and `docula-preprocess` depend on `oxipix` as a git dependency pinned to a commit after v0.2.1, declared once in `[workspace.dependencies]`, instead of a sibling checkout (`../../../oxipix`).
+- `docula-rag` depends on `embedag-rag` 0.2.1 from crates.io, optionally, instead of `../../../embedag`, so a clone builds on its own; the `sibling-repos` CI action is gone. `deny.toml` allows only the git repositories in use (DOC-1208).
 - `docula-rag` builds its `DocumentKnowledgeGraph` on `oxrdf` instead of `oxirs-core`, which pinned vulnerable `oxitls` and `oxrdfxml` versions. SPARQL and persistence remain planned.
 - `docula-hitl` uses Diesel 2.4 through a `diesel-cte-ext` whose `sqlite` and `postgres` features no longer pull `diesel-async`.
 - CI runs the full `--all-features` test suite on Linux, macOS and Windows; libpq and sqlite3 are installed on the macOS and Windows runners.
