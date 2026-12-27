@@ -2,7 +2,8 @@
 
 use super::amount::DecimalMark;
 use super::clarity::Clarity;
-use super::harmless::printed_ids::{find_date, find_folio};
+use super::harmless::find_folio;
+use super::harmless::printed_ids::find_date;
 use super::labels::{Label, tax_name};
 use super::read_row::ReadRow;
 use super::{
@@ -68,10 +69,13 @@ impl Draft {
     /// Decides about the doubtful rows.
     pub fn finish(mut self) -> ParsedReceipt {
         self.join_repeated_taxes();
-        let sums = self.receipt.reconcile();
-        let balanced = sums == Reconciliation::Balanced;
-        // A tax that is not proven leaves the items equal to the total.
-        if !balanced && sums != Reconciliation::TaxNotProven {
+        let balanced = self.receipt.reconcile() == Reconciliation::Balanced;
+        // Neither a tax that is not proven nor an unknown row elsewhere changes that the items make the total.
+        let are_proven = matches!(
+            self.receipt.compare_sums(),
+            Reconciliation::Balanced | Reconciliation::TaxNotProven
+        );
+        if !are_proven {
             for Waiting {
                 what: item,
                 unparsed_before,

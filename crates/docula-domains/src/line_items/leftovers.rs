@@ -2,7 +2,7 @@
 //! because a part of the amount may be among them. Rows without a readable amount are judged in `harmless`.
 
 use super::amount::{CURRENCIES, is_currency};
-use super::harmless::is_masked_card;
+use super::harmless::{is_masked_card, shows_card};
 use super::labels::is_size;
 use super::rows::Word;
 
@@ -17,7 +17,7 @@ pub(super) enum Neighbour {
     Unknown,
 }
 
-pub(super) const SIGNS: [char; 3] = ['$', '€', '£'];
+pub(super) const SIGNS: [char; 5] = ['$', '€', '£', '¥', '¢'];
 const DASHES: [char; 4] = ['-', '–', '—', '−'];
 /// Separators inside a number.
 const SEPARATORS: [char; 4] = ['.', ',', '\'', '’'];
@@ -89,6 +89,7 @@ pub(super) fn is_misread_number(word: &str) -> bool {
 /// Whether the label of a summary row holds something beside whole words, rates, leaders and the end of a card number.
 /// Which words it may hold is decided by [`classify`](super::labels::classify). Amounts are judged elsewhere.
 pub(super) fn has_unknown(label: &[Word], is_amount: impl Fn(&str) -> bool) -> bool {
+    let shows_card = shows_card(label);
     label.iter().enumerate().any(|(i, word)| {
         let is_percentage = label
             .get(i + 1)
@@ -98,7 +99,7 @@ pub(super) fn has_unknown(label: &[Word], is_amount: impl Fn(&str) -> bool) -> b
             || is_percentage
             || is_amount(word.text)
             || is_whole_word(word.text)
-            || is_masked_card(word.text)
+            || shows_card && is_masked_card(word.text)
             || is_rate(word.text);
         !understood
     })

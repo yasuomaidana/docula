@@ -1,7 +1,7 @@
 //! Checking the arithmetic of a receipt, and whether a person has to look at it.
 
 use super::amount::{is_added_tax, is_included_tax};
-use super::{Money, ParsedReceipt, StatedAmount, UnparsedReason};
+use super::{Money, ParsedReceipt, StatedAmount, UnparsedReason, UnparsedRow};
 
 /// Whether the parsed amounts add up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,20 +32,27 @@ impl ParsedReceipt {
     /// no more than the total. Without a proof the result is [`Reconciliation::TaxNotProven`].
     #[must_use]
     pub fn reconcile(&self) -> Reconciliation {
-        let items = sum(self.items.iter().map(|item| item.amount));
-        let (Some(total), Some(items), false) = (&self.total, items, self.items.is_empty()) else {
-            return Reconciliation::Incomplete;
-        };
-        let sums = self.compare(items, total.amount);
-        if sums != Reconciliation::Balanced {
-            return sums;
-        }
+        let sums = self.compare_sums();
         // Every other reason leaves an amount out of the sums.
-        let amount_left = |reason| reason != UnparsedReason::NoAmount;
-        if total.amount.value() < 0 || self.unparsed.iter().any(|row| amount_left(row.reason)) {
+        let amount_left = |row: &UnparsedRow| row.reason != UnparsedReason::NoAmount;
+        let is_refund = self
+            .total
+            .as_ref()
+            .is_some_and(|total| total.amount.value() < 0);
+        if sums == Reconciliation::Balanced && (is_refund || self.unparsed.iter().any(amount_left))
+        {
             return Reconciliation::Incomplete;
         }
-        Reconciliation::Balanced
+        sums
+    }
+
+    /// Compares the amounts that were read, without regard to the unparsed rows.
+    pub(super) fn compare_sums(&self) -> Reconciliation {
+        let items = sum(self.items.iter().map(|item| item.amount));
+        match (&self.total, items, self.items.is_empty()) {
+            (Some(total), Some(items), false) => self.compare(items, total.amount),
+            _ => Reconciliation::Incomplete,
+        }
     }
 
     fn compare(&self, items: Money, total: Money) -> Reconciliation {

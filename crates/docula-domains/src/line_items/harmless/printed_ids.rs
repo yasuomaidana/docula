@@ -1,58 +1,39 @@
-//! Dates, times and receipt numbers.
+//! Dates and times.
 
 use crate::line_items::labels::{Words, plain};
-use crate::line_items::rows::Word;
 
-/// Words that introduce the number of a receipt or invoice, compared in lower case.
-const FOLIO_WORDS: [&str; 6] = [
-    "folio", "folio:", "factura", "factura:", "ticket", "ticket:",
-];
-
-/// The date at the start of a word: three numbers separated by the same `/`, `-` or `.`.
+/// The date at the start of a word: a day, a month and a year separated by the same `/`, `-` or `.`.
+///
+/// Between points or dashes a single digit needs a year of four digits, because `1.2.50` may be a price.
 pub(in crate::line_items) fn find_date(word: &str) -> Option<&str> {
     let separator = word.chars().find(|c| !c.is_ascii_digit())?;
     if !matches!(separator, '/' | '-' | '.') {
         return None;
     }
-    let is_part = |c: char| c.is_ascii_digit() || c == separator;
-    let mut parts = 0;
-    let mut end = 0;
-    for part in word.split(separator).take(3) {
-        let digits = part.chars().take_while(char::is_ascii_digit).count();
-        if !matches!(digits, 1 | 2 | 4) {
-            return None;
-        }
-        parts += 1;
-        end += digits + usize::from(parts > 1);
-    }
-    let date = word.get(..end)?;
-    let followed_by_more = word[end..].starts_with(separator);
-    (parts == 3 && !followed_by_more && date.chars().all(is_part)).then_some(date)
-}
-
-pub(in crate::line_items) fn find_folio<'a>(label: &[Word<'a>]) -> Option<&'a str> {
-    let word = label
-        .iter()
-        .position(|word| FOLIO_WORDS.contains(&word.text.to_lowercase().as_str()))?;
-    let value = label.get(word + 1)?.text;
-    value
-        .contains(|c: char| c.is_ascii_digit())
-        .then_some(value)
-}
-
-/// A date whose numbers can be a day, a month and a year.
-pub(in crate::line_items) fn find_valid_date(word: &str) -> Option<&str> {
-    let date = find_date(word)?;
-    let numbers: Vec<u16> = date
-        .split(['/', '-', '.'])
-        .filter_map(|part| part.parse().ok())
-        .collect();
-    let fits = |day: u16, month: u16| (1..=31).contains(&day) && (1..=12).contains(&month);
+    let digits = |part: &str| part.bytes().take_while(u8::is_ascii_digit).count();
+    let end = word
+        .match_indices(separator)
+        .nth(1)
+        .map(|(at, _)| at + 1 + digits(&word[at + 1..]))?;
+    let (date, rest) = word.split_at(end);
+    let parts: Vec<&str> = date.split(separator).collect();
+    let lengths: Vec<usize> = parts.iter().map(|part| part.len()).collect();
+    let is_clear = match *lengths {
+        [4, 1 | 2, 1 | 2] | [1 | 2, 1 | 2, 4] | [2, 2, 2] => true,
+        [1 | 2, 1 | 2, 2] => separator == '/',
+        _ => false,
+    };
+    let numbers: Vec<u16> = parts.iter().filter_map(|part| part.parse().ok()).collect();
     let [first, second, third] = *numbers else {
         return None;
     };
-    let year_first = first > 1900 && fits(third, second);
-    (year_first || fits(first, second) || fits(second, first)).then_some(date)
+    let fits = |day: u16, month: u16| (1..=31).contains(&day) && (1..=12).contains(&month);
+    let is_date = if lengths[0] == 4 {
+        fits(third, second)
+    } else {
+        fits(first, second) || fits(second, first)
+    };
+    (is_clear && is_date && !rest.starts_with(separator)).then_some(date)
 }
 
 /// The names of months, whole or shortened, in Spanish, English, German and Dutch.
@@ -109,6 +90,13 @@ mod tests {
     #[case("14/03/2026", Some("14/03/2026"))]
     #[case("30.07.2007/13:29:17", Some("30.07.2007"))]
     #[case("2-8-2025", Some("2-8-2025"))]
+    #[case("2026-03-14", Some("2026-03-14"))]
+    #[case("4/27/18", Some("4/27/18"))]
+    #[case("45.67.89", None)]
+    #[case("7.00.00", None)]
+    #[case("1.2.50", None)]
+    #[case("10-5-00", None)]
+    #[case("1-2-3", None)]
     #[case("401-789-8383", None)]
     #[case("12.50", None)]
     #[case("1.2.3.4", None)]
@@ -116,16 +104,6 @@ mod tests {
     #[case("13:29", None)]
     fn finds_dates(#[case] word: &str, #[case] expected: Option<&str>) {
         assert_eq!(find_date(word), expected);
-    }
-
-    #[rstest]
-    #[case("14/03/2026", true)]
-    #[case("4/27/18", true)]
-    #[case("2026-03-14", true)]
-    #[case("45.67.89", false)]
-    #[case("7.00.00", false)]
-    fn knows_a_possible_date(#[case] word: &str, #[case] expected: bool) {
-        assert_eq!(find_valid_date(word).is_some(), expected);
     }
 
     #[rstest]

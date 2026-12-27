@@ -5,11 +5,11 @@ use super::amount::{
     parse_number, parse_quantity,
 };
 use super::clarity::{Clarity, clarity, is_small_or_no_price};
-use super::harmless::printed_ids::{find_date, find_folio, is_time};
-use super::harmless::{has_trace_of_amount, is_harmless, is_masked_card, may_be_number};
+use super::harmless::printed_ids::{find_date, is_time};
+use super::harmless::{find_folio, has_trace_of_amount, is_harmless, may_be_number, shows_card};
 use super::labels::{Label, classify, is_heading, is_measure, is_size, names_something};
 use super::leftovers::is_rate;
-use super::quantity::{Leading, confirms, leading, of_price_line, trailing};
+use super::quantity::{Leading, confirms, is_times, leading, of_price_line, trailing};
 use super::rows::{Row, Word};
 use super::{ParsedItem, Printed, StatedAmount, UnparsedReason};
 use docula_core::SpatialSpan;
@@ -45,7 +45,7 @@ impl<'a> ReadRow<'a> {
             } else if !stands_by_amount(word.text, amounts.is_empty()) {
                 break;
             } else {
-                after_times = is_times(word.text);
+                after_times = is_before_unit_price(word.text);
             }
             label.pop();
         }
@@ -105,7 +105,7 @@ impl<'a> ReadRow<'a> {
 
     /// Whether this is a payment that shows neither its amount nor the number of a card, `****1234`.
     pub fn lost_payment(&self) -> bool {
-        self.kind == Label::Payment && !self.label.iter().any(|word| is_masked_card(word.text))
+        self.kind == Label::Payment && !shows_card(&self.label)
     }
 
     /// Whether the only numbers of the label are sizes: `Coca Cola 600 ml`.
@@ -308,8 +308,8 @@ impl<'a> ReadRow<'a> {
 }
 
 /// Words between a quantity and a unit price.
-fn is_times(word: &str) -> bool {
-    matches!(word, "à" | "á" | "@" | "x" | "X" | "×")
+fn is_before_unit_price(word: &str) -> bool {
+    is_times(word) || matches!(word, "à" | "á" | "@")
 }
 
 /// A row of a tax table, which has a rate, perhaps after a class letter, instead of a label: `A 16% | 4.31 | 0.69`.
@@ -355,6 +355,6 @@ fn stands_by_amount(word: &str, at_row_end: bool) -> bool {
         || if at_row_end {
             class_letter
         } else {
-            is_times(word)
+            is_before_unit_price(word)
         }
 }

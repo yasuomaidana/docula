@@ -7,64 +7,78 @@ mod address;
 pub(super) mod printed_ids;
 
 use super::amount::is_currency;
-use super::labels::{Words, is_heading, names_tax, plain};
+use super::labels::{Words, is_heading, names_card, names_money, names_tax, names_total, plain};
 use super::leftovers::{SIGNS, digit, is_misread_number, is_rate, sign_beside_cell};
 use super::rows::Word;
 use address::{is_town, street, street_with_number_first, town_with_state};
-use printed_ids::{date_in_words, find_valid_date, is_time};
+use printed_ids::{date_in_words, find_date, is_time};
 
 /// Words before a number that identifies something: `Folio: A-004512`, `Caja | 3`, `C.P. 76000`.
 const FIELDS: Words = Words(
-    "caja cajero mesero turno mesa terminal sucursal suc tienda folio factura ticket nota pedido orden order invoice \
+    "caja cajero mesero turno mesa terminal sucursal suc tienda nota pedido orden order invoice \
     po receipt recibo aprobacion autorizacion aut auth approval referencia ref operacion transaccion transaction \
     trx afiliacion lote cliente serie rech rechnung rechnr rechnungsnr rechnungsnummer bonnr beleg belegnr kasse \
     tisch tafel table register store clerk server aid tid cp plz zip",
 );
+/// Words before the number of the receipt or invoice.
+const FOLIOS: Words = Words("folio factura ticket");
 const TAX_IDS: Words =
     Words("rfc nif cif uid ustid ustidnr steuernr steuernummer btwnr mwstnr ein");
 const PHONES: Words =
     Words("tel telefono telefon telefoon fax telefax phone cell mobile whatsapp llamenos");
 const TIMES: Words = Words("hora horario time tijd zeit uhrzeit heure");
 const AFTER_TIMES: Words = Words("am pm h hrs hr uhr");
+const ARTICLES: Words = Words("articulos items artikel");
 const COUNTED: Words = Words("articulos items piezas productos products artikel");
 const MONEY: Words = Words("pesos dolares euros francos");
 const CURRENCY: Words = Words("moneda currency waehrung wahrung");
 const DAYS: Words = Words("days dias tage tagen dagen jours");
 /// Words between the name of a field and its number: `Ticket No. 4512`.
-const LINKS: Words =
-    Words("no nr num numero number nummer id de del code codigo fiscal venta ticket tasa sold");
+const LINKS: Words = Words(
+    "no nr num numero number nummer id de del code codigo fiscal venta ticket tasa sold vendidos",
+);
 
 /// Recognises something at the start of the words, and says how many of them it takes.
 type Recogniser = fn(&[Word]) -> Option<usize>;
 
-const RECOGNISERS: [Recogniser; 14] = [
+/// What has a form of its own, whatever else is on the row.
+const BY_FORM: [Recogniser; 9] = [
     web,
     date,
     time,
-    card,
     phone,
     tax_id,
-    field,
-    count,
     days,
     tax_rate,
     cents_in_words,
-    street,
-    street_with_number_first,
     town_with_state,
 ];
 
+/// What only a word beside the number shows.
+const BY_WORD: [Recogniser; 4] = [field, count, street, street_with_number_first];
+
 /// Whether nothing on a row without a readable amount can be one that was misread. A postcode in front of its town is
 /// only recognised `in_header`, because an article can look the same.
+///
+/// On a row that names money, `Propina mesero | 50`, an identifying word does not explain the number.
 pub(super) fn is_harmless(words: &[Word], in_header: bool) -> bool {
     let tokens: Vec<Word> = words.iter().flat_map(split_label).collect();
     if has_trace_of_amount(words) {
         return false;
     }
+    let is_of_money = tokens.iter().any(|word| names_money(word.text));
+    let shows_card = shows_card(&tokens);
+    let recognise = |rest: &[Word]| {
+        let by_word = BY_WORD.iter().filter(|_| !is_of_money);
+        let mut recognisers = BY_FORM.iter().chain(by_word);
+        recognisers
+            .find_map(|recognise| recognise(rest))
+            .or_else(|| card(rest).filter(|_| shows_card))
+            .or_else(|| total_count(rest))
+    };
     let mut at = usize::from(in_header && is_town(&tokens));
     while let Some(word) = tokens.get(at) {
-        let rest = &tokens[at..];
-        at += match RECOGNISERS.iter().find_map(|recognise| recognise(rest)) {
+        at += match recognise(&tokens[at..]) {
             Some(taken) => taken,
             None if !may_be_number(word.text) => 1,
             None => return false,
@@ -177,7 +191,11 @@ fn is_web(word: &str) -> bool {
         .is_some_and(|(_, end)| ENDINGS.contains(&end.to_lowercase()));
     let starts_with_letter = |text: &str| text.starts_with(char::is_alphabetic);
     match after_at {
-        Some(domain) => starts_with_letter(domain),
+        // The name of an account, `@tienda24`, or a mail address.
+        Some(domain) if word.starts_with('@') => {
+            domain.chars().take_while(|c| c.is_alphabetic()).count() > 2
+        }
+        Some(domain) => starts_with_letter(domain) && known,
         None => {
             starts_with_letter(word) && (known || word.contains("://") || word.starts_with("www."))
         }
@@ -187,7 +205,7 @@ fn is_web(word: &str) -> bool {
 /// A date, and the time printed beside it.
 fn date(words: &[Word]) -> Option<usize> {
     let first = words.first()?.text;
-    let (taken, joined) = match find_valid_date(first) {
+    let (taken, joined) = match find_date(first) {
         Some(date) => (
             1,
             first[date.len()..].trim_start_matches(['/', ',', 'T', '-']),
@@ -228,6 +246,28 @@ fn card(words: &[Word]) -> Option<usize> {
     }
     let ending = cell.get(masks)?.text;
     (is_digits(ending, 4..=4) || is_masked_card(ending)).then_some(masks + 1)
+}
+
+/// Whether a masked number on this row is that of a card: the row names a card and no other money, or it names no money
+/// and the number is as long as that of a card.
+pub(super) fn shows_card(words: &[Word]) -> bool {
+    let is_other_money = |word: &Word| {
+        names_money(word.text) && !names_card(word.text) && plain(word.text) != "pago"
+    };
+    let length = |word: &Word| {
+        let is_part =
+            is_mask(word.text) || is_masked_card(word.text) || count_digits(word.text) == 4;
+        if is_part {
+            word.text.chars().count()
+        } else {
+            0
+        }
+    };
+    if words.iter().any(|word| names_card(word.text)) {
+        return !words.iter().any(is_other_money);
+    }
+    !words.iter().any(|word| names_money(word.text))
+        && words.iter().map(length).sum::<usize>() >= 12
 }
 
 fn is_mask(word: &str) -> bool {
@@ -300,8 +340,16 @@ fn field(words: &[Word]) -> Option<usize> {
     if is_digits(words.first()?.text, 10..=40) {
         return Some(1);
     }
-    let at = labelled(words, FIELDS)?;
+    let at = labelled(words, FIELDS).or_else(|| labelled(words, FOLIOS))?;
     is_id(words[at].text).then_some(at + 1)
+}
+
+/// The number of the receipt or invoice.
+pub(super) fn find_folio<'a>(label: &[Word<'a>]) -> Option<&'a str> {
+    let tokens: Vec<Word<'a>> = label.iter().flat_map(split_label).collect();
+    let numbers = (0..tokens.len()).filter_map(|i| Some(i + labelled(&tokens[i..], FOLIOS)?));
+    let mut numbers = numbers.map(|at| tokens[at].text);
+    numbers.find(|number| is_id(number))
 }
 
 /// Letters, digits, dashes and slashes. Points only in a long number, `25.14788`, that does not end in cents.
@@ -328,6 +376,13 @@ fn count(words: &[Word]) -> Option<usize> {
         return None;
     };
     (is_count(number) && COUNTED.contains(&plain(counted.text))).then_some(2)
+}
+
+/// `TOTAL ARTICULOS 3`: the one count on a row that names money.
+fn total_count(words: &[Word]) -> Option<usize> {
+    let counted = words.get(1)?;
+    let is_total = names_total(words[0].text) && ARTICLES.contains(&plain(counted.text));
+    is_total.then(|| Some(1 + count(&words[1..])?)).flatten()
 }
 
 /// `15 days`.

@@ -151,6 +151,8 @@ fn a_payment_without_an_amount_is_shown(#[case] row: &str) {
 #[case::bar_code("7501055300075")]
 #[case::european_tax_id("USt-IdNr. DE123456789")]
 #[case::swiss_tax_id("UID: CHE-123.456.789")]
+#[case::sold_in_spanish("ARTICULOS VENDIDOS 5")]
+#[case::card_payment("PAGO TARJETA ****1234")]
 #[case::sold("ITEMS SOLD: 2")]
 #[case::joined_receipt_number("Bon-Nr.:4512")]
 #[case::masked_card("XXXX XXXX XXXX 1234")]
@@ -171,6 +173,57 @@ fn a_footer_is_no_lost_amount(#[case] footer: &str) {
     let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {footer}"));
     assert_eq!(reasons(&receipt), []);
     assert!(is_silent(&receipt), "{receipt:?}");
+}
+
+/// A word for money beside an identifying one: the number may be the amount.
+#[rstest]
+#[case::tip("Propina mesero | 50")]
+#[case::order("Total orden | 45")]
+#[case::american_order("Order total | 45")]
+#[case::invoice("TOTAL FACTURA 450")]
+#[case::discount("Descuento cliente | 2")]
+#[case::voucher("Vale tienda | 100")]
+#[case::balance("Saldo cliente | 450")]
+#[case::payment("Pago cliente | 200")]
+#[case::service("Servicio mesa | 45")]
+#[case::cover("Cubierto mesa 45")]
+#[case::rounding("Redondeo caja | 1")]
+#[case::credit("Store credit | 5")]
+#[case::gratuity("Gratuity server 5")]
+#[case::goods("Total productos | 45")]
+#[case::articles("Descuento productos | 45")]
+#[case::ten_digits("Descuento | 0000001250")]
+#[case::cash_with_stars("EFECTIVO | ****1250")]
+#[case::cash_with_loose_stars("EFECTIVO **** 1250")]
+#[case::discount_with_stars("Descuento | ***1250")]
+#[case::stars_alone("Queso | ***1250")]
+#[case::discount_on_a_card("Descuento tarjeta | ****1250")]
+#[case::delivery("Envio local 50")]
+#[case::floor("Piso laminado 450")]
+#[case::deposit("Pfand Einweg 25")]
+#[case::one_way("Einweg 25")]
+#[case::date_with_points("Descuento | 1.2.50")]
+#[case::date_with_dashes("Descuento | 10-5-00")]
+#[case::at_sign("Queso 2@l5.50")]
+#[case::other_currency("Descuento | ¢")]
+fn a_number_that_may_be_money_is_not_cleared(#[case] row: &str) {
+    let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+}
+
+#[test]
+fn stars_beside_cash_are_no_card() {
+    let receipt = parse("Pan | 5.00 \n TOTAL | 5.00 \n EFECTIVO ****1250 | 5.00");
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+}
+
+/// An unknown footer sends the receipt to a person, with the items that the total proves.
+#[test]
+fn an_unknown_footer_leaves_the_proven_items() {
+    let receipt = parse("Pan | 5.00 \n Refresco 600 | 18.00 \n TOTAL | 23.00 \n Unidad 4");
+    assert_eq!(receipt.items.len(), 2);
+    assert_eq!(receipt.reconcile(), Reconciliation::Incomplete);
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
 }
 
 /// A postcode before a town is only known at the top, where no item can stand.
@@ -220,6 +273,7 @@ fn a_tax_table_row_holds_nothing_unknown(#[case] row: &str) {
 #[case::letter("Vitamina C | 100.00 \n TOTAL | 100.00", "Vitamina C")]
 #[case::joined("Laptop M1 | 34.50 \n TOTAL | 34.50", "Laptop M1")]
 #[case::size("Agua 1.5 | 20.00 \n Pan | 5.00 \n TOTAL | 25.00", "Agua 1.5")]
+#[case::like_a_date("ACEITE 1-2-3 | 46.00 \n Pan | 5.00 \n TOTAL | 51.00", "ACEITE 1-2-3")]
 fn the_total_proves_a_name_that_ends_in_a_number(#[case] text: &str, #[case] name: &str) {
     let receipt = parse(text);
     assert_eq!(items(&receipt)[0].0, name);

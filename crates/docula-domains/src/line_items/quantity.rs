@@ -16,7 +16,7 @@ pub(super) struct Leading<'a> {
     pub explicit: bool,
 }
 
-fn is_times(word: &str) -> bool {
+pub(super) fn is_times(word: &str) -> bool {
     matches!(word, "x" | "X" | "×")
 }
 

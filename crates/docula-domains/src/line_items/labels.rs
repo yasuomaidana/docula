@@ -43,6 +43,14 @@ const PAYMENT: Words = Words(
     "efectivo cash cambio change tarjeta card visa mastercard credito debito pago balance \
     aanbetaald openstaand entspricht bar geg gegeben ruckgeld rueckgeld propina tip",
 );
+const CARDS: Words =
+    Words("tarjeta card visa mastercard amex credito credit debito debit maestro girocard");
+/// Words of rows that show money although they name no sum of the receipt.
+const MONEY_ROWS: Words = Words(
+    "gratuity servicio service cubierto cover descuento discount rabatt vale voucher cupon coupon gutschein saldo \
+    ahorro ahorros savings redondeo envio delivery pfand deposito deposit anticipo abono recargo donativo importe \
+    amount betrag monto precio price preis",
+);
 /// Words that may accompany the above without changing the meaning.
 const FILLERS: Words = Words(
     "al amount betrag de del due en euro gran grand importe in neto pagar sales su trasladado zu \
@@ -141,6 +149,22 @@ fn names_two_sums(words: &[String], label: Label) -> bool {
         .any(|pair| is_in(INCLUDING, &pair[..1]) && is_in(TAX, &pair[1..]));
     let of_taxes = label != Label::Tax && !(label == Label::Total && tax_included);
     of_taxes && is_in(TAX, words) || is_in(SUBTOTAL, words) && is_in(TOTAL, words)
+}
+
+/// Whether a word is the name of a payment card.
+pub(super) fn names_card(word: &str) -> bool {
+    CARDS.contains(&plain(word))
+}
+
+pub(super) fn names_total(word: &str) -> bool {
+    TOTAL.contains(&plain(word))
+}
+
+/// Whether a word says that the number beside it is money. "Bar" is as often the place as cash.
+pub(super) fn names_money(word: &str) -> bool {
+    let word = plain(word);
+    let mut lists = [SUBTOTAL, TOTAL, PAYMENT, CARDS, MONEY_ROWS].into_iter();
+    word != "bar" && lists.any(|list| list.contains(&word))
 }
 
 /// The names of taxes in a text: "iva" for `IVA 16%`, nothing for `16%`.

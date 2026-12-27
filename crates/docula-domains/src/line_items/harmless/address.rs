@@ -5,9 +5,8 @@ use crate::line_items::labels::{Words, plain};
 use crate::line_items::rows::Word;
 
 /// Street words in front of the number, and behind it.
-const STREETS: Words = Words(
-    "av avenida avda calle calz calzada blvd boulevard carretera prol paseo local piso suite",
-);
+const STREETS: Words =
+    Words("av avenida avda calle calz calzada blvd boulevard carretera prol paseo");
 const STREETS_BEHIND: Words =
     Words("street st road rd avenue ave lane ln drive dr square sq boulevard blvd court ct way");
 /// Endings of street names: `Hauptstraße 12`.
@@ -34,7 +33,9 @@ pub(super) fn street(words: &[Word]) -> Option<usize> {
         };
         return Some(cell.iter().enumerate().take_while(belongs).count());
     }
-    let is_street = STREET_ENDINGS.iter().any(|ending| name.ends_with(ending));
+    // "Einweg 25" is a bottle, not a street.
+    let is_street = !matches!(name.as_str(), "einweg" | "mehrweg")
+        && STREET_ENDINGS.iter().any(|ending| name.ends_with(ending));
     let number = first_cell(words).get(1)?;
     (is_street && is_house_number(number.text)).then_some(2)
 }
