@@ -1,8 +1,9 @@
 //! What the reviewer relies on: text that was read with doubt sends the document to a person, whatever the
 //! model made of it. Every model answer here is valid.
 
+#[path = "../common/mod.rs"]
 mod common;
-#[path = "common/pdf.rs"]
+#[path = "../common/pdf.rs"]
 mod pdf;
 
 use common::{Doc, page, png};
@@ -11,7 +12,7 @@ use docula::{BoundingBox, DoculaPipeline, DocumentSource, ExtractionResult, Spat
 use docula_llm::MockLlmBackend;
 use image::{Rgba, RgbaImage};
 use pdf::{Page, pdf};
-use rstest::rstest;
+use rstest::{fixture, rstest};
 use std::sync::Arc;
 
 /// Fails the test when a page is read although its text layer should be used.
@@ -33,6 +34,7 @@ fn row(y: f32, parts: &[(&str, f32)]) -> Vec<SpatialSpan> {
     parts.iter().enumerate().map(place).collect()
 }
 
+#[fixture]
 fn scan() -> DocumentSource {
     png(&RgbaImage::from_pixel(200, 300, Rgba([255; 4])))
 }
@@ -55,11 +57,12 @@ async fn extract(
     (pipeline, result)
 }
 
+#[rstest]
 #[tokio::test]
-async fn a_doubtful_line_sends_a_valid_extraction_to_review() {
+async fn a_doubtful_line_sends_a_valid_extraction_to_review(scan: DocumentSource) {
     let mut spans = row(0.1, &[("Acme", 0.99)]);
     spans.extend(row(0.5, &[("Total", 0.97), ("72.50", 0.30)]));
-    let (pipeline, result) = extract(&scan(), MockOcrEngine::with_spans(spans)).await;
+    let (pipeline, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
 
     assert!(result.routed_to_triage);
     assert_eq!(
@@ -72,20 +75,22 @@ async fn a_doubtful_line_sends_a_valid_extraction_to_review() {
     assert!((item.confidence - 0.30).abs() < 1e-6);
 }
 
+#[rstest]
 #[tokio::test]
-async fn a_scan_read_with_confidence_passes() {
+async fn a_scan_read_with_confidence_passes(scan: DocumentSource) {
     let spans = row(0.1, &[("Acme", 0.99), ("72.50", 0.85)]);
-    let (_, result) = extract(&scan(), MockOcrEngine::with_spans(spans)).await;
+    let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
     assert!((result.confidence - 0.85).abs() < 1e-6);
 }
 
+#[rstest]
 #[tokio::test]
-async fn the_most_doubtful_lines_come_first_and_the_list_stays_short() {
+async fn the_most_doubtful_lines_come_first_and_the_list_stays_short(scan: DocumentSource) {
     let spans = (0..8)
         .flat_map(|i| row(0.1 * i as f32, &[("smudge", 0.8 - 0.1 * i as f32)]))
         .collect();
-    let (_, result) = extract(&scan(), MockOcrEngine::with_spans(spans)).await;
+    let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert_eq!(
         result.triage_reasons.len(),
         6,
@@ -99,9 +104,10 @@ async fn the_most_doubtful_lines_come_first_and_the_list_stays_short() {
     );
 }
 
+#[rstest]
 #[tokio::test]
-async fn a_scan_without_any_text_goes_to_review() {
-    let (_, result) = extract(&scan(), MockOcrEngine::new()).await;
+async fn a_scan_without_any_text_goes_to_review(scan: DocumentSource) {
+    let (_, result) = extract(&scan, MockOcrEngine::new()).await;
     assert!(result.routed_to_triage);
     assert_eq!(result.triage_reasons, ["No text was read from the page"]);
 }
