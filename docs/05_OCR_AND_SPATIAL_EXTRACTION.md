@@ -105,9 +105,10 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
    read. Regions much taller than wide are also tried as a line on its side, running up or down.
    The network reads "$3" with a raised "50" as "$350", with a confidence of 1.00. So the heights of neighbouring digits are
-   measured in the picture (`native/sizes.rs`). Where they change, each part is read on its own and becomes a line of its own;
-   section 3.4 joins them. If the parts do not give the same characters again, or it is unclear where one ends, the
-   confidence is 0.
+   measured in the picture (`native/sizes.rs`, on the connected components of `oxipix`). Where they change, each part is read
+   on its own and becomes a line of its own, with the printed gap between the boxes; section 3.4 joins them or keeps them
+   apart. If the parts do not give the same characters again, or it is unclear where one ends, the confidence is 0. So it
+   is for an amount without a printed separator whose digits differ in any other way.
 3. **Confidence.** `OcrLine::confidence` is that of the *weakest glyph*. The usual mean hides one wrong digit in a
    long line; it is available as `mean_confidence`. In a pipeline a line below `min_token_confidence` (0.85) sends the
    document to a person, see [docs/13](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
@@ -148,11 +149,12 @@ Known limits:
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
-- The sizes of digits are measured only when each digit is ink of its own. Digits that touch each other, or cents that are hardly
-  smaller than the amount (more than 0.78 of its height) and on the same line, are read as one number.
-- In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There raised cents can still be read
-  as a part of the amount, and in Hoefler Text many plain numbers go to a person. Drawn prices with raised cents, 8 in each of 10 fonts and 3
-  sizes of the cents (240): 173 are read right, 64 go to a person and 3 are wrong, all in Georgia. Without the measuring 208 were wrong.
+- The sizes of digits are measured only when each digit is ink of its own. An amount whose digits touch each other goes to a
+  person if a currency stands before it. Cents that are hardly smaller than the amount (more than 0.78 of its height) and on
+  the same line are read as one number.
+- In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There most prices with
+  raised cents go to a person; plain prices with a printed separator do not.
+- Raised cents are more often marked than read when the print is blurred or small. NUMBERS
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
 - Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
@@ -243,19 +245,26 @@ two equal rows can be two purchases.
 To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are converted into a layout-preserving, 2D-aligned representation:
 
 1. **Amounts in two sizes** (`docula_core::join_split_amounts`). Price tags and receipts print cents small, raised, lowered or
-   under a line, and each part is a span. Parts that touch (at most 0.3 of the font size apart) become one amount when
-   - the separator is printed ("12" and a small ".50"), or
-   - there are exactly two small digits behind a whole number, and a currency stands beside them or at least two
-     prices with printed cents end at the same place in other rows. "$1" and "99" become "$1.99". The separator is a comma if
-     all other prices on the page have one.
+   under a line, and each part is a span. Parts that touch (at most 0.18 of the smaller font size apart; a blank has 0.25 or
+   more) become one amount when
+   - the separator is printed where they meet ("12" and a small ".50"), or
+   - there are exactly two small digits behind a whole number, and a currency stands before them, or behind raised ones, or at
+     least two prices with printed cents end at the same place in other rows. "$1" and "99" become "$1.99". The separator is
+     a comma if all other prices on the page have one, or if there are none and "€" stands behind the amount.
 
-   Otherwise, and when they are up to 0.7 apart, both parts get confidence 0 and the document goes to a person: a footnote mark behind an amount, an exponent
-   ("10" with a raised "12"), a price without a currency or a column, a number within a sentence. Units ("m²") and ordinals ("1st") are no
-   amounts and stay as they are.
-   **Remaining risk:** a footnote mark of two digits behind a whole amount in a table ("$25" with a raised "12") looks
-   exactly like cents and is read as "$25.12".
+   Otherwise both parts get confidence 0 and the document goes to a person: a footnote mark behind an amount, an exponent
+   ("10" with a raised "12"), a time with raised minutes, a price without a currency or a column, a number within a sentence.
+   So do two raised digits behind a whole amount when another whole amount ends at the same place in another row. Units ("m²")
+   and ordinals ("1st") are no amounts and stay as they are.
+
+   Digits behind a blank are never joined: "2 12.50" is a quantity and a price, also when the price is smaller. Two small or
+   raised digits without a separator ("$3 50") are marked there, up to 0.7 of the font size apart; all else is two numbers.
+   **Remaining risk:** a footnote mark of two digits behind the only whole amount of its column ("$25" with a raised "12") looks
+   exactly like cents and is read as "$25.12". **Always marked:** raised cents before "kr" or "zł" without a price column,
+   prices with three decimals, amounts in brackets or with the minus behind.
 2. **Text on its side** (`docula_core::find_sideways`), turned by 90 or 270 degrees beside upright rows, is taken out of the rows and
-   becomes a line of its own, placed by its middle. It is found by the shape of its box compared with the other boxes of the page. Texts of one or two
+   becomes a line of its own, placed by its top. It is found by the shape of its box compared with the other boxes of the page: as
+   narrow and as high as upright text would be when turned. Texts of one or two
    characters and other angles are not found. On a page that is turned as a whole nothing counts as on its side.
 3. **Topological Sorting:** Blocks are sorted primarily by vertical baseline $Y$ and secondarily by horizontal $X$.
 4. **Line Clustering:** Words with overlapping vertical extents are merged into coherent horizontal lines.
