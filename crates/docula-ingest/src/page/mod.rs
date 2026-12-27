@@ -9,8 +9,8 @@ mod lookup;
 mod text;
 
 use font::Font;
-use geometry::{Matrix, Rect};
-use lookup::{Ancestry, Resources, array, value};
+use geometry::{Matrix, Rect, covered_share};
+use lookup::{Ancestry, Resources, array, number, value};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::HashMap;
@@ -29,10 +29,34 @@ const MAX_FORM_OPERATORS: usize = 5_000_000;
 pub(crate) struct PageContent {
     /// The text in the order in which it is painted.
     pub runs: Vec<Run>,
+    pictures: Vec<Picture>,
     pub has_inline_picture: bool,
 }
 
+#[derive(Debug)]
+struct Picture {
+    area: Rect,
+    /// Nothing below it can be seen.
+    is_opaque: bool,
+    /// How many runs of text were painted before it.
+    runs_below: usize,
+}
+
 impl PageContent {
+    /// The share of the page that pictures cover, from 0 to 1.
+    pub fn picture_share(&self) -> f32 {
+        covered_share(self.pictures.iter().map(|picture| picture.area))
+    }
+
+    /// Marks text as not visible that an opaque picture was painted over.
+    pub fn hide_text_below_pictures(&mut self) {
+        for picture in self.pictures.iter().filter(|picture| picture.is_opaque) {
+            for run in &mut self.runs[..picture.runs_below] {
+                run.is_visible &= !picture.area.has_centre_of(run.area);
+            }
+        }
+    }
+
     pub fn read(doc: &Document, page_id: ObjectId) -> Self {
         let page = Ancestry::of(doc, page_id);
         let mut reader = Reader {
@@ -47,6 +71,8 @@ impl PageContent {
         let state = State {
             matrix: Matrix::of_page(doc, &page),
             text: TextState::new(),
+            is_blended: false,
+            is_masked: false,
         };
         let operations = reader.page_operations(page_id);
         reader.follow(&operations, &page.resources(doc), state);
@@ -65,6 +91,34 @@ impl PageContent {
 struct State {
     matrix: Matrix,
     text: TextState,
+    is_blended: bool,
+    is_masked: bool,
+}
+
+impl State {
+    /// Follows `gs` with this dictionary. Entries that are not in it stay as they are.
+    fn set_from(&mut self, doc: &Document, entries: &Dictionary) {
+        if let Some(opacity) = number(value(doc, entries, b"ca")) {
+            self.text.opacity = opacity;
+        }
+        if let Some(mode) = value(doc, entries, b"BM") {
+            // It can be a list, of which the first known mode counts.
+            let mode = match mode {
+                Object::Array(modes) => modes.first().unwrap_or(mode),
+                mode => mode,
+            };
+            self.is_blended = !matches!(mode.as_name(), Ok(b"Normal" | b"Compatible"));
+        }
+        if let Some(mask) = value(doc, entries, b"SMask") {
+            // The only name is `/None`.
+            self.is_masked = mask.as_name().is_err();
+        }
+    }
+
+    /// Whether a picture painted now hides what is below it.
+    fn hides(&self) -> bool {
+        self.text.opacity >= 1.0 && !self.is_blended && !self.is_masked
+    }
 }
 
 struct Reader<'a> {
@@ -121,11 +175,23 @@ impl<'a> Reader<'a> {
                 "Tj" | "TJ" | "'" | "\"" => {
                     cursor.show(operator, operands, &mut state.text, state.matrix);
                 }
-                "BI" => self.content.has_inline_picture = true,
-                "Do" => {
+                "gs" => {
+                    let name = operands.first();
+                    let entries = name.and_then(|n| resources.find(self.doc, b"ExtGState", n));
+                    if let Some(entries) = entries.and_then(|found| found.object.as_dict().ok()) {
+                        state.set_from(self.doc, entries);
+                    }
+                }
+                "BI" | "Do" => {
                     cursor.finish_run();
                     self.content.runs.append(&mut cursor.runs);
-                    self.draw(operands, resources, &state);
+                    if operator == "BI" {
+                        self.content.has_inline_picture = true;
+                        let picture = operands.first().and_then(|o| o.as_stream().ok());
+                        self.add_picture(picture.map(|picture| &picture.dict), &state);
+                    } else {
+                        self.draw(operands, resources, &state);
+                    }
                 }
                 _ => state.text.set(operator, operands),
             }
@@ -150,7 +216,7 @@ impl<'a> Reader<'a> {
             }
             None => Rc::new(Font::unknown()),
         };
-        text.size = lookup::number(operands.get(1)).unwrap_or(0.0);
+        text.size = number(operands.get(1)).unwrap_or(0.0);
     }
 
     fn draw(&mut self, operands: &[Object], resources: &Resources<'a>, state: &State) {
@@ -162,9 +228,30 @@ impl<'a> Reader<'a> {
             return;
         };
         let subtype = value(self.doc, &stream.dict, b"Subtype").and_then(|s| s.as_name().ok());
-        if subtype == Some(b"Form") {
-            self.draw_form(id, stream, resources, state);
+        match subtype {
+            Some(b"Form") => self.draw_form(id, stream, resources, state),
+            Some(b"Image") => self.add_picture(Some(&stream.dict), state),
+            _ => {}
         }
+    }
+
+    /// A picture fills the unit square. `entries` is missing for an inline picture that `lopdf` cannot unpack.
+    fn add_picture(&mut self, entries: Option<&Dictionary>, state: &State) {
+        let is_see_through = entries.is_some_and(|entries| {
+            let is_stencil = |key: &[u8]| {
+                let stencil = value(self.doc, entries, key);
+                stencil.is_some_and(|stencil| stencil.as_bool().unwrap_or(false))
+            };
+            entries.has(b"SMask")
+                || entries.has(b"Mask")
+                || is_stencil(b"ImageMask")
+                || is_stencil(b"IM")
+        });
+        self.content.pictures.push(Picture {
+            area: Rect::enclosing(state.matrix, (0.0, 0.0), (1.0, 1.0)),
+            is_opaque: state.hides() && !is_see_through,
+            runs_below: self.content.runs.len(),
+        });
     }
 
     fn draw_form(

@@ -149,9 +149,10 @@ Known limits:
 - A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
   TIFF with several pages and an animated PNG, GIF or WebP. The second picture inside a JPEG (MPO) is not looked for.
 - On a PDF page with a text layer, OCR does not run. If it has invisible characters (`3 Tr`) and the page has a picture, it is
-  a scan with a text layer of unknown quality and goes to review. A picture beside **visible** text is not reported: the
-  text of a scan that carries a digital stamp of 10 or more characters is missing without a reason. The same holds for
-  visible text painted under the picture: it is taken as it is.
+  a scan with a text layer of unknown quality and goes to review. The same holds for text painted under the picture. A scan
+  with a little visible text on it (a stamp, a fax header, a signature) is read by OCR (`docs/03`, section 3.2). A picture
+  beside 250 or more visible characters is not reported: the text of a receipt pasted into a digital report is missing
+  without a reason.
 - A region that looks like text but gives no visible character is not in `OcrPage::lines`. `extract_spans`, which the
   pipeline uses, returns it as U+FFFD with confidence 0, so the document goes to review; specks under 2 pixels do not.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is

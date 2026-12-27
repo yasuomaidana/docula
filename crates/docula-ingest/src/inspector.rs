@@ -17,8 +17,12 @@ pub struct PageInspection {
     pub is_tounicode_corrupted: bool,
     /// Whether the page contains embedded raster images.
     pub has_images: bool,
-    /// Whether the page has an image and invisible characters: a scan with the text layer of some OCR software.
+    /// Whether the page has an image and characters nobody sees, because they are invisible or because the image was
+    /// painted over them: a scan with the text layer of some OCR software.
     pub is_searchable_scan: bool,
+    /// Whether pictures cover a good part of the page and there is little text, all of it visible: a scan with a
+    /// stamp, a fax header or a signature. The text layer does not hold what the picture shows.
+    pub is_annotated_scan: bool,
     /// Extracted spatial text spans for born-digital routing. A span with U+FFFD and confidence 0 holds text that
     /// could not be read.
     pub spatial_spans: Vec<SpatialSpan>,
@@ -47,11 +51,19 @@ impl PdfInspector {
         let is_tounicode_corrupted = Self::evaluate_page_fonts(doc, page_id);
 
         // 2. Read what the page draws, and look for text that is there but not shown
-        let content = PageContent::read(doc, page_id);
+        let mut content = PageContent::read(doc, page_id);
+        let is_picture_page = content.picture_share() >= config.min_picture_share;
+        if is_picture_page {
+            content.hide_text_below_pictures();
+        }
         let has_images = Self::inspect_embedded_images(doc, page_id) || content.has_inline_picture;
         let mut runs = content.runs.iter();
         let is_searchable_scan =
             has_images && runs.any(|run| !run.is_visible && run.characters > 0);
+
+        let characters: usize = content.runs.iter().map(|run| run.characters).sum();
+        let is_annotated_scan =
+            is_picture_page && !is_searchable_scan && characters < config.min_chars_on_picture;
 
         // 3. Check text quality, and construct spatial text spans if born-digital
         let has_valid_text = !is_tounicode_corrupted && Self::has_valid_text(&content.runs, config);
@@ -68,6 +80,7 @@ impl PdfInspector {
             is_tounicode_corrupted,
             has_images,
             is_searchable_scan,
+            is_annotated_scan,
             spatial_spans,
         })
     }

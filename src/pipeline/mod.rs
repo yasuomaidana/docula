@@ -143,8 +143,9 @@ impl DoculaPipeline {
     /// Extracts `T` from the **first page** of a document, with an identifier inferred from the source. Later
     /// pages, slides and workbook sheets are not read; a document that has any goes to review.
     ///
-    /// Of a scanned page with a visible digital stamp, or with its text painted under the picture, only that text is
-    /// read, and nothing says so.
+    /// A scanned page with a little digital text on it, such as a stamp, is read by OCR; one with hidden text goes to
+    /// review. A picture beside a lot of digital text, such as a receipt pasted into a report, is not read, and
+    /// nothing says so.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,

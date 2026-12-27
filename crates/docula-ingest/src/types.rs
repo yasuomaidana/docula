@@ -11,11 +11,11 @@ pub enum PageRoute {
         /// Extracted spatial text spans with normalized coordinates $[0.0, 1.0]$. Text that is there but could not
         /// be read is a span with U+FFFD and confidence 0; the pipeline sends such a page to review.
         text_layer: Vec<SpatialSpan>,
-        /// The page has invisible text and a picture: a scan whose text layer some OCR software added. How well
-        /// that text matches the picture is not known.
+        /// The page has a picture and text nobody sees, because it is invisible or lies under the picture: a scan
+        /// whose text layer some OCR software added. How well that text matches the picture is not known.
         is_searchable_scan: bool,
     },
-    /// Scanned page, corrupt font map, or image requiring rasterization and deep learning OCR.
+    /// Scanned page, also one with a little digital text on it (a stamp, a fax header, a signature), corrupt font map, or image requiring rasterization and deep learning OCR.
     NeedsOcr {
         /// 0-indexed page number.
         page_index: usize,
@@ -116,6 +116,13 @@ pub struct RouterConfig {
     pub default_dpi: u32,
     /// Maximum allowed ratio of replacement characters (`\u{FFFD}`) before routing to OCR.
     pub max_replacement_char_ratio: f32,
+    /// From this share of the page on, 0.0 to 1.0, pictures may hold its content. A till receipt scanned on an A4
+    /// page covers a quarter of it; a logo stays below a tenth.
+    pub min_picture_share: f32,
+    /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
+    /// a fax header or a signature on a scan, and the page is read by OCR. Such notes have up to about 200, and a
+    /// short invoice on letterhead with a full-page background has 300.
+    pub min_chars_on_picture: usize,
 }
 
 impl Default for RouterConfig {
@@ -124,6 +131,8 @@ impl Default for RouterConfig {
             min_text_chars: 10,
             default_dpi: 300,
             max_replacement_char_ratio: 0.15,
+            min_picture_share: 0.15,
+            min_chars_on_picture: 250,
         }
     }
 }
@@ -147,6 +156,20 @@ impl RouterConfig {
     #[must_use]
     pub const fn with_max_replacement_char_ratio(mut self, ratio: f32) -> Self {
         self.max_replacement_char_ratio = ratio;
+        self
+    }
+
+    /// Configures the share of the page from which pictures may hold its content.
+    #[must_use]
+    pub const fn with_min_picture_share(mut self, share: f32) -> Self {
+        self.min_picture_share = share;
+        self
+    }
+
+    /// Configures the number of characters below which a page with that much picture is read by OCR.
+    #[must_use]
+    pub const fn with_min_chars_on_picture(mut self, chars: usize) -> Self {
+        self.min_chars_on_picture = chars;
         self
     }
 }

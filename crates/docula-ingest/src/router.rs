@@ -116,7 +116,7 @@ impl DocumentRouter {
                     page_index: page_idx,
                     raster_job: RasterJob::new(page_idx, self.config.default_dpi),
                 }
-            } else if inspection.has_valid_text {
+            } else if inspection.has_valid_text && !inspection.is_annotated_scan {
                 PageRoute::BornDigital {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,

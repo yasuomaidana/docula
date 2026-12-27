@@ -96,7 +96,21 @@ pub fn evaluate_pdf_page(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> Pag
 }
 ```
 
-A page with invisible text (rendering mode `3 Tr`) and a picture is still routed as digital, with `PageRoute::BornDigital::is_searchable_scan` set: OCR software wrote that text, and the pipeline sends the page to review.
+A page with invisible text (rendering mode `3 Tr`, or opacity 0) and a picture is still routed as digital, with `PageRoute::BornDigital::is_searchable_scan` set: OCR software wrote that text, and the pipeline sends the page to review.
+
+A scan stays a scan when somebody writes on it. The area of the pictures comes from the current transformation matrix (`cm`,
+`q`, `Q`), also in form XObjects; strips and tiles add up, overlaps count once. Two limits in `RouterConfig` decide:
+
+- `min_picture_share` = 0.15 of the page. From there on pictures may hold the content of the page. A till receipt scanned on
+  an A4 page covers about a quarter of it; a logo stays below a tenth.
+- `min_chars_on_picture` = 250 visible characters without blanks. On such a page less text than this is taken for a stamp, a fax
+  header or a signature, which have up to about 200 together, and the whole page is read by OCR. More text is an ordinary
+  page with a background or a photo, and stays digital.
+
+A digital page below both limits (a flyer, a very short invoice on a full-page background) is read by OCR too, which costs time
+but loses nothing. On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
+`is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode, such as a watermark, hides
+nothing. Clipping is not followed, so a clipped picture counts with its full area.
 
 The text layer is read by `docula-ingest` itself (`crates/docula-ingest/src/page/`), with the graphics state of the PDF:
 

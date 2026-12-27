@@ -1,8 +1,9 @@
 //! Text of a digital page that the reader misses or cannot read must not pass as if nothing was there.
 
-use super::pdf_fixture::{HELVETICA, pdf};
-use super::{NoOcrExpected, extract};
+use super::pdf_fixture::{HELVETICA, pdf, picture};
+use super::{NoOcrExpected, extract, row};
 use docula::DocumentSource;
+use docula::ocr::MockOcrEngine;
 use rstest::rstest;
 
 const ODD_FONT: &str =
@@ -30,4 +31,31 @@ async fn text_is_read_or_goes_to_review(
     assert_eq!(result.triage_reasons, reasons);
     let confidence = if reasons.is_empty() { 0.95 } else { 0.0 };
     assert!((result.confidence - confidence).abs() < 1e-6);
+}
+
+const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";
+const STAMP: &str = "BT /F1 18 Tf 400 760 Td (RECEIVED 12 DEC 2026) Tj ET";
+
+fn with_picture(content: &str) -> DocumentSource {
+    let resources = format!("/Font << /F1 {HELVETICA} >> /XObject << /X 5 0 R >>");
+    DocumentSource::from_pdf_bytes(pdf(&resources, content, &[picture("")]))
+}
+
+#[tokio::test]
+async fn a_scan_with_a_stamp_is_read_by_ocr() {
+    let ocr = MockOcrEngine::with_spans(row(0.1, &[("RECEIVED", 0.97), ("Total 72.50", 0.91)]));
+    let (_, result) = extract(&with_picture(&format!("{SCAN} {STAMP}")), ocr).await;
+    assert!(result.formatted_text.contains("Total 72.50"), "{result:?}");
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+    assert!((result.confidence - 0.91).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn text_painted_under_the_picture_goes_to_review() {
+    let source = with_picture(&format!("{STAMP} {SCAN}"));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    assert_eq!(
+        result.triage_reasons,
+        ["Scanned page with an embedded text layer, which was not compared with the picture"]
+    );
 }

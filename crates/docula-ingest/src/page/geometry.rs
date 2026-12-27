@@ -119,8 +119,33 @@ impl Rect {
         }
     }
 
+    pub fn has_centre_of(self, other: Self) -> bool {
+        let across = (other.left + other.right) / 2.0;
+        let down = (other.top + other.bottom) / 2.0;
+        (self.left..=self.right).contains(&across) && (self.top..=self.bottom).contains(&down)
+    }
+
     /// The part on the page.
     pub fn bounding_box(self) -> BoundingBox {
         BoundingBox::from_coords_clamped(self.left, self.top, self.right, self.bottom)
     }
+}
+
+/// The share of the page, from 0 to 1, that lies under at least one of the rectangles. It is counted on a grid of
+/// points, so the strips and tiles many scanners write add up, and overlaps count once.
+pub(super) fn covered_share(areas: impl Iterator<Item = Rect>) -> f32 {
+    const POINTS: usize = 100;
+    // The points of the grid between two edges; the first lies half a step from the edge of the page.
+    let between = |from: f32, to: f32| {
+        let index = |edge: f32| (edge.clamp(0.0, 1.0) * POINTS as f32 + 0.5) as usize;
+        index(from).min(POINTS)..index(to).min(POINTS)
+    };
+    let mut covered = vec![[false; POINTS]; POINTS];
+    for area in areas {
+        for row in &mut covered[between(area.top, area.bottom)] {
+            row[between(area.left, area.right)].fill(true);
+        }
+    }
+    let count = covered.iter().flatten().filter(|point| **point).count();
+    count as f32 / (POINTS * POINTS) as f32
 }

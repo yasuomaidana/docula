@@ -29,6 +29,7 @@ pub(crate) struct Run {
     /// Holds U+FFFD for each code that has no known character.
     pub text: String,
     pub(super) area: Rect,
+    /// Whether a reader of the page can see it.
     pub is_visible: bool,
     /// Characters that are not blank, known or not.
     pub characters: usize,
@@ -81,6 +82,8 @@ pub(super) struct TextState {
     leading: f32,
     rise: f32,
     mode: f32,
+    /// Some OCR software hides text with opacity 0.
+    pub opacity: f32,
 }
 
 impl TextState {
@@ -94,11 +97,12 @@ impl TextState {
             leading: 0.0,
             rise: 0.0,
             mode: 0.0,
+            opacity: 1.0,
         }
     }
 
     pub fn is_visible(&self) -> bool {
-        self.mode != INVISIBLE
+        self.mode != INVISIBLE && self.opacity > 0.0
     }
 
     /// Follows an operator that sets one number.
