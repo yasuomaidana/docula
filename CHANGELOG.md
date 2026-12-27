@@ -27,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `docula-rag` builds its `DocumentKnowledgeGraph` on `oxrdf` instead of `oxirs-core`, which pinned vulnerable `oxitls` and `oxrdfxml` versions. SPARQL and persistence remain planned.
 - `docula-hitl` uses Diesel 2.4 through a `diesel-cte-ext` whose `sqlite` and `postgres` features no longer pull `diesel-async`.
 - CI runs the full `--all-features` test suite on Linux, macOS and Windows; libpq and sqlite3 are installed on the macOS and Windows runners.
-
 - The confidence of the text now reaches the review gate: a line read below `min_token_confidence` sends the document to triage with a reason that names the line, whatever the extracted JSON looks like. `ExtractionResult::confidence` and `TriageItem::confidence` are lowered to that of the most doubtful line. A page without text or decoded code, and a scanned page after the first, go to triage too. Text layers are not marked down. New: `TriageGate::doubtful_lines`, `SpatialLayoutMap::weakest_confidence`, `TextLine::weakest_span`.
+- An example PDF with a text layer gives its text directly; it used to be rendered and read by OCR, which also needed an engine.
 
 ### Removed (breaking)
 - Removed `CrnnRecognizer` and `NeuralOcrEngine` from `docula-ocr`: they returned text registered beforehand, not text read from the image. Use `NativeOcrEngine`, or `MockOcrEngine` in tests.

@@ -1,12 +1,16 @@
 //! Optional few-shot prompting end to end (DOCULA-49): examples declared in `Docula.toml [exemplars]` are
 //! shown to the model only when they are enabled and present; otherwise the prompt is zero-shot.
 
+#[path = "common/pdf.rs"]
+mod pdf;
+
 use docula::llm::MockLlmBackend;
 use docula::ocr::{OcrEngine, OcrError};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{BoundingBox, SpatialSpan};
 use docula::{DoculaConfig, DoculaPipeline, DocumentSource, PipelineConfig};
 use image::RgbaImage;
+use pdf::{Page, pdf};
 use rstest::rstest;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -47,12 +51,11 @@ impl OcrEngine for ScriptedOcr {
     }
 }
 
-/// Writes `name.<ext>` (a white picture, or a copy of a fixture PDF) and `name.json` into `dir`.
+/// Writes `name.<ext>` (a white picture, or a scanned PDF) and `name.json` into `dir`.
 fn write_example(dir: &Path, name: &str, ext: &str) {
     let artifact = dir.join(format!("{name}.{ext}"));
     if ext == "pdf" {
-        let pdf = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_invoice.pdf");
-        std::fs::copy(pdf, artifact).expect("copy pdf fixture");
+        std::fs::write(artifact, pdf(&[Page::Scanned])).expect("write pdf");
     } else {
         RgbaImage::from_pixel(120, 90, image::Rgba([255, 255, 255, 255]))
             .save(artifact)
@@ -127,6 +130,19 @@ async fn a_pdf_example_is_rendered_and_used() {
     write_example(dir.path(), "b_scan", "pdf");
     let prompt = prompt_for(dir.path(), PipelineConfig::default(), 1).await;
     assert!(prompt.contains("EXAMPLE-TEXT-0") && prompt.contains("EXPECTED-b_scan"));
+}
+
+/// The page would come out as `NEW-DOCUMENT-TEXT` if it went through OCR.
+#[tokio::test]
+async fn a_pdf_example_with_a_text_layer_is_not_read_by_ocr() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_example(dir.path(), "c_digital", "pdf");
+    let digital = pdf(&[Page::Digital("Acme invoice, total 150.00")]);
+    std::fs::write(dir.path().join("c_digital.pdf"), digital).expect("write pdf");
+    let prompt = prompt_for(dir.path(), PipelineConfig::default(), 0).await;
+    let example = position(&prompt, "Acme invoice, total 150.00");
+    assert!(example < position(&prompt, "EXPECTED-c_digital"));
+    assert_eq!(prompt.matches("NEW-DOCUMENT-TEXT").count(), 1);
 }
 
 #[rstest]

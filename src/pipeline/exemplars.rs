@@ -1,12 +1,14 @@
 //! Loading user-provided few-shot examples into an [`ExemplarPool`].
 //!
 //! A pool directory holds pairs `name.json` + `name.png|jpg|jpeg|pdf`: the document and the JSON a model
-//! should extract from it. An image goes through the standard preprocessing and OCR; a PDF is first rendered
-//! to an RGBA pixmap by `pdf_oxide`. The OCR layout and the JSON become a [`TemplatePair`].
+//! should extract from it. A PDF whose first page has a text layer gives its text directly. An image, or a
+//! scanned PDF rendered by `pdf_oxide`, goes through the standard preprocessing and OCR. The layout and the
+//! JSON become a [`TemplatePair`].
 
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::DocumentSource;
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
+use docula_ingest::PageRoute;
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
 use std::path::{Path, PathBuf};
@@ -62,8 +64,14 @@ impl DoculaPipeline {
             DocumentSource::from_image_path(artifact.clone())
         };
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
-        self.preprocess_buffer(&mut buffer, None)?;
-        let spans = self.ocr_engine.extract_spans(&buffer.image)?;
+        let spans = match self.router.route_source(&source)?.routes.into_iter().next() {
+            // Its boxes fit the page as it is, so the picture is not restored either.
+            Some(PageRoute::BornDigital { text_layer, .. }) => text_layer,
+            _ => {
+                self.preprocess_buffer(&mut buffer, None)?;
+                self.ocr_engine.extract_spans(&buffer.image)?
+            }
+        };
         let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json

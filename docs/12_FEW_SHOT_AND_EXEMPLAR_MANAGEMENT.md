@@ -11,7 +11,7 @@ Furthermore, enterprise document templates naturally evolve and form inheritance
 ```mermaid
 flowchart TD
     subgraph Registration["1. Exemplar Registration & Recursive Lineage"]
-        ExDoc[Example Image / PDF] --> ExOCR[Step 1: Rasterization & OCR]
+        ExDoc[Example Image / PDF] --> ExOCR[Step 1: Text layer, or rasterization & OCR]
         ExJSON[Expected JSON Target] --> ExPair[Template Pairing Engine]
         ExOCR --> ExLayout[Ground-Truth SpatialLayoutMap]
         ExLayout --> ExPair
