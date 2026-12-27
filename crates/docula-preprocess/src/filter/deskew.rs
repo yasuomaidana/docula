@@ -29,13 +29,18 @@ const LEVEL_SHARE: f64 = 0.97;
 /// photograph or a few slanted edges in it say little about the print.
 const LONG_LINES: usize = 4;
 
+/// A page is turned only when that moves the end of a row by this many pixels against its start. Turning resamples every
+/// letter, which costs a small picture more than such a tilt does. A letter page at 100 dpi keeps 0.1 degrees at most.
+const LEAST_DRIFT: f32 = 2.5;
+
 /// Hough transform based image deskew filter.
 ///
 /// Finds the tilt of a page to a tenth of a degree, up to 43.9 degrees to either side, and turns the page upright.
 /// At the right tilt the edges of the letters and rulings gather on few lines along the text and on few across it.
 ///
 /// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words. A tilted page
-/// that holds only a chart with many parallel sloping lines can be turned to those lines.
+/// that holds only a chart with many parallel sloping lines can be turned to those lines. A tilt that moves the end of a
+/// row by less than 2.5 pixels is found, but not corrected.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
@@ -191,11 +196,12 @@ impl ImageFilter for HoughDeskewFilter {
 
     fn apply(&self, img: &mut RgbaImage) -> Result<(), PreprocessError> {
         let skew_opt = self.detect_skew_angle(img)?;
+        let (width, height) = img.dimensions();
 
         if let Some(skew) = skew_opt
             && skew.abs() >= self.min_angle_threshold
+            && width as f32 * skew.to_radians().sin().abs() >= LEAST_DRIFT
         {
-            let (width, height) = img.dimensions();
             // The correction rotates by `-skew` around the centre; `warp_affine` takes the map from the
             // corrected picture back to the source, which is the rotation by `+skew`.
             let (sin, cos) = skew.to_radians().sin_cos();

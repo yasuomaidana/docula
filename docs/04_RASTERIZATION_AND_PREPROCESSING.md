@@ -88,7 +88,9 @@ tenth of a degree, up to 43.9 degrees to either side, and turns the page upright
 5. The product must still fall by a sixth when the four longest lines of each direction count no more than the fifth. The
    edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
 
-A page that fails step 3 or 5 stays as it is. The OCR engine reads tilted pages by itself (docs/05), so it is not lost.
+A page that fails step 3 or 5 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels, because
+turning softens every letter: that is 0.1 degrees on a letter page at 100 or 150 dpi, and 0.3 on a picture 400 pixels wide.
+The OCR engine reads tilted pages by itself (docs/05), so these pages are not lost.
 
 | Page | What happens |
 |---|---|

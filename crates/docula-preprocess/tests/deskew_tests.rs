@@ -295,6 +295,17 @@ fn a_doubtful_page_is_left_alone(#[case] page: RgbaImage) {
     assert!(same == page, "the page was changed");
 }
 
+/// It is 387 pixels wide and leans by 0.3 degrees, which is 2 pixels from one side to the other. Turning it would only
+/// soften the letters.
+#[test]
+fn a_tilt_that_moves_no_row_is_not_corrected() {
+    let page = fixture("receipt.png");
+    assert!(found_skew(&page) > 0.0);
+    let mut same = page.clone();
+    HoughDeskewFilter::new().apply(&mut same).expect("deskew");
+    assert!(same == page, "the page was changed");
+}
+
 #[test]
 fn a_tilt_beyond_the_limit_is_not_corrected() {
     let page = turned(&ruled_page(600), 15.0);
