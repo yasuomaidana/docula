@@ -2,8 +2,10 @@
 
 use super::*;
 use docula::llm::MockLlmBackend;
+use docula::preprocess::PageRasterBuffer;
 use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
 use docula_compliance::CensorPattern;
+use std::path::Path;
 
 #[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
 mod zip_fixture;
@@ -261,6 +263,42 @@ async fn the_invisible_text_of_a_scan_is_not_trusted(#[case] page: Page, #[case]
     };
     assert_eq!(result.triage_reasons, expected);
     assert_eq!(result.routed_to_triage, review);
+}
+
+fn example(dir: &Path) {
+    PageRasterBuffer::new(0, RgbaImage::from_pixel(60, 60, Rgba([255; 4])), 150)
+        .expect("page")
+        .image
+        .save(dir.join("smudged.png"))
+        .expect("png");
+    std::fs::write(dir.join("smudged.json"), r#"{"vendor":"Acme"}"#).expect("json");
+}
+
+#[test]
+fn an_example_without_text_is_refused() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    example(dir.path());
+    let blank = span(" ", (0.1, 0.1, 0.2, 0.2), 1.0);
+    let error = pipeline(MockOcrEngine::with_spans(vec![blank]))
+        .load_exemplar_pool(dir.path())
+        .expect_err("nothing to learn from");
+    assert!(error.to_string().contains("smudged"), "{error}");
+}
+
+#[rstest]
+#[case::doubtful(0.30, 1)]
+#[case::clear(0.99, 0)]
+fn a_doubtful_example_is_warned_about(#[case] confidence: f32, #[case] warnings: usize) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    example(dir.path());
+    let ocr = MockOcrEngine::with_spans(row(0.1, &[("72.50", confidence)]));
+    let pool = pipeline(ocr).load_exemplar_pool(dir.path()).expect("pool");
+    let doubts = DoculaPipeline::builder()
+        .with_exemplar_pool(pool)
+        .build()
+        .exemplar_doubts();
+    assert_eq!(doubts.len(), warnings, "{doubts:?}");
+    assert!(doubts.iter().all(|d| d.starts_with("Example smudged: Low")));
 }
 
 /// A redactor with other patterns hides its text from the reasons too.

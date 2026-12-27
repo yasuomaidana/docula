@@ -5,6 +5,7 @@
 //! scanned PDF rendered by `pdf_oxide`, goes through the standard preprocessing and OCR. The layout and the
 //! JSON become a [`TemplatePair`].
 
+use super::reading::usable_spans;
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::DocumentSource;
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
@@ -28,8 +29,11 @@ impl DoculaPipeline {
     /// Builds a pool from the examples in `dir`; a JSON file without a document next to it is an error.
     /// A missing directory gives an empty pool, so a pipeline stays zero-shot.
     ///
+    /// An example that was read with doubt is accepted, see [`DoculaPipeline::exemplar_doubts`].
+    ///
     /// # Errors
-    /// Returns the I/O, JSON, preprocessing or OCR error of the first example that fails.
+    /// Returns the I/O, JSON, preprocessing or OCR error of the first example that fails. An example without
+    /// any text is an error too: it would show the model a JSON that comes from nothing.
     pub fn load_exemplar_pool(&self, dir: &Path) -> Result<ExemplarPool, DoculaPipelineError> {
         let mut pool = ExemplarPool::new().with_max_injected(self.config.max_injected_exemplars);
         if !dir.is_dir() {
@@ -72,7 +76,13 @@ impl DoculaPipeline {
                 self.ocr_engine.extract_spans(&buffer.image)?
             }
         };
-        let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
+        let layout = SpatialLayoutMap::from_spans(usable_spans(spans), buffer.dimensions());
+        if layout.is_empty() {
+            return Err(DoculaPipelineError::ExecutionFailure(format!(
+                "no text was read from exemplar {}",
+                artifact.display()
+            )));
+        }
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json
             .file_stem()
@@ -90,6 +100,21 @@ impl DoculaPipeline {
             spatial_layout: layout,
             ground_truth_json,
         })
+    }
+
+    /// The lines of this pipeline's examples that were read with low confidence. The model is shown them next to
+    /// the right JSON, so a person should replace such an example, best by a PDF with a text layer.
+    #[must_use]
+    pub fn exemplar_doubts(&self) -> Vec<String> {
+        let doubts = |pair: &TemplatePair| {
+            let id = &pair.metadata.exemplar_id;
+            let lines = self.triage_gate.doubtful_lines(&pair.spatial_layout);
+            lines
+                .into_iter()
+                .map(|line| format!("Example {id}: {line}"))
+                .collect::<Vec<_>>()
+        };
+        self.exemplar_pool.all().iter().flat_map(doubts).collect()
     }
 
     /// Replaces this pipeline's exemplar pool with the examples of `[exemplars] pool_directory` (see
