@@ -5,7 +5,7 @@
 //! [`DoculaPipeline::doubts`] gets both, so text cannot be removed without being judged.
 
 use super::{DoculaPipeline, DoculaPipelineError};
-use docula_core::{BoundingBox, DocumentSource, SpatialSpan};
+use docula_core::{BoundingBox, DocumentSource, SpatialSpan, join_split_amounts};
 use docula_ingest::{DocumentRoutingReport, PageRoute};
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
@@ -55,13 +55,15 @@ impl Reading {
     }
 }
 
-/// The spans that hold text, with a confidence between 0 and 1.
+/// The spans that hold text, with a confidence between 0 and 1. The parts of an amount in two sizes are one span, or
+/// marked, so that the confidence of the result shows it too.
 pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans.retain(|span| !span.text.trim().is_empty());
     for span in &mut spans {
         span.confidence = span.known_confidence();
     }
-    spans
+    let joined = join_split_amounts(spans);
+    joined.into_iter().map(|joined| joined.span).collect()
 }
 
 /// Names the pages after the first: the pipeline reads one page of a document.

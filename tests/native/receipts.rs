@@ -4,9 +4,11 @@
 
 use docula::domains::line_items::{ParsedReceipt, Reconciliation, UnparsedReason, parse_receipt};
 use docula::ocr::{ModelStore, NativeOcrEngine};
+use docula::{DoculaPipeline, DocumentSource};
+use docula_llm::MockLlmBackend;
 use rstest::rstest;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 static ENGINE: LazyLock<NativeOcrEngine> = LazyLock::new(|| {
     let store = ModelStore::default_dir().expect("model directory");
@@ -55,6 +57,55 @@ fn reads_items_and_total_from_a_picture(
         Some(total)
     );
     assert_eq!(receipt.reconcile(), Reconciliation::Balanced);
+}
+
+/// The network reads the cents of "$12" and a raised "25" as "$1225" or "$125", with a high score.
+#[test]
+#[ignore = "needs the OCR models"]
+fn raised_cents_are_read_from_a_picture() {
+    let receipt = receipt("two_sizes/raised-cents.png");
+    let read: Vec<i64> = receipt.items.iter().map(|i| i.amount.value()).collect();
+    assert_eq!(read, [35_000, 122_500, 49_900]);
+    let total = receipt.total.as_ref().map(|total| total.amount.value());
+    assert_eq!(total, Some(207_400));
+    assert_eq!(receipt.reconcile(), Reconciliation::Balanced);
+}
+
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+struct Doc {
+    vendor: String,
+}
+
+impl docula::DocuValidate for Doc {
+    fn validate_integrity(&self) -> Result<(), Vec<docula::ValidationError>> {
+        Ok(())
+    }
+}
+
+/// The same picture through the whole pipeline, up to the review gate.
+#[tokio::test]
+#[ignore = "needs the OCR models"]
+async fn raised_cents_in_a_picture_reach_the_model_as_amounts() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let store = ModelStore::default_dir().expect("model directory");
+    let engine = NativeOcrEngine::load(&store).unwrap_or_else(|error| panic!("{error}"));
+    let answer = MockLlmBackend::with_canned_response(r#"{"vendor":"Tienda"}"#);
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(engine))
+        .with_llm_backend(Arc::new(answer))
+        .build();
+    let source = DocumentSource::ImagePath(fixtures.join("two_sizes/raised-cents.png"));
+    let result = pipeline.process_document::<Doc>("doc", &source).await;
+    let result = result.expect("extraction");
+    println!("{}\n{:?}", result.formatted_text, result.triage_reasons);
+    for amount in ["$3.50", "$12.25", "$4.99", "$20.74"] {
+        assert!(
+            result.formatted_text.contains(amount),
+            "{}",
+            result.formatted_text
+        );
+    }
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
 }
 
 /// Names and prices are a part of a row apart on this paper and cannot be matched with certainty.

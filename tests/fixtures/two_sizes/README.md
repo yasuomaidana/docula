@@ -1,0 +1,5 @@
+# Raised cents and sideways text
+
+One drawn receipt (invented shop) whose cents are small and raised, as PDF from three programs and as a picture. The PDFs also have
+"Original 77.10" on its side at the edge. `generate.py` writes them; the text of `fpdf2.pdf`, `chrome.pdf` and the
+picture is set in DejaVu Sans.
