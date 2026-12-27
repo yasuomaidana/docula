@@ -19,14 +19,24 @@ fn between(a: PixelPoint, b: PixelPoint, t: f32) -> PixelPoint {
 }
 
 impl Quad {
-    /// Puts four corners in reading order, assuming text tilted by less than 45 degrees.
+    /// Puts the corners of a rectangle in reading order, for text tilted by less than 45 degrees whatever the
+    /// shape of the region. Text beyond that comes out as a region taller than wide, on its side.
     #[must_use]
     pub fn from_corners(mut corners: [PixelPoint; 4]) -> Self {
         corners.sort_by(|a, b| a.0.total_cmp(&b.0));
         let [a, b, c, d] = corners;
         let (top_left, bottom_left) = if a.1 <= b.1 { (a, b) } else { (b, a) };
         let (top_right, bottom_right) = if c.1 <= d.1 { (c, d) } else { (d, c) };
-        Self([top_left, top_right, bottom_right, bottom_left])
+        // Sorting by x takes the long side of a narrow region for its top as soon as it leans a little.
+        let quad = Self([top_left, top_right, bottom_right, bottom_left]);
+        let (run, rise) = (top_right.0 - top_left.0, top_right.1 - top_left.1);
+        if rise.abs() <= run.abs() {
+            quad
+        } else if rise > 0.0 {
+            quad.turned()
+        } else {
+            quad.turned_down()
+        }
     }
 
     /// Length along the text.
@@ -80,6 +90,13 @@ impl Quad {
     pub fn turned(&self) -> Self {
         let [tl, tr, br, bl] = self.0;
         Self([bl, tl, tr, br])
+    }
+
+    /// The same region read top to bottom.
+    #[must_use]
+    pub fn turned_down(&self) -> Self {
+        let [tl, tr, br, bl] = self.0;
+        Self([tr, br, bl, tl])
     }
 
     /// The enclosing upright box, normalised by the image size.
@@ -154,6 +171,28 @@ mod tests {
         assert_eq!(Quad::from_corners(order.map(|i| LEVEL[i])).0, LEVEL);
     }
 
+    /// The corners of a `width` x `height` region at (100, 100) whose text goes down to the right by `degrees`.
+    fn tilted(width: f32, height: f32, degrees: f32) -> [PixelPoint; 4] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, y)| {
+            let (x, y) = (x * width, y * height);
+            (100.0 + x * cos - y * sin, 100.0 + x * sin + y * cos)
+        })
+    }
+
+    #[rstest]
+    fn reading_order_does_not_depend_on_the_shape(
+        #[values((10.0, 30.0), (15.0, 30.0), (30.0, 30.0), (30.0, 10.0), (300.0, 10.0))] size: (
+            f32,
+            f32,
+        ),
+        #[values(-44.0, -30.0, -20.0, 0.0, 20.0, 30.0, 44.0)] degrees: f32,
+        #[values([0, 1, 2, 3], [2, 0, 3, 1])] order: [usize; 4],
+    ) {
+        let corners = tilted(size.0, size.1, degrees);
+        assert_eq!(Quad::from_corners(order.map(|i| corners[i])).0, corners);
+    }
+
     #[test]
     fn measures_a_tilted_quad() {
         let quad = Quad([(0.0, 0.0), (40.0, 10.0), (38.0, 18.0), (-2.0, 8.0)]);
@@ -162,6 +201,7 @@ mod tests {
         assert!((quad.height() - 2.0f32.hypot(8.0)).abs() < 1e-3);
         assert_eq!(quad.center(), (19.0, 9.0));
         assert_eq!(quad.turned().0[0], (-2.0, 8.0));
+        assert_eq!(quad.turned().turned_down(), quad);
     }
 
     #[test]

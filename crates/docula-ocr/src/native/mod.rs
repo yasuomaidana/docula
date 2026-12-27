@@ -15,8 +15,8 @@
 //! # }
 //! ```
 //!
-//! Lines may be tilted by up to about 45 degrees. Pages lying on their side or upside down are not turned
-//! upright.
+//! Pages may be tilted by up to about 40 degrees; closer to 45, short words and single characters can be read
+//! sideways. Pages lying on their side or upside down are not turned upright.
 //!
 //! The recogniser's alphabet has no `¡`: `¡Gracias!` comes back as `iGracias!`, with nothing in the confidence
 //! to show it. It is returned as read.
@@ -39,7 +39,7 @@ use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use recognize::Glyph;
 use rten::Model;
 
-/// Regions this much taller than wide may hold text running bottom to top, so both readings are tried.
+/// Regions this much taller than wide may hold a line on its side, so those readings are tried too.
 const UPRIGHT_RATIO: f32 = 1.5;
 
 fn inference_error(error: impl std::fmt::Display) -> OcrError {
@@ -105,13 +105,24 @@ impl NativeOcrEngine {
         if quad.height() <= UPRIGHT_RATIO * quad.width() {
             return Ok((glyphs, quad));
         }
-        let turned = quad.turned();
-        let other = read(&turned)?;
-        if page::mean(&other) > page::mean(&glyphs) {
-            return Ok((other, turned));
+        // A tall region is a narrow character, or a line on its side: usually one that runs upwards, but a
+        // line that goes down steeply to the right leaves a region leaning the other way.
+        let mut best = (glyphs, quad);
+        let down = (quad.slope() < 0.0).then(|| quad.turned_down());
+        for turned in std::iter::once(quad.turned()).chain(down) {
+            let other = read(&turned)?;
+            if is_better_on_its_side(&other, &best.0) {
+                best = (other, turned);
+            }
         }
-        Ok((glyphs, quad))
+        Ok(best)
     }
+}
+
+/// Whether a tall region holds a line on its side rather than what was read so far. A single character says
+/// nothing: an upright "1" also looks like some character when it is turned.
+fn is_better_on_its_side(turned: &[Glyph], best: &[Glyph]) -> bool {
+    turned.len() > 1 && page::mean(turned) > page::mean(best)
 }
 
 /// Puts an image with transparency on white, as paper would show it.
@@ -145,6 +156,30 @@ mod tests {
     fn transparency_shows_white_paper(#[case] pixel: [u8; 4], #[case] expected: [u8; 3]) {
         let image = RgbaImage::from_pixel(2, 2, Rgba(pixel));
         assert_eq!(on_white(&image).get_pixel(1, 1).0, expected);
+    }
+
+    #[rstest]
+    #[case::line_on_its_side(&[0.9, 0.9], &[0.4], true)]
+    #[case::upright_line(&[0.4, 0.5], &[0.9], false)]
+    #[case::upright_digit(&[0.9], &[0.8], false)]
+    #[case::nothing_upright(&[0.9, 0.9], &[], true)]
+    fn a_tall_region_is_turned_for_a_line_only(
+        #[case] turned: &[f32],
+        #[case] upright: &[f32],
+        #[case] expected: bool,
+    ) {
+        let glyphs = |scores: &[f32]| -> Vec<Glyph> {
+            let glyph = |score: &f32| Glyph {
+                text: "1".to_string(),
+                score: *score,
+                at: 0.5,
+            };
+            scores.iter().map(glyph).collect()
+        };
+        assert_eq!(
+            is_better_on_its_side(&glyphs(turned), &glyphs(upright)),
+            expected
+        );
     }
 
     #[test]
