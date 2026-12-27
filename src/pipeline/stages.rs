@@ -96,6 +96,9 @@ impl DoculaPipeline {
     /// **Scenario 2 Facade**: Ingests a single photo containing multiple smaller documents,
     /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`. Only the first page of
     /// `source` is used; if it has more pages, every result goes to review.
+    ///
+    /// Regions are dropped by size and shape (narrower than about 1:6.7, for example long till receipts), and only
+    /// the 32 largest are kept, without a reason.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,

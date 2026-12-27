@@ -132,7 +132,7 @@ If Stage 1 does not yield an exact match:
 
 ## 5. Exemplar Registration & Template Pairing
 
-`DoculaPipeline::load_exemplar_pool` refuses an example on which no text was read. An example with lines of low OCR confidence is accepted; `DoculaPipeline::exemplar_doubts` lists those lines, and `docula extract` prints them as warnings on stderr. Only the first page of an example is used.
+`DoculaPipeline::load_exemplar_pool` refuses an example on which no text was read. An example with lines of low OCR confidence, or a PDF that is a scan with an invisible text layer, is accepted; `DoculaPipeline::exemplar_doubts` lists those lines and PDFs, and `docula extract` prints them as warnings on stderr. Only the first page of an example is used.
 
 ### 5.1 Data Structures
 
@@ -151,6 +151,7 @@ pub struct ExemplarMetadata {
     pub layout_fingerprint: u64,
     pub parent_template_id: Option<String>, // Tracks inheritance lineage
     pub created_at_unix: u64,
+    pub is_searchable_scan: bool, // the layout is the unchecked text layer of a scan
 }
 
 /// A registered exemplar pairing spatial OCR representation with ground truth JSON.

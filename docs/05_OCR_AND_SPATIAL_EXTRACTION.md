@@ -146,11 +146,14 @@ Known limits:
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
 - Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
-- A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review.
-- On a PDF page with a text layer, OCR does not run. If the text is invisible (`3 Tr`) and the page has a picture, it is
+- A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
+  TIFF with several pages and an animated PNG, GIF or WebP. The second picture inside a JPEG (MPO) is not looked for.
+- On a PDF page with a text layer, OCR does not run. If it has invisible characters (`3 Tr`) and the page has a picture, it is
   a scan with a text layer of unknown quality and goes to review. A picture beside **visible** text is not reported: the
-  text of a scan that carries a digital stamp of 10 or more characters is missing without a reason.
-- A region that looks like text but gives no visible character is left out, and nothing reports it.
+  text of a scan that carries a digital stamp of 10 or more characters is missing without a reason. The same holds for
+  visible text painted under the picture: it is taken as it is.
+- A region that looks like text but gives no visible character is not in `OcrPage::lines`. `extract_spans`, which the
+  pipeline uses, returns it as U+FFFD with confidence 0, so the document goes to review; specks under 2 pixels do not.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
