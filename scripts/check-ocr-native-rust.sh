@@ -3,8 +3,10 @@
 # code, a package that links a native library, or a package that ships foreign source or a prebuilt library.
 # Looks at normal and build dependencies on every platform. It covers exactly the command below, not docula-ocr
 # with its default features and not the whole docula crate, see docs/05 section 2.
-# In a package without a build script, the directories tests, examples and benches and packages nested inside it
-# (a git checkout holds the whole repository) are left out: cargo compiles none of them for a dependency.
+# In a package without a build script, the directories tests, examples and benches and packages nested outside src
+# (a git checkout holds the whole repository) are left out: cargo compiles none of them for a dependency. A file there
+# counts again when a source of the package names it, as include_str! does. A nested package that is a dependency is
+# searched as a package of its own; what its build script takes from the directories of its parent is not seen.
 # Usage: sh scripts/check-ocr-native-rust.sh [tree-file links-file dirs-file]
 # (files replace cargo's output in tests; dirs-file has "name version build|plain directory" per line, where
 # build stands for a package with a build script)
@@ -45,6 +47,11 @@ while read -r name version library; do
   if grep -q "^$name $version\( \|\$\)" "$tmp/tree"; then echo "$name (links $library)" >> "$tmp/found"; fi
 done < "$tmp/links"
 
+without_skipped() { # list file-for-the-rest: the paths of the list that are in none of the directories in $tmp/skip
+  awk -v rest="$2" 'NR == FNR { skip[$0]; next }
+    { for (s in skip) if (index($0, s "/") == 1) { print > rest; next } print }' "$tmp/skip" "$1"
+}
+
 # Foreign source and prebuilt libraries inside the packages themselves, whatever their name or manifest says.
 searched=0
 while read -r name version script dir; do
@@ -55,15 +62,24 @@ while read -r name version script dir; do
   echo "$dir/." > "$tmp/skip"
   if [ "$script" = plain ]; then
     printf '%s\n' "$dir/tests" "$dir/examples" "$dir/benches" >> "$tmp/skip"
-    find "$dir" -mindepth 2 -name Cargo.toml -exec dirname {} \; >> "$tmp/skip"
+    find "$dir" -mindepth 2 -name Cargo.toml ! -path "$dir/src/*" -exec dirname {} \; >> "$tmp/skip"
   fi
   find "$dir" -type f \( \
     -iname '*.c' -o -iname '*.cc' -o -iname '*.cpp' -o -iname '*.cxx' -o -iname '*.h' -o -iname '*.hh' \
     -o -iname '*.hpp' -o -iname '*.hxx' -o -iname '*.m' -o -iname '*.mm' -o -iname '*.cu' -o -iname '*.s' \
     -o -iname '*.asm' -o -iname '*.a' -o -iname '*.lib' -o -iname '*.o' -o -iname '*.obj' -o -iname '*.so' \
     -o -iname '*.so.*' -o -iname '*.dylib' -o -iname '*.dll' -o -iname '*.wasm' \) -print > "$tmp/all"
-  awk 'NR == FNR { skip[$0]; next } { for (s in skip) if (index($0, s "/") == 1) next; print }' \
-    "$tmp/skip" "$tmp/all" > "$tmp/files"
+  : > "$tmp/skipped"
+  without_skipped "$tmp/all" "$tmp/skipped" > "$tmp/files"
+  if [ -s "$tmp/skipped" ]; then
+    find "$dir" -type f -name '*.rs' -print > "$tmp/rust"
+    without_skipped "$tmp/rust" /dev/null | tr '\n' '\0' > "$tmp/sources"
+    while read -r file; do
+      if xargs -0 grep -lF -e "$(basename "$file")" /dev/null < "$tmp/sources" | grep -q .; then
+        echo "$file" >> "$tmp/files"
+      fi
+    done < "$tmp/skipped"
+  fi
   while read -r file; do echo "$name (contains ${file#"$dir"/})" >> "$tmp/found"; done < "$tmp/files"
 done < "$tmp/dirs"
 # Every package of the tree must have been searched.
