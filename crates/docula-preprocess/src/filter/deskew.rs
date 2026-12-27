@@ -10,7 +10,8 @@ use oxipix::imgproc::warp::warp_affine;
 
 /// Longer sides are shrunk to this many pixels before the tilt is looked for: an A4 page at 300 dpi stays as it is.
 const LONGEST_SIDE: u32 = 4000;
-/// Thresholds of the edge detector, as gradient sums of grey levels.
+/// Thresholds of the edge detector, as gradient sums of grey levels. Faint print has no edges for them, but lower ones, also
+/// when taken from the contrast of the picture, turn soft wallpapers to their stripes.
 const EDGE_THRESHOLDS: (f32, f32) = (50.0, 150.0);
 /// Tilts per degree that are tried.
 const STEPS: usize = 10;
@@ -49,9 +50,12 @@ const LEAST_DRIFT: f32 = 2.5;
 /// Finds the tilt of a page to a tenth of a degree, up to 43.9 degrees to either side, and turns the page upright.
 /// At the right tilt the edges of the letters and rulings gather on few lines along the text and on few across it.
 ///
-/// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words. A tilted page
-/// that holds only a chart with many parallel sloping lines can be turned to those lines. A tilt that moves the end of a
-/// row by less than 2.5 pixels is found, but not corrected.
+/// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words, print less than
+/// about 100 grey levels darker than the paper. A tilt that moves the end of a row by less than 2.5 pixels is found, but
+/// not corrected.
+///
+/// Two kinds of page can be turned to the wrong angle: one with a slanted stamp or label and hardly any other print, and a
+/// tilted one that holds only a chart with many parallel sloping lines.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).

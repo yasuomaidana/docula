@@ -81,29 +81,46 @@ tenth of a degree, up to 43.9 degrees to either side, and turns the page upright
 1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first.
 2. For every direction in steps of 0.1 degrees, sort the edge pixels onto parallel lines and add up the squares of the
    counts (`hough_sharpness`). The sum is large when the pixels gather on few lines.
+   The rows are counted in up to three upright strips of the page, each at least 250 pixels wide, and the sums added. On a
+   page with columns a slightly slanted line can join a row on the left with the next row on the right; it is longer than
+   both, but no strip holds much of it.
 3. Multiply the sum along a direction by the sum across it: a page shows its tilt in its rows and in its columns. The
-   best tilt has the largest product, and the product must fall by a sixth within 2 degrees on both sides.
+   best tilt has the largest product, and 2 degrees away on both sides the product must be smaller by the factor 1.2 (1.15
+   for a tilt above 2 degrees).
 4. Tilts up to 2 degrees are looked at first, and level counts as the best when it comes within 3 % of it. So a level chart
    stays level although its curves may line up better than its axes.
-5. The product must still fall by a sixth when the four longest lines of each direction count no more than the fifth. The
-   edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
+5. A tilt above 2 degrees is not believed when the product at level is larger by 2 % than 2 degrees away from it: then
+   something on the page is level, and the rest is a stamp or a drawing.
+6. The product must still fall by the factor 1.2 when the four longest lines of each direction count no more than the fifth.
+   The edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
 
-A page that fails step 3 or 5 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels, because
-turning softens every letter: that is 0.1 degrees on a letter page at 100 or 150 dpi, and 0.3 on a picture 400 pixels wide.
-The OCR engine reads tilted pages by itself (docs/05), so these pages are not lost.
+A page that fails step 3, 5 or 6 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels,
+because turning softens every letter: that is 0.1 degrees on a letter page at 100 or 150 dpi, and 0.3 on a picture 400 pixels
+wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are not lost.
 
 | Page | What happens |
 |---|---|
-| Level, of any kind | Stays as it is |
-| Full page of text, table, ledger, form, barcode label; also with noise, uneven light or on a dark table | Levelled to 0.1 degrees |
-| A few words or short lines | Often stays; a tilt below a degree can be taken for level |
+| Level text, table, form, receipt or chart, also in columns | Stays as it is |
+| Level page with columns at 50 to 72 dpi | Nearly always stays; 4 of 36 were turned by 0.4 or 0.5 degrees, because their strips are too wide to part the columns |
+| Level page with a slanted stamp or label | Stays when it has some lines of print. With one to three short lines it can be **turned to the label** (13 of 83 generated pages, by 9 to 37 degrees) |
+| Level handwriting, a few words | Nearly always stays; can be turned by up to 1 degree when its lines slope (2 of 115 pages of handwriting, 2 of 116 with a few words) |
+| Tilted full page of text, table, ledger, form, barcode label; also with noise, uneven light or on a dark table | Levelled to 0.1 degrees; a tilt of 0.2 can be taken for level |
+| Tilted page with a slanted stamp and little print | Stays, or is **turned to the stamp** |
+| Tilted page with a few words or short lines | Often stays; a tilt below a degree can be taken for level |
+| Tilted page with faint print | Stays when print and paper are less than about 100 grey levels apart; see below |
 | Print of 5 pt at 150 dpi, soft or noisy | Can stay |
 | Photograph of crumpled paper (`receipt-v2.png`, `receipt-v3.png`) | Stays |
-| Photograph or drawing without text | Nearly always stays. All of 60 wallpapers used to choose the limits did, and 120 of 123 others; three were **turned** by 10 to 36 degrees |
+| Photograph or drawing without text | Nearly always stays. All of 60 wallpapers used to choose the limits did, and 122 of 123 others; one was **turned** by 10 degrees |
 | Tilted chart without text | Levelled, or stays, or is **turned to its curves** when many of them run parallel |
 
 Near 45 degrees rows and columns cannot be told apart. Except for the fixtures and the photographs these pages were
 generated, not scanned; noise, blur and uneven light were added by calculation.
+
+**Faint print** gives no edges at the fixed thresholds of the edge detector (50 and 150). Of pages with print 50 grey levels
+from the paper none is levelled, at 80 levels 6 of 46 are. Thresholds taken from the range of grey levels in the picture
+levelled 43 of 48 and 39 of 46, and turned no level page; but they also turned 4 of 60 wallpapers without text by 10 degrees,
+whose range is as small as that of faded print. So the thresholds stay fixed. `ContrastFilter` before this filter helps a
+little with print that is 80 to 100 levels from the paper.
 
 ### 3.3 Binarization (`oxipix`)
 
