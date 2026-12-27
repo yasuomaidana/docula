@@ -14,79 +14,37 @@ pub(super) enum Label {
     Other,
 }
 
-const SUBTOTAL: &[&str] = &["subtotal", "zwischensumme", "subtotaal"];
-const TAX: &[&str] = &[
-    "iva",
-    "ieps",
-    "tax",
-    "vat",
-    "mwst",
-    "btw",
-    "tva",
-    "impuesto",
-    "impuestos",
-    "impto",
-    "igv",
-    "itbis",
-    "isr",
-    "gst",
-    "hst",
-    "pst",
-    "ust",
-    "umsatzsteuer",
-    "mehrwertsteuer",
-];
+/// Words in lower case without accents, separated by spaces.
+#[derive(Clone, Copy)]
+struct Words(&'static str);
+
+impl Words {
+    fn iter(self) -> impl Iterator<Item = &'static str> {
+        self.0.split_whitespace()
+    }
+
+    fn contains(self, word: &str) -> bool {
+        self.iter().any(|known| known == word)
+    }
+}
+
+const SUBTOTAL: Words = Words("subtotal zwischensumme subtotaal");
+const TAX: Words = Words(
+    "iva ieps tax vat mwst btw tva impuesto impuestos impto igv itbis isr gst hst pst ust \
+    umsatzsteuer mehrwertsteuer",
+);
 /// Words that say a tax is a part of the total: `Total incl. BTW`.
-const INCLUDING: &[&str] = &["incl", "inkl", "including", "incluye"];
-const TOTAL: &[&str] = &["total", "totaal", "gesamt", "gesamtbetrag", "summe"];
-const PAYMENT: &[&str] = &[
-    "efectivo",
-    "cash",
-    "cambio",
-    "change",
-    "tarjeta",
-    "card",
-    "visa",
-    "mastercard",
-    "credito",
-    "debito",
-    "pago",
-    "balance",
-    "aanbetaald",
-    "openstaand",
-    "entspricht",
-    "bar",
-    "rueckgeld",
-    "propina",
-    "tip",
-];
+const INCLUDING: Words = Words("incl inkl including incluye");
+const TOTAL: Words = Words("total totaal gesamt gesamtbetrag summe");
+const PAYMENT: Words = Words(
+    "efectivo cash cambio change tarjeta card visa mastercard credito debito pago balance \
+    aanbetaald openstaand entspricht bar rueckgeld propina tip",
+);
 /// Words that may accompany the above without changing the meaning.
-const FILLERS: &[&str] = &[
-    "a",
-    "al",
-    "amount",
-    "betrag",
-    "de",
-    "del",
-    "due",
-    "en",
-    "euro",
-    "grand",
-    "importe",
-    "in",
-    "neto",
-    "pagar",
-    "sales",
-    "su",
-    "trasladado",
-    "zu",
-    "zahlen",
-    "mxn",
-    "usd",
-    "eur",
-    "chf",
-    "mn",
-];
+const FILLERS: Words = Words(
+    "a al amount betrag de del due en euro grand importe in neto pagar sales su trasladado zu \
+    zahlen mxn usd eur chf mn",
+);
 
 /// Lower-case letters of a word without accents; anything else is dropped.
 fn plain(word: &str) -> String {
@@ -105,63 +63,28 @@ fn plain(word: &str) -> String {
 }
 
 /// Units of measure and packaging, which name no article.
-const MEASURES: &[&str] = &[
-    "lt", "lts", "ltr", "ml", "cl", "gr", "grs", "kg", "kgs", "kilo", "kilos", "oz", "lb", "lbs",
-    "cm", "mm", "pz", "pza", "pzas", "pzs", "pc", "pcs", "st", "stk", "ea", "un", "und", "uds",
-];
+const MEASURES: Words = Words(
+    "lt lts ltr ml cl gr grs kg kgs kilo kilos oz lb lbs cm mm pz pza pzas pzs pc pcs st stk ea \
+    un und uds",
+);
 /// Words of the heading above the columns of a table.
-const HEADINGS: &[&str] = &[
-    "cant",
-    "cantidad",
-    "qty",
-    "quantity",
-    "menge",
-    "anzahl",
-    "aantal",
-    "description",
-    "descripcion",
-    "desc",
-    "articulo",
-    "articulos",
-    "producto",
-    "concepto",
-    "item",
-    "items",
-    "artikel",
-    "bezeichnung",
-    "omschrijving",
-    "unit",
-    "unitario",
-    "unidad",
-    "price",
-    "precio",
-    "prijs",
-    "preis",
-    "einzelpreis",
-    "punit",
-    "pu",
-    "p",
-    "importe",
-    "amount",
-    "total",
-    "betrag",
-    "bedrag",
-    "gesamt",
-    "codigo",
-    "clave",
-    "no",
-];
+const HEADINGS: Words = Words(
+    "cant cantidad qty quantity menge anzahl aantal description descripcion desc articulo \
+    articulos producto concepto item items artikel bezeichnung omschrijving unit unitario unidad \
+    price precio prijs preis einzelpreis punit pu p importe amount total betrag bedrag gesamt \
+    codigo clave no",
+);
 
 /// True for a word such as `kg`, `1.5L` or a single letter.
 pub(super) fn is_measure(word: &str) -> bool {
     let word = plain(word);
-    word.chars().count() == 1 || MEASURES.contains(&word.as_str())
+    word.chars().count() == 1 || MEASURES.contains(&word)
 }
 
 /// True for a number with a unit that cannot be a misread digit, as the letter in `6O` or `6l` can.
 pub(super) fn is_size(word: &str) -> bool {
     let unit = plain(word);
-    unit == "g" || MEASURES.contains(&unit.as_str())
+    unit == "g" || MEASURES.contains(&unit)
 }
 
 /// True when some word can be the name of an article.
@@ -172,7 +95,7 @@ pub(super) fn names_something<'a>(mut words: impl Iterator<Item = &'a str>) -> b
 /// True when all words are those of a table heading.
 pub(super) fn is_heading<'a>(words: impl Iterator<Item = &'a str>) -> bool {
     let mut plain = words.map(plain).filter(|word| !word.is_empty()).peekable();
-    plain.peek().is_some() && plain.all(|word| HEADINGS.contains(&word.as_str()))
+    plain.peek().is_some() && plain.all(|word| HEADINGS.contains(&word))
 }
 
 /// A word with its look-alike characters made equal: `IMPUEST0` and `lVA`.
@@ -190,20 +113,20 @@ fn look(word: &str) -> String {
 /// True when a word can be a damaged `total`, `subtotal` or `iva`.
 fn is_damaged_summary(word: &str) -> bool {
     let seen = look(word);
-    let mut known = [SUBTOTAL, TAX, TOTAL].into_iter().flatten();
+    let mut known = [SUBTOTAL, TAX, TOTAL].into_iter().flat_map(Words::iter);
     seen.len() > 1 && known.any(|summary| look(summary) == seen)
 }
 
 /// The lists that decide the meaning of a label; the first one with a word in it wins.
-const KINDS: [(&[&str], Label); 4] = [
+const KINDS: [(Words, Label); 4] = [
     (SUBTOTAL, Label::Subtotal),
     (PAYMENT, Label::Payment),
     (TOTAL, Label::Total),
     (TAX, Label::Tax),
 ];
 
-fn is_in(list: &[&str], words: &[String]) -> bool {
-    words.iter().any(|word| list.contains(&word.as_str()))
+fn is_in(list: Words, words: &[String]) -> bool {
+    words.iter().any(|word| list.contains(word))
 }
 
 /// Whether the words name two sums at once. "Total IVA" is the sum of the taxes and "Subtotal IVA" may be either,
@@ -223,7 +146,7 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
     if plain.len() >= 2 && plain[0] == "sub" && plain[1] == "total" {
         plain.splice(..2, ["subtotal".to_string()]);
     }
-    let Some((_, label)) = KINDS.into_iter().find(|(list, _)| is_in(list, &plain)) else {
+    let Some((_, label)) = KINDS.into_iter().find(|(list, _)| is_in(*list, &plain)) else {
         let damaged = words.iter().any(|word| is_damaged_summary(word));
         return if damaged {
             Label::Unclear
@@ -239,7 +162,7 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
     };
     let all_known = plain
         .iter()
-        .all(|word| lists().any(|list| list.contains(&word.as_str())));
+        .all(|word| lists().any(|list| list.contains(word)));
     if all_known && !names_two_sums(&plain, label) {
         label
     } else {
