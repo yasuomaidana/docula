@@ -3,12 +3,27 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use docula_core::{BoundingBox, CropFormat, ImageCrop, Point, Polygon};
-use image::{Rgba, RgbaImage};
-use oxipix::mosaic::rgb_to_luma_u8;
-use oxipix::vectorize::{VectorizeConfig, VectorizedGraphic, vectorize_rgba_to_svg};
+use image::{GrayImage, Luma, Rgba, RgbaImage};
+use oxipix::imgproc::arith::{add_weighted, convert_scale};
+use oxipix::imgproc::threshold::threshold_binary;
+use oxipix::mosaic::map_rgb_channels;
+use oxipix::vectorize::{
+    VectorizeConfig, VectorizedGraphic, otsu_threshold, vectorize_rgba_to_svg,
+};
 
 use crate::buffer::encode_rgba_image;
 use crate::error::PreprocessError;
+use crate::filter::rgba_to_grayscale;
+
+/// `a - b`, and 0 where `b` is larger. Both planes have the size of the same region.
+fn minus(a: &GrayImage, b: &GrayImage) -> GrayImage {
+    add_weighted(a, b, (1.0, -1.0, 0.0)).expect("planes of one size")
+}
+
+/// The smaller value of each pair.
+fn smaller(a: &GrayImage, b: &GrayImage) -> GrayImage {
+    minus(a, &minus(a, b))
+}
 
 /// Extracted visual region of a document page.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,62 +139,40 @@ impl VisualRegion {
 
     #[must_use]
     pub fn mask_with_colors(&self, fg_color: Rgba<u8>, bg_color: Rgba<u8>) -> RgbaImage {
-        let threshold = self.compute_optimal_threshold();
-        let (w, h) = self.dimensions();
-        let mut mask = RgbaImage::new(w, h);
-
-        for y in 0..h {
-            for x in 0..w {
-                let p = self.image.get_pixel(x, y);
-                let luma = rgb_to_luma_u8(p[0], p[1], p[2]);
-                if luma <= threshold && p[3] > 64 {
-                    mask.put_pixel(x, y, fg_color);
-                } else {
-                    mask.put_pixel(x, y, bg_color);
-                }
+        let luma = rgba_to_grayscale(&self.image);
+        let ink = self.ink_mask(&luma, otsu_threshold(luma.as_raw()));
+        RgbaImage::from_fn(self.width(), self.height(), |x, y| {
+            if ink.get_pixel(x, y)[0] == u8::MAX {
+                fg_color
+            } else {
+                bg_color
             }
-        }
-        mask
+        })
     }
 
+    /// The ink in black on a transparent background: opaque where it is darkest, 75 of 255 at the threshold, and
+    /// never more opaque than it was.
     #[must_use]
     pub fn isolate_foreground(&self) -> RgbaImage {
-        let threshold = self.compute_optimal_threshold();
-        let (w, h) = self.dimensions();
-        let mut result = RgbaImage::new(w, h);
-
-        for y in 0..h {
-            for x in 0..w {
-                let p = self.image.get_pixel(x, y);
-                let luma = rgb_to_luma_u8(p[0], p[1], p[2]);
-                if luma <= threshold && p[3] > 64 {
-                    let alpha = if threshold > 0 {
-                        let ratio = (threshold - luma) as f32 / threshold as f32;
-                        ((ratio * 180.0 + 75.0).clamp(0.0, 255.0) as u8).min(p[3])
-                    } else {
-                        p[3]
-                    };
-                    result.put_pixel(x, y, Rgba([0, 0, 0, alpha]));
-                } else {
-                    result.put_pixel(x, y, Rgba([0, 0, 0, 0]));
-                }
-            }
-        }
-        result
+        let luma = rgba_to_grayscale(&self.image);
+        let threshold = otsu_threshold(luma.as_raw());
+        let fade = if threshold > 0 {
+            -180.0 / f32::from(threshold)
+        } else {
+            0.0
+        };
+        let opacity = smaller(&convert_scale(&luma, fade, 255.0), &self.opacity());
+        let opacity = smaller(&opacity, &self.ink_mask(&luma, threshold));
+        RgbaImage::from_fn(self.width(), self.height(), |x, y| {
+            Rgba([0, 0, 0, opacity.get_pixel(x, y)[0]])
+        })
     }
 
     #[must_use]
     pub fn grayscale(&self) -> RgbaImage {
-        let (w, h) = self.dimensions();
-        let mut gray = RgbaImage::new(w, h);
-
-        for y in 0..h {
-            for x in 0..w {
-                let p = self.image.get_pixel(x, y);
-                let luma = rgb_to_luma_u8(p[0], p[1], p[2]);
-                gray.put_pixel(x, y, Rgba([luma, luma, luma, p[3]]));
-            }
-        }
+        let luma = rgba_to_grayscale(&self.image).into_raw();
+        let mut gray = self.image.clone();
+        map_rgb_channels(&mut gray, |_c, _chan, _w, _h| luma.clone());
         gray
     }
 
@@ -232,12 +225,16 @@ impl VisualRegion {
         }
     }
 
-    fn compute_optimal_threshold(&self) -> u8 {
-        let grays: Vec<u8> = self
-            .image
-            .pixels()
-            .map(|p| rgb_to_luma_u8(p[0], p[1], p[2]))
-            .collect();
-        oxipix::vectorize::otsu_threshold(&grays)
+    /// The alpha channel as a picture.
+    fn opacity(&self) -> GrayImage {
+        GrayImage::from_fn(self.width(), self.height(), |x, y| {
+            Luma([self.image.get_pixel(x, y)[3]])
+        })
+    }
+
+    /// 255 on ink: pixels that are not brighter than `threshold` and at least a quarter opaque.
+    fn ink_mask(&self, luma: &GrayImage, threshold: u8) -> GrayImage {
+        let visible = threshold_binary(&self.opacity(), 64);
+        minus(&visible, &threshold_binary(luma, threshold))
     }
 }
