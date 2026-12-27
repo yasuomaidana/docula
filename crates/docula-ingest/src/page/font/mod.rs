@@ -1,16 +1,28 @@
-//! From the codes in a string to characters and their widths.
+//! From the codes in a string to characters.
 //!
 //! A code is looked up in the `/ToUnicode` map of the font first, then in its encoding. A code that is in neither has
 //! no known character; it is never left out or guessed.
 
-use super::lookup::{array, dictionary, number, value};
-use lopdf::{Dictionary, Document, Encoding, Object, dictionary};
-use std::collections::BTreeMap;
+mod code_map;
+mod ranges;
+mod standard_widths;
+mod widths;
 
-/// Width of a character, in parts of the font size, when the font states none.
-const UNKNOWN_WIDTH: f32 = 0.5;
-/// Width of a blank in Helvetica and Times.
-const BLANK_WIDTH: f32 = 0.27;
+use super::budget::Budget;
+use super::lookup::{array, dictionary, value};
+use code_map::number_of;
+use lopdf::{Dictionary, Document, Object, dictionary};
+use std::rc::Rc;
+use widths::Widths;
+
+pub(super) use code_map::CodeMap;
+
+/// What reading a font costs, without its tables.
+const FONT_COST: usize = 2_000;
+/// What looking up the name of a glyph costs.
+const NAME_COST: usize = 20;
+/// A glyph whose name stands for more characters is not known.
+const MAX_CHARACTERS: usize = 64;
 /// `/Flags` of a font whose characters are not (only) those of the standard Latin set.
 const SYMBOLIC: i64 = 4;
 const BULLET: &str = "\u{2022}";
@@ -37,13 +49,11 @@ enum Codes {
 
 pub(super) struct Font {
     codes: Codes,
-    to_unicode: Option<Encoding<'static>>,
-    /// The characters of the 256 codes of a simple font.
+    to_unicode: Option<Rc<CodeMap>>,
+    /// The characters of the 256 codes of a simple font, or of a symbol font.
     table: Vec<Option<String>>,
     is_utf16: bool,
-    /// First code of a range, with its last code and width.
-    widths: BTreeMap<u32, (u32, f32)>,
-    default_width: f32,
+    widths: Widths,
 }
 
 impl Font {
@@ -54,29 +64,41 @@ impl Font {
             to_unicode: None,
             table: vec![None; 256],
             is_utf16: false,
-            widths: BTreeMap::new(),
-            default_width: UNKNOWN_WIDTH,
+            widths: Widths::unknown(),
         }
     }
 
-    pub fn load(doc: &Document, font: &Dictionary) -> Self {
+    pub fn load(
+        doc: &Document,
+        font: &Dictionary,
+        to_unicode: Option<Rc<CodeMap>>,
+        budget: &mut Budget,
+    ) -> Self {
+        if !budget.spend(FONT_COST) {
+            return Self::unknown();
+        }
+        let name = value(doc, font, b"BaseFont").and_then(|name| name.as_name().ok());
+        let name = String::from_utf8_lossy(name.unwrap_or_default());
+        // A subset has a tag of six letters before its name.
+        let name = name.split_once('+').map_or(&*name, |(_, name)| name);
+        let symbols = symbol_table(name);
         let common = Self {
-            to_unicode: to_unicode(doc, font),
+            to_unicode,
             ..Self::unknown()
         };
         if value(doc, font, b"Subtype").and_then(|s| s.as_name().ok()) == Some(b"Type0") {
-            return common.composite(doc, font);
+            let table = symbols.unwrap_or_default();
+            return Self { table, ..common }.composite(doc, font, budget);
         }
-        let (widths, default_width) = simple_widths(doc, font);
+        let table = symbols.unwrap_or_else(|| simple_table(doc, font, budget));
         Self {
-            table: simple_table(doc, font),
-            widths,
-            default_width,
+            widths: Widths::simple(doc, font, name, &table),
+            table,
             ..common
         }
     }
 
-    fn composite(self, doc: &Document, font: &Dictionary) -> Self {
+    fn composite(self, doc: &Document, font: &Dictionary, budget: &mut Budget) -> Self {
         let encoding = value(doc, font, b"Encoding").and_then(|e| e.as_name().ok());
         let encoding = encoding.unwrap_or_default();
         let is_utf16 = encoding.starts_with(b"Uni")
@@ -84,8 +106,6 @@ impl Font {
             && !encoding.windows(4).any(|w| w == b"UTF8" || w == b"UTF3");
         let descendant = array(doc, font, b"DescendantFonts")
             .and_then(|fonts| doc.dereference(fonts.first()?).ok()?.1.as_dict().ok());
-        let default = descendant.and_then(|font| number(value(doc, font, b"DW")));
-        let widths = descendant.and_then(|font| array(doc, font, b"W"));
         Self {
             codes: if is_utf16 || encoding.starts_with(b"Identity") {
                 Codes::TwoBytes
@@ -93,26 +113,31 @@ impl Font {
                 Codes::Mixed
             },
             is_utf16,
-            widths: composite_widths(doc, widths.unwrap_or_default()),
-            default_width: default.unwrap_or(1000.0) / 1000.0,
+            widths: Widths::composite(doc, descendant, budget),
             ..self
         }
     }
 
+    /// Whether the end of a string can be computed. If not, what follows it can only be placed by guess.
+    pub fn has_widths(&self) -> bool {
+        self.widths.are_known
+    }
+
     /// The codes of a string, in order.
-    pub fn glyphs(&self, mut bytes: &[u8]) -> Vec<Glyph> {
-        let mut glyphs = Vec::with_capacity(bytes.len());
-        while !bytes.is_empty() {
+    pub fn glyphs<'a>(&'a self, mut bytes: &'a [u8]) -> impl Iterator<Item = Glyph> + 'a {
+        std::iter::from_fn(move || {
+            if bytes.is_empty() {
+                return None;
+            }
             let (length, text) = self.next(bytes);
             let (code, rest) = bytes.split_at(length);
-            glyphs.push(Glyph {
-                text,
-                width: self.width(number_of(code)),
-                is_word_space: code == b" ",
-            });
             bytes = rest;
-        }
-        glyphs
+            Some(Glyph {
+                text,
+                width: self.widths.get(number_of(code)),
+                is_word_space: code == b" ",
+            })
+        })
     }
 
     /// The length of the first code of `bytes`, and its character.
@@ -144,42 +169,27 @@ impl Font {
 
     /// Looks a code up in the `/ToUnicode` map.
     fn map(&self, code: &[u8]) -> Option<String> {
-        let Some(Encoding::UnicodeMapEncoding(map)) = &self.to_unicode else {
-            return None;
-        };
-        let units = map.get(number_of(code), code.len() as u8)?;
-        String::from_utf16(&units)
-            .ok()
-            .filter(|text| is_known(text))
-    }
-
-    fn width(&self, code: u32) -> f32 {
-        let range = self.widths.range(..=code).next_back();
-        range
-            .filter(|(_, (last, _))| code <= *last)
-            .map_or(self.default_width, |(_, (_, width))| *width)
+        let text = self.to_unicode.as_ref()?.get(code)?;
+        if is_known(&text) {
+            return Some(text);
+        }
+        if matches!(self.codes, Codes::OneByte) {
+            return None; // The code itself is looked up in the table next.
+        }
+        // Symbol fonts keep their signs at the private codes U+F000 to U+F0FF, in the order of their own table.
+        let sign = u32::from(text.chars().next()?).checked_sub(0xF000)?;
+        self.table.get(sign as usize)?.clone()
     }
 }
 
-fn number_of(code: &[u8]) -> u32 {
-    code.iter()
-        .fold(0, |number, byte| (number << 8) | u32::from(*byte))
-}
-
-/// Whether a map gives characters with a meaning: not "replacement", nothing, or a private code.
+/// Whether a map gives characters with a meaning: not "replacement", nothing, a control
+/// code or a private code.
 fn is_known(text: &str) -> bool {
-    let has_no_meaning = |c| matches!(c, '\0' | '\u{FFFD}' | '\u{E000}'..='\u{F8FF}');
+    let is_line_end = |c| matches!(c, '\t' | '\n' | '\r');
+    let has_no_meaning = |c: char| {
+        matches!(c, '\u{FFFD}' | '\u{E000}'..='\u{F8FF}') || (c.is_control() && !is_line_end(c))
+    };
     !text.is_empty() && !text.contains(has_no_meaning)
-}
-
-fn to_unicode(doc: &Document, font: &Dictionary) -> Option<Encoding<'static>> {
-    let map = font.get(b"ToUnicode").ok()?.clone();
-    // Without an /Encoding, `lopdf` reads the map; with one it would leave the map out.
-    let only_map = dictionary! { "Type" => "Font", "ToUnicode" => map };
-    match only_map.get_font_encoding(doc).ok()? {
-        Encoding::UnicodeMapEncoding(map) => Some(Encoding::UnicodeMapEncoding(map)),
-        _ => None,
-    }
 }
 
 /// What `lopdf` reads for one code of a font with this `/Encoding`.
@@ -200,11 +210,8 @@ fn named_table(doc: &Document, name: &[u8]) -> Vec<Option<String>> {
     table
 }
 
-/// The characters of a simple font by its `/Encoding`, or by its name if it is one of the symbol fonts.
-fn simple_table(doc: &Document, font: &Dictionary) -> Vec<Option<String>> {
-    if let Some(table) = symbol_table(doc, font) {
-        return table;
-    }
+/// The characters of a simple font by its `/Encoding`.
+fn simple_table(doc: &Document, font: &Dictionary, budget: &mut Budget) -> Vec<Option<String>> {
     let descriptor = dictionary(doc, font, b"FontDescriptor");
     let flags = descriptor.and_then(|d| value(doc, d, b"Flags")?.as_i64().ok());
     let is_embedded = descriptor.is_some_and(|d| {
@@ -225,7 +232,7 @@ fn simple_table(doc: &Document, font: &Dictionary) -> Vec<Option<String>> {
             let base = value(doc, encoding, b"BaseEncoding").and_then(|b| b.as_name().ok());
             let mut table = base.map_or_else(own_encoding, |name| named_table(doc, name));
             let differences = array(doc, encoding, b"Differences").unwrap_or_default();
-            apply_differences(doc, &mut table, differences);
+            apply_differences(doc, &mut table, differences, budget);
             table
         }
         _ => own_encoding(),
@@ -233,10 +240,7 @@ fn simple_table(doc: &Document, font: &Dictionary) -> Vec<Option<String>> {
 }
 
 /// Dingbats are signs, not text, and stand as bullets. Of the font Symbol only its bullet is known here.
-fn symbol_table(doc: &Document, font: &Dictionary) -> Option<Vec<Option<String>>> {
-    let name = value(doc, font, b"BaseFont")?.as_name().ok()?;
-    let name = String::from_utf8_lossy(name);
-    let name = name.split_once('+').map_or(&*name, |(_, name)| name);
+fn symbol_table(name: &str) -> Option<Vec<Option<String>>> {
     let is_signs = ["ZapfDingbats", "Wingdings", "Webdings"]
         .iter()
         .any(|signs| name.starts_with(signs));
@@ -250,9 +254,23 @@ fn symbol_table(doc: &Document, font: &Dictionary) -> Option<Vec<Option<String>>
 }
 
 /// `/Differences` holds a code, then the names of the glyphs from that code on.
-fn apply_differences(doc: &Document, table: &mut [Option<String>], differences: &[Object]) {
+fn apply_differences(
+    doc: &Document,
+    table: &mut [Option<String>],
+    differences: &[Object],
+    budget: &mut Budget,
+) {
     let mut code = 0;
     for entry in differences {
+        if !budget.spend(
+            entry
+                .as_name()
+                .map_or(1, |name| NAME_COST * (1 + name.len())),
+        ) {
+            // What the remaining names would change is not known.
+            table.fill(None);
+            return;
+        }
         match entry {
             Object::Integer(first) => code = usize::try_from(*first).unwrap_or(usize::MAX),
             Object::Name(name) => {
@@ -269,7 +287,11 @@ fn apply_differences(doc: &Document, table: &mut [Option<String>], differences: 
 /// The characters of a glyph name: `eight`, `eight.tnum`, `f_i`, `uni20AC` or `u20AC`.
 fn named_glyph(doc: &Document, name: &str) -> Option<String> {
     let base = name.split('.').next().filter(|base| !base.is_empty())?;
-    base.split('_').map(|part| glyph_part(doc, part)).collect()
+    let text: String = base
+        .split('_')
+        .map(|part| glyph_part(doc, part))
+        .collect::<Option<_>>()?;
+    (text.len() <= MAX_CHARACTERS).then_some(text)
 }
 
 fn glyph_part(doc: &Document, name: &str) -> Option<String> {
@@ -284,53 +306,4 @@ fn glyph_part(doc: &Document, name: &str) -> Option<String> {
         let character = char::from_u32(u32::from_str_radix(digits, 16).ok()?)?;
         Some(character.to_string()).filter(|text| digits.len() >= 4 && is_known(text))
     })
-}
-
-/// The widths of a simple font, and the width of its other codes.
-fn simple_widths(doc: &Document, font: &Dictionary) -> (BTreeMap<u32, (u32, f32)>, f32) {
-    let matrix = array(doc, font, b"FontMatrix");
-    let scale = matrix.and_then(|m| number(m.first())).unwrap_or(0.001);
-    let first = number(value(doc, font, b"FirstChar")).unwrap_or(0.0) as u32;
-    let mut widths: BTreeMap<_, _> = array(doc, font, b"Widths")
-        .unwrap_or_default()
-        .iter()
-        .take(256)
-        .zip(first..)
-        .filter_map(|(width, code)| Some((code, (code, resolved(doc, width)? * scale))))
-        .collect();
-    let missing = dictionary(doc, font, b"FontDescriptor")
-        .filter(|_| !widths.is_empty())
-        .and_then(|descriptor| number(value(doc, descriptor, b"MissingWidth")));
-    if missing.is_none() {
-        widths.entry(32).or_insert((32, BLANK_WIDTH));
-    }
-    (widths, missing.map_or(UNKNOWN_WIDTH, |width| width * scale))
-}
-
-fn resolved(doc: &Document, object: &Object) -> Option<f32> {
-    number(doc.dereference(object).ok().map(|(_, object)| object))
-}
-
-/// `/W` holds `first [width width ...]` and `first last width`.
-fn composite_widths(doc: &Document, mut entries: &[Object]) -> BTreeMap<u32, (u32, f32)> {
-    let mut widths = BTreeMap::new();
-    while let [first, second, rest @ ..] = entries {
-        let Some(first) = resolved(doc, first).map(|code| code as u32) else {
-            break;
-        };
-        entries = rest;
-        if let Ok((_, Object::Array(list))) = doc.dereference(second) {
-            for (width, code) in list.iter().zip(first..) {
-                widths.insert(
-                    code,
-                    (code, resolved(doc, width).unwrap_or(1000.0) / 1000.0),
-                );
-            }
-        } else if let ([width, rest @ ..], Some(last)) = (rest, resolved(doc, second)) {
-            let width = resolved(doc, width).unwrap_or(1000.0) / 1000.0;
-            widths.insert(first, (last as u32, width));
-            entries = rest;
-        }
-    }
-    widths
 }

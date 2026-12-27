@@ -37,6 +37,34 @@ impl Matrix {
         ])
     }
 
+    pub const fn scaling(x: f32, y: f32) -> Self {
+        Self([x, 0.0, 0.0, y, 0.0, 0.0])
+    }
+
+    /// The matrix that undoes this one, if there is one.
+    pub fn inverse(self) -> Option<Self> {
+        let [a, b, c, d, e, f] = self.0;
+        let area = a * d - b * c;
+        let inverse = Self([
+            d / area,
+            -b / area,
+            -c / area,
+            a / area,
+            (c * f - d * e) / area,
+            (b * e - a * f) / area,
+        ]);
+        inverse
+            .0
+            .iter()
+            .all(|part| part.is_finite())
+            .then_some(inverse)
+    }
+
+    /// Where the matrix puts the origin.
+    pub const fn origin(self) -> (f32, f32) {
+        (self.0[4], self.0[5])
+    }
+
     fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
         let [a, b, c, d, e, f] = self.0;
         (a * x + c * y + e, b * x + d * y + f)
@@ -123,6 +151,11 @@ impl Rect {
         let across = (other.left + other.right) / 2.0;
         let down = (other.top + other.bottom) / 2.0;
         (self.left..=self.right).contains(&across) && (self.top..=self.bottom).contains(&down)
+    }
+
+    /// Whether any part of it is on the page.
+    pub fn is_on_page(self) -> bool {
+        self.right > 0.0 && self.left < 1.0 && self.bottom > 0.0 && self.top < 1.0
     }
 
     /// The part on the page.

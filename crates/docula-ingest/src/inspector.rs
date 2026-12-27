@@ -1,5 +1,5 @@
 use crate::error::IngestError;
-use crate::page::{PageContent, Run};
+use crate::page::{PdfReader, Run};
 use crate::types::RouterConfig;
 use docula_core::SpatialSpan;
 use lopdf::{Document, Object, ObjectId};
@@ -43,20 +43,32 @@ impl PdfInspector {
         page_id: ObjectId,
         config: &RouterConfig,
     ) -> Result<PageInspection, IngestError> {
+        let mut reader = PdfReader::new(doc);
+        Self::inspect(&mut reader, doc, page_index, (page_number, page_id), config)
+    }
+
+    /// Inspects a page with what is already known of the document. The pages share the work that a file may ask for.
+    pub(crate) fn inspect<'a>(
+        reader: &mut PdfReader<'a>,
+        doc: &'a Document,
+        page_index: usize,
+        (page_number, page_id): (u32, ObjectId),
+        config: &RouterConfig,
+    ) -> Result<PageInspection, IngestError> {
         doc.get_dictionary(page_id).map_err(|e| {
             IngestError::PdfStructure(format!("Page {page_number} dict not found: {e}"))
         })?;
 
         // 1. Inspect Fonts and /ToUnicode mapping streams
-        let is_tounicode_corrupted = Self::evaluate_page_fonts(doc, page_id);
+        let is_tounicode_corrupted = Self::evaluate_page_fonts(reader, page_id);
 
         // 2. Read what the page draws, and look for text that is there but not shown
-        let mut content = PageContent::read(doc, page_id);
+        let mut content = reader.read_page(page_id);
         let is_picture_page = content.picture_share() >= config.min_picture_share;
         if is_picture_page {
-            content.hide_text_below_pictures();
+            reader.hide_text_below_pictures(&mut content);
         }
-        let has_images = Self::inspect_embedded_images(doc, page_id) || content.has_inline_picture;
+        let has_images = content.has_inline_picture || reader.has_picture(page_id);
         let mut runs = content.runs.iter();
         let is_searchable_scan =
             has_images && runs.any(|run| !run.is_visible && run.characters > 0);
@@ -86,106 +98,15 @@ impl PdfInspector {
     }
 
     /// Evaluates all fonts on the page to verify `/ToUnicode` stream integrity.
-    fn evaluate_page_fonts(doc: &Document, page_id: ObjectId) -> bool {
-        let fonts = match doc.get_page_fonts(page_id) {
-            Ok(f) => f,
-            Err(_) => return false,
-        };
-
-        for (_name, font_dict) in fonts {
-            // Check /ToUnicode stream presence and validity
-            if let Ok(to_unicode_obj) = font_dict.get(b"ToUnicode") {
-                if Self::is_to_unicode_object_corrupted(doc, to_unicode_obj) {
-                    return true;
-                }
-            } else if let Ok(subtype) = font_dict.get(b"Subtype").and_then(Object::as_name)
-                && subtype == b"Type0"
-                && let Ok(encoding) = font_dict.get(b"Encoding").and_then(Object::as_name)
-                && (encoding == b"Identity-H" || encoding == b"Identity-V")
-            {
-                // If font is a Type0 (CID) font with Identity encoding and lacks ToUnicode,
-                // glyph IDs cannot be translated to Unicode characters!
-                return true;
+    fn evaluate_page_fonts(reader: &mut PdfReader, page_id: ObjectId) -> bool {
+        reader.page_fonts(page_id).into_iter().any(|font| {
+            if let Ok(map) = font.get(b"ToUnicode") {
+                return reader.is_damaged_map(map);
             }
-        }
-
-        false
-    }
-
-    /// Checks if a `/ToUnicode` object is invalid, un-decompressible, empty, or lacks CMap syntax.
-    fn is_to_unicode_object_corrupted(doc: &Document, obj: &Object) -> bool {
-        let resolved = match obj {
-            Object::Reference(id) => match doc.get_object(*id) {
-                Ok(o) => o,
-                Err(_) => return true,
-            },
-            other => other,
-        };
-
-        match resolved {
-            Object::Stream(stream) => {
-                let content = match stream.decompressed_content() {
-                    Ok(c) => c,
-                    Err(_) => return true,
-                };
-
-                if content.is_empty() {
-                    return true;
-                }
-
-                // Check for standard CMap tokens
-                let has_cmap_tokens = content
-                    .windows(9)
-                    .any(|w| w == b"begincmap" || w == b"beginCMap")
-                    || content.windows(11).any(|w| w == b"beginbfchar")
-                    || content.windows(12).any(|w| w == b"beginbfrange")
-                    || content.windows(7).any(|w| w == b"CIDInit");
-
-                !has_cmap_tokens
-            }
-            _ => true,
-        }
-    }
-
-    /// Resolves `dict[key]` (following an indirect reference) to a dictionary, if it is one.
-    fn dictionary_entry<'a>(
-        doc: &'a Document,
-        dict: &'a lopdf::Dictionary,
-        key: &[u8],
-    ) -> Option<&'a lopdf::Dictionary> {
-        let entry = dict.get(key).ok()?;
-        doc.dereference(entry).ok()?.1.as_dict().ok()
-    }
-
-    /// Whether the resources of the page, its own or inherited ones, hold an `/XObject` of subtype `/Image`.
-    fn inspect_embedded_images(doc: &Document, page_id: ObjectId) -> bool {
-        let Ok((own, inherited)) = doc.get_page_resources(page_id) else {
-            return false;
-        };
-        let inherited = inherited
-            .into_iter()
-            .filter_map(|id| doc.get_dictionary(id).ok());
-        own.into_iter()
-            .chain(inherited)
-            .any(|resources| Self::resources_hold_image(doc, resources, 4))
-    }
-
-    /// Looks for an image in `resources` and in the forms they name, `depth` levels down.
-    fn resources_hold_image(doc: &Document, resources: &lopdf::Dictionary, depth: u8) -> bool {
-        let Some(xobjects) = Self::dictionary_entry(doc, resources, b"XObject") else {
-            return false;
-        };
-        xobjects.iter().any(|(_, value)| {
-            let Ok(Object::Stream(stream)) = doc.dereference(value).map(|(_, object)| object)
-            else {
-                return false;
-            };
-            match stream.dict.get(b"Subtype").and_then(Object::as_name) {
-                Ok(b"Image") => true,
-                Ok(b"Form") if depth > 0 => Self::dictionary_entry(doc, &stream.dict, b"Resources")
-                    .is_some_and(|inner| Self::resources_hold_image(doc, inner, depth - 1)),
-                _ => false,
-            }
+            // The codes of such a font are the numbers of its glyphs, which say nothing about the characters.
+            let name = |key: &[u8]| font.get(key).and_then(Object::as_name).ok();
+            name(b"Subtype") == Some(b"Type0")
+                && matches!(name(b"Encoding"), Some(b"Identity-H" | b"Identity-V"))
         })
     }
 
@@ -197,12 +118,14 @@ impl PdfInspector {
             && unread as f32 / characters as f32 <= config.max_replacement_char_ratio
     }
 
-    /// The runs as spans. One with a character that is not known has confidence 0, so that a person looks at it.
+    /// The runs as spans. One with a character that is not known, or with digits of which it is not certain that they
+    /// belong together, has confidence 0, so that a person looks at it.
     fn spatial_spans(runs: &[Run], page_index: usize) -> Vec<SpatialSpan> {
         runs.iter()
             .filter(|run| run.characters > 0)
             .map(|run| {
-                let confidence = if run.unread == 0 { 1.0 } else { 0.0 };
+                let is_certain = run.unread == 0 && !run.is_doubtful;
+                let confidence = if is_certain { 1.0 } else { 0.0 };
                 let bbox = run.bounding_box();
                 SpatialSpan::with_clamped_confidence(&*run.text, bbox, page_index, confidence)
             })

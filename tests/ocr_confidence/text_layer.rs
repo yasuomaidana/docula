@@ -33,6 +33,30 @@ async fn text_is_read_or_goes_to_review(
     assert!((result.confidence - confidence).abs() < 1e-6);
 }
 
+/// Chrome places both halves of "11" on their own, 0.074 of the font size nearer than their widths say.
+#[tokio::test]
+async fn a_number_in_parts_has_no_blank_and_two_numbers_have_one() {
+    let amount = "(2,41) Tj 22.46 0 Td (1.17) Tj";
+    let content =
+        format!("BT /F1 12 Tf 72 700 Td (Acme invoice) Tj 0 -40 Td {amount} 26.7 0 Td {amount} ET");
+    let resources = format!("/Font << /F1 {HELVETICA} >>");
+    let source = DocumentSource::from_pdf_bytes(pdf(&resources, &content, &[]));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    let expected = "2,411.17 2,411.17";
+    assert!(result.formatted_text.contains(expected), "{result:?}");
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+}
+
+#[tokio::test]
+async fn digits_that_can_be_one_number_or_two_go_to_review() {
+    let content =
+        "BT /F1 12 Tf 72 700 Td (Acme invoice) Tj 0 -40 Td (100) Tj 21.7 0 Td (25.00) Tj ET";
+    let resources = format!("/Font << /F1 {HELVETICA} >>");
+    let source = DocumentSource::from_pdf_bytes(pdf(&resources, content, &[]));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    assert!(result.routed_to_triage, "{result:?}");
+}
+
 const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";
 const STAMP: &str = "BT /F1 18 Tf 400 760 Td (RECEIVED 12 DEC 2026) Tj ET";
 

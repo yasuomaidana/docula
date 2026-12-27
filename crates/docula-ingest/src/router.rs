@@ -2,6 +2,7 @@ use crate::error::IngestError;
 use crate::image_pages::page_count;
 use crate::inspector::PdfInspector;
 use crate::office::OfficeInspector;
+use crate::page::PdfReader;
 use crate::types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
 use docula_core::DocumentSource;
 use lopdf::Document;
@@ -105,11 +106,13 @@ impl DocumentRouter {
             ));
         }
 
+        let mut reader = PdfReader::new(&doc);
         let mut routes = Vec::with_capacity(pages.len());
 
         for (page_idx, (&page_num, &page_id)) in pages.iter().enumerate() {
+            let page = (page_num, page_id);
             let inspection =
-                PdfInspector::inspect_page(&doc, page_idx, page_num, page_id, &self.config)?;
+                PdfInspector::inspect(&mut reader, &doc, page_idx, page, &self.config)?;
 
             let route = if inspection.is_tounicode_corrupted {
                 PageRoute::NeedsOcr {

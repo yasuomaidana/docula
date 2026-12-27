@@ -9,7 +9,8 @@ pub enum PageRoute {
         /// 0-indexed page number.
         page_index: usize,
         /// Extracted spatial text spans with normalized coordinates $[0.0, 1.0]$. Text that is there but could not
-        /// be read is a span with U+FFFD and confidence 0; the pipeline sends such a page to review.
+        /// be read is a span with U+FFFD and confidence 0, and so is a span with digits that can be one number or two;
+        /// the pipeline sends such a page to review.
         text_layer: Vec<SpatialSpan>,
         /// The page has a picture and text nobody sees, because it is invisible or lies under the picture: a scan
         /// whose text layer some OCR software added. How well that text matches the picture is not known.

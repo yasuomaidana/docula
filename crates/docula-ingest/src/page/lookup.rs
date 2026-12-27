@@ -58,38 +58,10 @@ impl<'a> Ancestry<'a> {
     }
 
     /// The resources of the page, then those of the nodes above it.
-    pub fn resources(&self, doc: &'a Document) -> Resources<'a> {
+    pub fn resources(&self, doc: &'a Document) -> Vec<&'a Dictionary> {
         let nodes = self.0.iter();
-        Resources(
-            nodes
-                .filter_map(|node| dictionary(doc, node, b"Resources"))
-                .collect(),
-        )
+        nodes
+            .filter_map(|node| dictionary(doc, node, b"Resources"))
+            .collect()
     }
-}
-
-/// Where the names in a content stream are looked up, the nearest dictionary first.
-#[derive(Clone)]
-pub(super) struct Resources<'a>(Vec<&'a Dictionary>);
-
-impl<'a> Resources<'a> {
-    /// For the content of a form: its own resources, or those of the page if it has none.
-    pub fn of_form(&self, doc: &'a Document, form: &'a Dictionary) -> Self {
-        dictionary(doc, form, b"Resources").map_or_else(|| self.clone(), |own| Self(vec![own]))
-    }
-
-    pub fn find(&self, doc: &'a Document, category: &[u8], name: &Object) -> Option<Found<'a>> {
-        let name = name.as_name().ok()?;
-        self.0.iter().find_map(|resources| {
-            let entry = dictionary(doc, resources, category)?.get(name).ok()?;
-            let (id, object) = doc.dereference(entry).ok()?;
-            Some(Found { id, object })
-        })
-    }
-}
-
-/// A named resource.
-pub(super) struct Found<'a> {
-    pub id: Option<ObjectId>,
-    pub object: &'a Object,
 }

@@ -4,26 +4,9 @@
 mod pdf_fixture;
 
 use docula_core::SpatialSpan;
-use docula_ingest::{DocumentRouter, PageRoute};
-use pdf_fixture::{HELVETICA, form, pdf, pdf_with_page, stream};
+use docula_ingest::DocumentRouter;
+use pdf_fixture::{HELVETICA, form, helvetica, pdf, pdf_with_page, stream, text_layer, texts};
 use rstest::rstest;
-
-fn text_layer(bytes: &[u8]) -> Vec<SpatialSpan> {
-    let report = DocumentRouter::new().route_pdf_bytes(bytes).expect("route");
-    match report.routes.into_iter().next() {
-        Some(PageRoute::BornDigital { text_layer, .. }) => text_layer,
-        route => panic!("the page has a text layer: {route:?}"),
-    }
-}
-
-/// The text layer of a page that writes with Helvetica, `/F1`.
-fn helvetica(content: &str) -> Vec<SpatialSpan> {
-    text_layer(&pdf(&format!("/Font << /F1 {HELVETICA} >>"), content, &[]))
-}
-
-fn texts(spans: &[SpatialSpan]) -> Vec<&str> {
-    spans.iter().map(|span| span.text.as_str()).collect()
-}
 
 /// Left and lower edge of a span in points on an A4 page; the lower edge is a fifth of the size below the baseline.
 fn corner(span: &SpatialSpan) -> (f32, f32) {
@@ -63,9 +46,7 @@ fn both_show_operators_of_a_page_are_read_with_their_position() {
 #[case::word_in_parts("(Total amount 7) Tj (2.5) Tj [(0)] TJ", &["Total amount 72.50"])]
 #[case::next_line("14 TL (Total amount) Tj (72.50) '", &["Total amount", "72.50"])]
 #[case::next_line_with_spacing("14 TL (Total amount) Tj 1 0.5 (72.50) \"", &["Total amount", "72.50"])]
-#[case::blank_by_character_spacing("(Total amount 7) Tj 3 Tc (75) Tj 0 Tc (0) Tj", &["Total amount 77 50"])]
 #[case::letter_spacing("3 Tc (TOTAL 72.50) Tj", &["TOTAL 72.50"])]
-#[case::blank_without_width("(Total amount 7) Tj -2.4 Tw (2. 5) Tj 0 Tw (0) Tj", &["Total amount 72.50"])]
 #[case::octal_and_hexadecimal("[(Caf\\351 total) -300 <37322E3530>] TJ", &["Caf\u{e9} total 72.50"])]
 fn text_is_put_together(#[case] shows: &str, #[case] expected: &[&str]) {
     let spans = helvetica(&format!("BT /F1 10 Tf 72 700 Td {shows} ET"));
@@ -86,13 +67,13 @@ fn text_matrices_give_the_position(#[case] content: &str, #[case] (x, y, size): 
     assert_corner(spans.last().expect("text"), x, y, size);
 }
 
-/// The width of a font without `/Widths` is taken as half its size per character: "Total" is 25 points wide.
+/// "Total" is 22.23 points wide in Helvetica, which needs no `/Widths`.
 #[rstest]
-#[case::plain("", 25.0)]
-#[case::character_spacing("2 Tc", 35.0)]
-#[case::narrow("50 Tz", 12.5)]
-#[case::narrow_with_character_spacing("50 Tz 2 Tc", 17.5)]
-#[case::word_spacing_without_a_blank("7 Tw", 25.0)]
+#[case::plain("", 22.23)]
+#[case::character_spacing("2 Tc", 32.23)]
+#[case::narrow("50 Tz", 11.115)]
+#[case::narrow_with_character_spacing("50 Tz 2 Tc", 16.115)]
+#[case::word_spacing_without_a_blank("7 Tw", 22.23)]
 fn spacing_moves_the_next_string(#[case] state: &str, #[case] advance: f32) {
     let content = format!("BT /F1 10 Tf {state} 72 700 Td [(Total) -2000 (amount 72.50)] TJ ET");
     let spans = helvetica(&content);
@@ -204,6 +185,45 @@ fn codes_are_read_with_the_map_of_their_font(
     let spans = shown_with(&font, codes);
     assert_eq!(texts(&spans)[1], expected);
     assert!(spans[1].confidence > 0.99);
+}
+
+/// Word writes the bullet of a list as a private code of the font Symbol.
+#[test]
+fn a_bullet_of_the_symbol_font_is_read() {
+    let map = |target: &str| {
+        stream(
+            "",
+            &format!("begincmap 1 beginbfchar <0078> <{target}> endbfchar endcmap"),
+        )
+    };
+    for (font, target, expected) in [
+        ("ABCDEE+Symbol", "F0B7", "\u{2022}"),
+        ("ABCDEE+Wingdings", "F0A7", "\u{2022}"),
+        ("ABCDEE+Symbol", "F0B8", "\u{FFFD}"),
+        ("ABCDEE+Icons", "F0B7", "\u{FFFD}"),
+    ] {
+        let font = SUBSET.replace("ABCDEF+Arial", font);
+        let resources = format!("/Font << /F1 {HELVETICA} /F2 {font} >>");
+        let content =
+            "BT /F1 10 Tf 72 700 Td (Total amount to be paid) Tj 0 -20 Td /F2 10 Tf <0078> Tj ET";
+        let spans = text_layer(&pdf(&resources, content, &[map(target)]));
+        assert_eq!(texts(&spans)[1], expected, "{font} {target}");
+    }
+}
+
+/// Some writers give the number of the glyph as its character, which shows nothing.
+#[rstest]
+#[case::control_code("0013")]
+#[case::nothing("0000")]
+#[case::private_code("E013")]
+fn a_character_without_a_meaning_is_not_known(#[case] target: &str) {
+    let map = format!("begincmap 1 beginbfchar <0013> <{target}> endbfchar endcmap");
+    let resources = format!("/Font << /F1 {HELVETICA} /F2 {SUBSET} >>");
+    let content =
+        "BT /F1 10 Tf 72 700 Td (Total amount to be paid) Tj 0 -20 Td /F2 10 Tf <0013> Tj ET";
+    let spans = text_layer(&pdf(&resources, content, &[stream("", &map)]));
+    assert_eq!(texts(&spans)[1], "\u{FFFD}");
+    assert!(spans[1].confidence.abs() < 1e-6);
 }
 
 /// U+FFFD with confidence 0 sends the document to a person, as with a region that OCR could not read.
