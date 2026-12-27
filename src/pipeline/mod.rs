@@ -21,6 +21,7 @@ pub use code_routing::{CodeRouter, RoutedCodes};
 pub use config::PipelineConfig;
 pub use error::DoculaPipelineError;
 pub use sanitize::ExemplarSanitizer;
+pub use stages::BatchExtraction;
 
 use prompt::{append_repair_feedback, build_prompt_context};
 use reading::Reading;
