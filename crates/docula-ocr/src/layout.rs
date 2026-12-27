@@ -1,4 +1,4 @@
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, SpatialSpan, find_sideways, join_split_amounts};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -92,68 +92,36 @@ pub struct SpatialLayoutMap {
 
 impl SpatialLayoutMap {
     /// Constructs a `SpatialLayoutMap` by clustering unordered spans into reading order.
+    ///
+    /// The parts of an amount printed in two sizes are joined, or marked with confidence 0 when it is not certain that
+    /// they are one ([`join_split_amounts`]). Sideways text beside upright rows gets lines of its own
+    /// ([`find_sideways`]).
     #[must_use]
     pub fn from_spans(mut spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
-        if spans.is_empty() {
-            return Self {
-                lines: Vec::new(),
-                page_dimensions,
-            };
-        }
+        spans = join_split_amounts(spans)
+            .into_iter()
+            .map(|joined| joined.span)
+            .collect();
+        let mut is_sideways = find_sideways(&spans).into_iter();
+        let (sideways, mut spans): (Vec<_>, Vec<_>) = spans
+            .into_iter()
+            .partition(|_| is_sideways.next().unwrap_or(false));
 
         // Sort spans primarily by vertical Y, secondarily by horizontal X
         spans.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
 
-        // Cluster spans into horizontal lines
-        let mut clustered_lines: Vec<Vec<SpatialSpan>> = Vec::new();
-
-        for span in spans {
-            let span_mid_y = (span.bbox.top_left.y + span.bbox.bottom_right.y) * 0.5;
-            let mut added_to_line = false;
-
-            for line_spans in &mut clustered_lines {
-                if let Some(first) = line_spans.first() {
-                    let first_mid_y = (first.bbox.top_left.y + first.bbox.bottom_right.y) * 0.5;
-                    let line_height = first.bbox.height().max(span.bbox.height());
-
-                    // Vertical overlap tolerance
-                    if (span_mid_y - first_mid_y).abs() <= line_height * 0.65 {
-                        line_spans.push(span.clone());
-                        added_to_line = true;
-                        break;
-                    }
-                }
-            }
-
-            if !added_to_line {
-                clustered_lines.push(vec![span]);
-            }
-        }
-
-        // For each line, sort constituent spans horizontally by X and construct TextLine
-        let mut lines = Vec::with_capacity(clustered_lines.len());
-        for mut line_spans in clustered_lines {
-            line_spans.sort_by(|a, b| {
-                a.bbox
-                    .top_left
-                    .x
-                    .partial_cmp(&b.bbox.top_left.x)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-
-            if let Some(text_line) = TextLine::from_spans(line_spans) {
-                lines.push(text_line);
-            }
-        }
-
-        // Sort lines top to bottom by their bounding box top_left.y
-        lines.sort_by(|a, b| {
-            a.bbox
-                .top_left
-                .y
-                .partial_cmp(&b.bbox.top_left.y)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        // Each line with the height at which it is read
+        let mut lines: Vec<(f32, TextLine)> = cluster(spans)
+            .into_iter()
+            .filter_map(|mut line_spans| {
+                line_spans.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));
+                TextLine::from_spans(line_spans)
+            })
+            .map(|line| (line.bbox.top_left.y, line))
+            .chain(sideways_lines(sideways))
+            .collect();
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lines = lines.into_iter().map(|(_, line)| line).collect();
 
         Self {
             lines,
@@ -213,4 +181,49 @@ impl SpatialLayoutMap {
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
+}
+
+/// Groups upright spans in reading order into horizontal lines.
+fn cluster(spans: Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>> {
+    let mut lines: Vec<Vec<SpatialSpan>> = Vec::new();
+    for span in spans {
+        let middle = |span: &SpatialSpan| span.bbox.centroid().y;
+        let is_in_line = |line: &&mut Vec<SpatialSpan>| {
+            line.first().is_some_and(|first| {
+                let height = first.bbox.height().max(span.bbox.height());
+                (middle(&span) - middle(first)).abs() <= height * 0.65
+            })
+        };
+        match lines.iter_mut().find(is_in_line) {
+            Some(line) => line.push(span),
+            None => lines.push(vec![span]),
+        }
+    }
+    lines
+}
+
+/// A line for each sideways span, with the height at which it is read. Spans side by side are the lines of one text: they
+/// are read at the height of the highest one, from left to right.
+fn sideways_lines(mut spans: Vec<SpatialSpan>) -> Vec<(f32, TextLine)> {
+    spans.sort_by(|a, b| a.bbox.top_left.y.total_cmp(&b.bbox.top_left.y));
+    let mut texts: Vec<Vec<SpatialSpan>> = Vec::new();
+    for span in spans {
+        let is_beside = |text: &&mut Vec<SpatialSpan>| {
+            let first = &text[0].bbox;
+            span.bbox.top_left.y < first.bottom_right.y
+        };
+        match texts.last_mut().filter(is_beside) {
+            Some(text) => text.push(span),
+            None => texts.push(vec![span]),
+        }
+    }
+    let lines = texts.into_iter().flat_map(|mut text| {
+        let top = text[0].bbox.top_left.y;
+        text.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));
+        let lines = text
+            .into_iter()
+            .filter_map(|span| TextLine::from_spans(vec![span]));
+        lines.map(move |line| (top, line))
+    });
+    lines.collect()
 }
