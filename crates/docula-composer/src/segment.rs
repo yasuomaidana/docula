@@ -1,11 +1,12 @@
 use docula_core::{BoundingBox, DocumentSource};
 use docula_preprocess::filter::{ClaheFilter, LensUndistortFilter};
-use docula_preprocess::{ImageFilter, PageRasterBuffer, PreprocessError};
+use docula_preprocess::{ImageFilter, PageRasterBuffer, PreprocessError, rgba_to_grayscale};
 use docula_vision_codes::OpticalCodeDetector;
-use image::{GrayImage, ImageFormat, Luma, RgbaImage};
+use image::{GrayImage, ImageFormat, RgbaImage};
 use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
 use oxipix::imgproc::contours::{Retrieval, bounding_rect, contour_area, find_contours};
 use oxipix::imgproc::hash::{dhash, phash};
+use oxipix::imgproc::threshold::threshold_binary;
 use oxipix::mosaic::unwarp_quad_rgba;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -270,12 +271,7 @@ impl MultiDocumentSegmenter {
 
     /// The picture as a mask: 255 where the luminance is above `luminance_threshold`.
     fn luminance_mask(&self, img: &RgbaImage) -> GrayImage {
-        let thresh = self.config.luminance_threshold;
-        GrayImage::from_fn(img.width(), img.height(), |x, y| {
-            let p = img.get_pixel(x, y);
-            let luma = oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2]);
-            Luma([if luma > thresh { 255 } else { 0 }])
-        })
+        threshold_binary(&rgba_to_grayscale(img), self.config.luminance_threshold)
     }
 
     /// Boxes `(x_min, y_min, x_max, y_max)` of the bright regions of at least `min_area_px` pixels, largest
