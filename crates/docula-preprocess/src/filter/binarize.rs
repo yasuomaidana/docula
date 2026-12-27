@@ -1,13 +1,15 @@
 use super::ImageFilter;
 use crate::error::PreprocessError;
-use image::{GrayImage, Luma, Rgba, RgbaImage};
+use image::{DynamicImage, GrayImage, Luma, RgbaImage};
+use oxipix::imgproc::threshold::{otsu_level, threshold_binary};
+use oxipix::mosaic::rgba_to_luma_vec;
 
 /// Binarization algorithm selection for [`AdaptiveBinarizeFilter`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinarizeMethod {
     /// Local adaptive mean thresholding with configurable sliding window radius.
     Adaptive { block_radius: u32 },
-    /// Global Otsu clustering threshold.
+    /// Global Otsu clustering threshold. A page of one single grey level comes out white, or black if it is black.
     Otsu,
 }
 
@@ -60,61 +62,14 @@ impl AdaptiveBinarizeFilter {
 #[must_use]
 pub fn rgba_to_grayscale(img: &RgbaImage) -> GrayImage {
     let (width, height) = img.dimensions();
-    let mut gray = GrayImage::new(width, height);
-    for (x, y, pixel) in img.enumerate_pixels() {
-        let luma =
-            (u32::from(pixel[0]) * 299 + u32::from(pixel[1]) * 587 + u32::from(pixel[2]) * 114)
-                / 1000;
-        gray.put_pixel(x, y, Luma([luma as u8]));
-    }
-    gray
+    GrayImage::from_raw(width, height, rgba_to_luma_vec(img)).expect("one grey level per pixel")
 }
 
-/// Computes the Otsu optimal bimodal threshold level for a grayscale buffer.
+/// Computes the Otsu optimal bimodal threshold level for a grayscale buffer: the brightest level that still belongs
+/// to the dark class. A picture of one single grey level gives 0.
 #[must_use]
 pub fn compute_otsu_level(gray: &GrayImage) -> u8 {
-    let mut histogram = [0u32; 256];
-    for p in gray.pixels() {
-        histogram[p[0] as usize] += 1;
-    }
-
-    let total = (gray.width() as usize * gray.height() as usize) as f64;
-    if total == 0.0 {
-        return 128;
-    }
-
-    let mut sum_all = 0.0;
-    for (i, &count) in histogram.iter().enumerate() {
-        sum_all += (i as f64) * (count as f64);
-    }
-
-    let mut sum_b = 0.0;
-    let mut weight_b = 0.0;
-    let mut max_variance = 0.0;
-    let mut threshold = 128u8;
-
-    for (t, &count) in histogram.iter().enumerate() {
-        weight_b += count as f64;
-        if weight_b == 0.0 {
-            continue;
-        }
-        let weight_f = total - weight_b;
-        if weight_f == 0.0 {
-            break;
-        }
-
-        sum_b += (t as f64) * (count as f64);
-        let mean_b = sum_b / weight_b;
-        let mean_f = (sum_all - sum_b) / weight_f;
-
-        let variance = weight_b * weight_f * (mean_b - mean_f) * (mean_b - mean_f);
-        if variance > max_variance {
-            max_variance = variance;
-            threshold = t as u8;
-        }
-    }
-
-    threshold
+    otsu_level(gray)
 }
 
 /// Applies local mean adaptive thresholding using a 2D integral image.
@@ -190,27 +145,9 @@ impl ImageFilter for AdaptiveBinarizeFilter {
                 }
                 compute_adaptive_threshold(&gray, block_radius)
             }
-            BinarizeMethod::Otsu => {
-                let level = compute_otsu_level(&gray);
-                let mut out = GrayImage::new(width, height);
-                for y in 0..height {
-                    for x in 0..width {
-                        let val = gray.get_pixel(x, y)[0];
-                        let bin = if val > level { 255 } else { 0 };
-                        out.put_pixel(x, y, Luma([bin]));
-                    }
-                }
-                out
-            }
+            BinarizeMethod::Otsu => threshold_binary(&gray, compute_otsu_level(&gray)),
         };
-
-        // Write binary result back into RGBA image (white = 255, black = 0)
-        for y in 0..height {
-            for x in 0..width {
-                let val = binary_gray.get_pixel(x, y)[0];
-                img.put_pixel(x, y, Rgba([val, val, val, 255]));
-            }
-        }
+        *img = DynamicImage::ImageLuma8(binary_gray).into_rgba8();
 
         Ok(())
     }
