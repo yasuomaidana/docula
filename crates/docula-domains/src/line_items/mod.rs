@@ -84,7 +84,7 @@ pub enum UnparsedReason {
     /// The row shows an amount that cannot be read with certainty, because something that may be a part of it stands
     /// beside it, such as a group of digits, a sign, or a times sign that makes it a unit price, or because it has not
     /// exactly two decimals. Or the row has no readable amount, but a number, a sign or a currency that is not
-    /// recognised as something else, such as `Queso | 7. 00` and also `Bomba 4`.
+    /// recognised as something else, such as `Queso | 7. 00` and also `Unidad 4`.
     UnclearAmount,
     /// The amounts do not multiply out, so which one is the price is unknown.
     AmountsDisagree,
@@ -122,8 +122,8 @@ pub struct ParsedReceipt {
     pub date: Option<StatedText>,
     /// Payment, change and similar rows.
     pub payments: Vec<StatedAmount>,
-    /// Header, footer, table heading and separator rows, and repeated totals and taxes. Every number in them was
-    /// recognised as something else than an amount: a date, a phone, a receipt number, an address and the like.
+    /// Header, footer, table heading and separator rows, whose numbers were all recognised as something else than an
+    /// amount: a date, a phone, a receipt number, an address and the like. Also rows that repeat a total or a tax.
     pub other: Vec<Printed>,
     /// Rows a person or a model has to look at.
     pub unparsed: Vec<UnparsedRow>,

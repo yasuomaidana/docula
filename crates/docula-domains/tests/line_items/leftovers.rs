@@ -100,10 +100,11 @@ fn an_unread_amount_after_the_total_is_shown(#[case] row: &str) {
     assert_eq!(receipt.reconcile(), Reconciliation::Incomplete);
 }
 
-#[test]
-fn an_unread_amount_above_the_items_is_shown() {
-    let receipt = parse("Queso | 7.O0 \n -------- \n Pan | 5.00 \n TOTAL | 5.00");
-    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
+#[rstest]
+#[case::above_the_items("Queso | 7.O0 \n -------- \n Pan | 5.00 \n TOTAL | 5.00")]
+#[case::stars_beside_cash("Pan | 5.00 \n TOTAL | 5.00 \n EFECTIVO ****1250 | 5.00")]
+fn an_unread_amount_elsewhere_is_shown(#[case] text: &str) {
+    assert_eq!(reasons(&parse(text)), [UnparsedReason::UnclearAmount]);
 }
 
 #[rstest]
@@ -152,7 +153,14 @@ fn a_payment_without_an_amount_is_shown(#[case] row: &str) {
 #[case::european_tax_id("USt-IdNr. DE123456789")]
 #[case::swiss_tax_id("UID: CHE-123.456.789")]
 #[case::sold_in_spanish("ARTICULOS VENDIDOS 5")]
+#[case::ticket_codes("TDA# 2344 OP# 00004512 TE# 012 TR# 04511")]
+#[case::check("Check #4471 | Guests: 2")]
+#[case::people("Personas: 2")]
+#[case::pump("BOMBA: 04")]
 #[case::card_payment("PAGO TARJETA ****1234")]
+#[case::quarter("EDISON 1235 NTE COL TALLERES")]
+#[case::centre("Hidalgo No. 45 Centro")]
+#[case::german_tax_number("St.-Nr. 215/5043/1234")]
 #[case::sold("ITEMS SOLD: 2")]
 #[case::joined_receipt_number("Bon-Nr.:4512")]
 #[case::masked_card("XXXX XXXX XXXX 1234")]
@@ -206,14 +214,9 @@ fn a_footer_is_no_lost_amount(#[case] footer: &str) {
 #[case::date_with_dashes("Descuento | 10-5-00")]
 #[case::at_sign("Queso 2@l5.50")]
 #[case::other_currency("Descuento | ¢")]
+#[case::tea("Té | 45")]
 fn a_number_that_may_be_money_is_not_cleared(#[case] row: &str) {
     let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
-    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
-}
-
-#[test]
-fn stars_beside_cash_are_no_card() {
-    let receipt = parse("Pan | 5.00 \n TOTAL | 5.00 \n EFECTIVO ****1250 | 5.00");
     assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
 }
 

@@ -98,9 +98,13 @@ impl ParsedReceipt {
     /// - A line above the first item taken for a header, because it holds a date, a time or a receipt number or because
     ///   the item starts with its own quantity. The item's name, or an item without a price, may be missing then.
     /// - A line of the header taken for the name of an item whose price line (`2 x 15.50  31.00`) stands below it.
-    /// - A lost price that is written like something harmless or stands behind such a label: `Orden | 120`, `7:00` after
-    ///   a date, a number of ten digits, or a postcode before a word at the top (`1250 Laptop`).
+    /// - A lost price that is written like something harmless or stands behind the label of an order, a table, a customer,
+    ///   a shop, a waiter, a server and the like: `Orden | 120`, `7:00` after a date, a number of ten digits, or a postcode before a word at the top (`1250 Laptop`).
     /// - An article or a discount outside the items of which only words were read.
+    /// - A price inside a name: `Pan 0.90 Leche  20.00`.
+    /// - A minus read as another character: `_Pan  5.00`.
+    /// - A discount without its minus when the total agrees, or a tip that the total leaves out.
+    /// - A tax and its base both misread so that the rate still fits.
     /// - A quantity without a printed unit price: `3 x Pan  15.00` confirms the 15.00, not the 3.
     #[must_use]
     pub fn needs_review(&self, min_confidence: f32) -> bool {

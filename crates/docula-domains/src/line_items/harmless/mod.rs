@@ -10,7 +10,7 @@ use super::amount::is_currency;
 use super::labels::{Words, is_heading, names_card, names_money, names_tax, names_total, plain};
 use super::leftovers::{SIGNS, digit, is_misread_number, is_rate, sign_beside_cell};
 use super::rows::Word;
-use address::{is_town, street, street_with_number_first, town_with_state};
+use address::{is_town, street, street_in_quarter, street_with_number_first, town_with_state};
 use printed_ids::{date_in_words, find_date, is_time};
 
 /// Words before a number that identifies something: `Folio: A-004512`, `Caja | 3`, `C.P. 76000`.
@@ -18,12 +18,15 @@ const FIELDS: Words = Words(
     "caja cajero mesero turno mesa terminal sucursal suc tienda nota pedido orden order invoice \
     po receipt recibo aprobacion autorizacion aut auth approval referencia ref operacion transaccion transaction \
     trx afiliacion lote cliente serie rech rechnung rechnr rechnungsnr rechnungsnummer bonnr beleg belegnr kasse \
-    tisch tafel table register store clerk server aid tid cp plz zip",
+    tisch tafel table register store clerk server aid tid cp plz zip \
+    tda check guests personas bomba",
 );
+/// Codes of Mexican supermarkets, `OP# 00004512 TE# 012`.
+const CODES: Words = Words("op te tr");
 /// Words before the number of the receipt or invoice.
 const FOLIOS: Words = Words("folio factura ticket");
 const TAX_IDS: Words =
-    Words("rfc nif cif uid ustid ustidnr steuernr steuernummer btwnr mwstnr ein");
+    Words("rfc nif cif uid stnr ustid ustidnr steuernr steuernummer btwnr mwstnr ein");
 const PHONES: Words =
     Words("tel telefono telefon telefoon fax telefax phone cell mobile whatsapp llamenos");
 const TIMES: Words = Words("hora horario time tijd zeit uhrzeit heure");
@@ -55,7 +58,13 @@ const BY_FORM: [Recogniser; 9] = [
 ];
 
 /// What only a word beside the number shows.
-const BY_WORD: [Recogniser; 4] = [field, count, street, street_with_number_first];
+const BY_WORD: [Recogniser; 5] = [
+    field,
+    count,
+    street,
+    street_with_number_first,
+    street_in_quarter,
+];
 
 /// Whether nothing on a row without a readable amount can be one that was misread. A postcode in front of its town is
 /// only recognised `in_header`, because an article can look the same.
@@ -340,7 +349,11 @@ fn field(words: &[Word]) -> Option<usize> {
     if is_digits(words.first()?.text, 10..=40) {
         return Some(1);
     }
-    let at = labelled(words, FIELDS).or_else(|| labelled(words, FOLIOS))?;
+    // Without the mark, "Té | 45" is a drink.
+    let has_mark = words[0].text.ends_with(['#', ':']);
+    let at = labelled(words, FIELDS)
+        .or_else(|| labelled(words, FOLIOS))
+        .or_else(|| labelled(words, CODES).filter(|_| has_mark))?;
     is_id(words[at].text).then_some(at + 1)
 }
 

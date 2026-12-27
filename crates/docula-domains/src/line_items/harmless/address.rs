@@ -9,6 +9,8 @@ const STREETS: Words =
     Words("av avenida avda calle calz calzada blvd boulevard carretera prol paseo");
 const STREETS_BEHIND: Words =
     Words("street st road rd avenue ave lane ln drive dr square sq boulevard blvd court ct way");
+/// Parts of a town, behind the number of the house.
+const QUARTERS: Words = Words("col nte sur pte ote centro");
 /// Endings of street names: `Hauptstraße 12`.
 const STREET_ENDINGS: Words = Words("strasse straße str straat gasse allee platz weg laan");
 
@@ -38,6 +40,20 @@ pub(super) fn street(words: &[Word]) -> Option<usize> {
         && STREET_ENDINGS.iter().any(|ending| name.ends_with(ending));
     let number = first_cell(words).get(1)?;
     (is_street && is_house_number(number.text)).then_some(2)
+}
+
+/// A street known by the quarter behind its number: `EDISON 1235 NTE COL TALLERES` or `Hidalgo No. 45 Centro`.
+pub(super) fn street_in_quarter(words: &[Word]) -> Option<usize> {
+    let cell = first_cell(words);
+    let number = cell.iter().position(|word| may_be_number(word.text))?;
+    let behind = &cell[number + 1..];
+    let quarter = behind
+        .iter()
+        .position(|word| QUARTERS.contains(&plain(word.text)))?;
+    let is_name = !behind[..quarter]
+        .iter()
+        .any(|word| may_be_number(word.text));
+    (number > 0 && is_name && is_house_number(cell[number].text)).then_some(number + quarter + 2)
 }
 
 /// `1912 Harvest Lane`, also with the number joined to the name.
