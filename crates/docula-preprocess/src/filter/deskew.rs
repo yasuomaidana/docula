@@ -3,7 +3,7 @@ use super::binarize::rgba_to_grayscale;
 use crate::error::PreprocessError;
 use image::{GrayImage, RgbaImage};
 use oxipix::imgproc::canny::canny;
-use oxipix::imgproc::hough::{LineParams, hough_lines_with, hough_sharpness};
+use oxipix::imgproc::hough::{LineError, LineParams, hough_lines_with, hough_sharpness};
 use oxipix::imgproc::resize::resize_area;
 use oxipix::imgproc::warp::warp_affine;
 
@@ -85,7 +85,8 @@ impl HoughDeskewFilter {
     /// or `Ok(None)` if no dominant linear orientation was identified.
     ///
     /// # Errors
-    /// Returns [`PreprocessError::InvalidDimensions`] if the image is empty.
+    /// Returns [`PreprocessError::InvalidDimensions`] if the image is empty and [`PreprocessError::FilterExecution`] if
+    /// the search for lines fails.
     pub fn detect_skew_angle(&self, img: &RgbaImage) -> Result<Option<f32>, PreprocessError> {
         let (width, height) = img.dimensions();
         if width == 0 || height == 0 {
@@ -99,7 +100,11 @@ impl HoughDeskewFilter {
         // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
         let (low, high) = EDGE_THRESHOLDS;
         let edges = canny(&working_size(rgba_to_grayscale(img)), low, high);
-        Ok(tilt_of(&edges).filter(|tilt| tilt.abs() <= self.max_angle_degrees))
+        let tilt = tilt_of(&edges).map_err(|error| PreprocessError::FilterExecution {
+            filter: self.name(),
+            reason: error.to_string(),
+        })?;
+        Ok(tilt.filter(|tilt| tilt.abs() <= self.max_angle_degrees))
     }
 }
 
@@ -118,7 +123,7 @@ fn working_size(gray: GrayImage) -> GrayImage {
 }
 
 /// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
-fn tilt_of(edges: &GrayImage) -> Option<f32> {
+fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
     let right_angle = 90 * STEPS;
     let radians = |steps: usize| (steps as f64 / STEPS as f64).to_radians();
     let params = LineParams {
@@ -129,11 +134,11 @@ fn tilt_of(edges: &GrayImage) -> Option<f32> {
         threshold: 0,
     };
     // For every direction the squared number of edge pixels on each line, added up: the fewer lines the pixels share,
-    // the larger. No error is possible with these steps and a picture of the working size.
-    let sums = hough_sharpness(edges, &params).ok()?;
+    // the larger.
+    let sums = hough_sharpness(edges, &params)?;
     // Lines are named by their normal: that of a column leans like the page, that of a row by 90 degrees more. A page
     // shows its tilt in both, so their product tells how well a tilt fits.
-    let (columns, rows) = sums.split_at_checked(right_angle)?;
+    let (columns, rows) = sums.split_at(right_angle);
     let fit: Vec<f64> = columns
         .iter()
         .zip(rows)
@@ -141,17 +146,16 @@ fn tilt_of(edges: &GrayImage) -> Option<f32> {
         .collect();
 
     // Level first: the axes of a level chart may fit less well than its curves.
-    let best = peak(&fit, NEAR_LEVEL).or_else(|| peak(&fit, MAX_TILT))?;
-    let print = |at: usize| -> f64 {
-        [columns[at].0, rows[at].0]
-            .map(|theta| gathering_of_print(edges, theta))
-            .iter()
-            .product()
+    let Some(best) = peak(&fit, NEAR_LEVEL).or_else(|| peak(&fit, MAX_TILT)) else {
+        return Ok(None);
     };
-    let foot = print(best.saturating_sub(REACH)).max(print((best + REACH).min(fit.len() - 1)));
-    let at_best = print(best);
-    (at_best > 0.0 && at_best >= SHARPNESS * foot)
-        .then_some((best as f32 - (RANGE * STEPS) as f32) / STEPS as f32)
+    let print = |at: usize| -> Result<f64, LineError> {
+        Ok(gathering_of_print(edges, columns[at].0)? * gathering_of_print(edges, rows[at].0)?)
+    };
+    let foot = print(best.saturating_sub(REACH))?.max(print((best + REACH).min(fit.len() - 1))?);
+    let at_best = print(best)?;
+    let tilt = (best as f32 - (RANGE * STEPS) as f32) / STEPS as f32;
+    Ok((at_best > 0.0 && at_best >= SHARPNESS * foot).then_some(tilt))
 }
 
 /// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it.
@@ -171,7 +175,7 @@ fn peak(fit: &[f64], most: usize) -> Option<usize> {
 
 /// The squared lengths of the lines with the normal `theta`, added up, with the [`LONG_LINES`] longest ones cut to the
 /// length of the next.
-fn gathering_of_print(edges: &GrayImage, theta: f32) -> f64 {
+fn gathering_of_print(edges: &GrayImage, theta: f32) -> Result<f64, LineError> {
     let theta = f64::from(theta);
     let params = LineParams {
         rho: 1.0,
@@ -181,12 +185,12 @@ fn gathering_of_print(edges: &GrayImage, theta: f32) -> f64 {
         threshold: 0,
     };
     // Longest first.
-    let lines = hough_lines_with(edges, &params).unwrap_or_default();
+    let lines = hough_lines_with(edges, &params)?;
     let most = lines.get(LONG_LINES).map_or(0, |line| line.votes);
-    lines
+    let squares = lines
         .iter()
-        .map(|line| f64::from(line.votes.min(most)).powi(2))
-        .sum()
+        .map(|line| f64::from(line.votes.min(most)).powi(2));
+    Ok(squares.sum())
 }
 
 impl ImageFilter for HoughDeskewFilter {
@@ -224,5 +228,17 @@ impl ImageFilter for HoughDeskewFilter {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No picture of the working size is too large for the search. If it ever is, pages must not stay tilted unnoticed.
+    #[test]
+    fn a_failed_search_is_an_error() {
+        let edges = GrayImage::new(40_000, 1);
+        assert_eq!(tilt_of(&edges), Err(LineError::TooFine));
     }
 }
