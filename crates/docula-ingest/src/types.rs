@@ -120,8 +120,8 @@ pub struct RouterConfig {
     /// page covers a quarter of it; a logo stays below a tenth.
     pub min_picture_share: f32,
     /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
-    /// a fax header or a signature on a scan, and the page is read by OCR. Such notes have up to about 200, and a
-    /// short invoice on letterhead with a full-page background has 300.
+    /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
+    /// and 148, 235 together, and a short invoice of one item has 289.
     pub min_chars_on_picture: usize,
 }
 

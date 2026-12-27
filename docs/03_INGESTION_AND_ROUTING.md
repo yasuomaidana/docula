@@ -104,10 +104,10 @@ A scan stays a scan when somebody writes on it. The area of the pictures comes f
 - `min_picture_share` = 0.15 of the page. From there on pictures may hold the content of the page. A till receipt scanned on
   an A4 page covers about a quarter of it; a logo stays below a tenth.
 - `min_chars_on_picture` = 250 visible characters without blanks. On such a page less text than this is taken for a stamp, a fax
-  header or a signature, which have up to about 200 together, and the whole page is read by OCR. More text is an ordinary
+  header or a signature, and the whole page is read by OCR. In the tests these have 17, 70 and 148, and an invoice of one item has 289. More text is an ordinary
   page with a background or a photo, and stays digital.
 
-A digital page below both limits (a flyer, a very short invoice on a full-page background) is read by OCR too, which costs time
+A digital page with that much picture and that little text (a flyer, a very short invoice on a full-page background) is read by OCR too, which costs time
 but loses nothing. On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
 `is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode, such as a watermark, hides
 nothing. Clipping is not followed, so a clipped picture counts with its full area.
