@@ -90,6 +90,15 @@ pub fn turn(image: &RgbImage, rows: &[Row], degrees: f32) -> (RgbImage, Vec<Row>
     (turned, rows)
 }
 
+/// What the transcript says about one line that was read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Verdict {
+    Right,
+    Wrong,
+    /// The line lies on a row that a person cannot read.
+    Unjudged,
+}
+
 /// Agreement of a page with its transcript.
 #[derive(Default)]
 pub struct Score {
@@ -97,8 +106,10 @@ pub struct Score {
     pub characters: usize,
     pub fields_read: usize,
     pub fields: usize,
-    /// Every line that was read, with whether its text is in the transcript line it lies on.
-    pub lines: Vec<(bool, OcrLine)>,
+    /// Every line that was read, with what a person says about it.
+    pub lines: Vec<(Verdict, OcrLine)>,
+    /// Characters read on rows that a person cannot read. No error rate covers them.
+    pub unjudged: usize,
     pub mistakes: Vec<String>,
 }
 
@@ -122,15 +133,23 @@ impl Score {
 
     fn add(&mut self, row: &Row, lines: &[&OcrLine]) {
         let expected = compact(&row.text);
-        for line in lines {
-            let right = row.kind != Kind::Unreadable && expected.contains(&compact(&line.text));
-            self.lines.push((right, (*line).clone()));
-        }
         if row.kind == Kind::Unreadable {
+            for line in lines {
+                self.unjudged += compact(&line.text).chars().count();
+                self.lines.push((Verdict::Unjudged, (*line).clone()));
+            }
             return;
         }
-        let read: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
-        let read = read.join(" ");
+        let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        for (right, line) in whole_words(&row.text, &texts).into_iter().zip(lines) {
+            let verdict = if right {
+                Verdict::Right
+            } else {
+                Verdict::Wrong
+            };
+            self.lines.push((verdict, (*line).clone()));
+        }
+        let read = texts.join(" ");
         let errors = edit_distance(&read, &row.text);
         self.errors += errors;
         self.characters += row.text.chars().count();
@@ -160,6 +179,42 @@ impl Row {
         let along = along.clamp(0.0, 1.0);
         (x - x0 - along * dx).abs() * 0.5 + (y - y0 - along * dy).abs() * 3.0
     }
+}
+
+/// For each of the `lines` read on a row, from left to right, whether it is right: it holds whole words of the
+/// row, and no word next to it is missing. "2,50" is not right for "12,50", nor "234,50" for "1 234,50".
+/// Spaces are not compared.
+pub fn whole_words(row: &str, lines: &[&str]) -> Vec<bool> {
+    let words: Vec<&str> = row.split_whitespace().collect();
+    let mut next = 0;
+    let places: Vec<Option<(usize, usize)>> = lines
+        .iter()
+        .map(|line| {
+            let line = compact(line);
+            let place = (next..words.len())
+                .flat_map(|from| (from + 1..=words.len()).map(move |to| (from, to)))
+                .find(|(from, to)| words[*from..*to].concat() == line)?;
+            next = place.1;
+            Some(place)
+        })
+        .collect();
+    // A misread neighbour accounts for the words beside a line; without a neighbour they are missing.
+    let ends_at = |i: usize| places[i].map(|(_, to)| to);
+    let starts_at = |i: usize| places[i].map(|(from, _)| from);
+    (0..lines.len())
+        .map(|i| {
+            let Some((from, to)) = places[i] else {
+                return false;
+            };
+            let before = if i == 0 { Some(0) } else { ends_at(i - 1) };
+            let after = if i + 1 == lines.len() {
+                Some(words.len())
+            } else {
+                starts_at(i + 1)
+            };
+            before.is_none_or(|end| end == from) && after.is_none_or(|start| start == to)
+        })
+        .collect()
 }
 
 fn compact(text: &str) -> String {

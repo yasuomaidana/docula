@@ -102,7 +102,7 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
    (`with_max_detection_side`). The network gives a text probability per pixel; connected regions become rotated
    rectangles (`Quad`), widened to the full glyph height.
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
-   read. Regions much taller than wide are also tried as text running upwards.
+   read. Regions much taller than wide are also tried as a line on its side.
 3. **Confidence.** `OcrLine::confidence` is that of the *weakest glyph*. The usual mean hides one wrong digit in a
    long line; it is available as `mean_confidence`. In a pipeline a line below `min_token_confidence` (0.85) sends the
    document to a person, see [docs/13](13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
@@ -112,26 +112,36 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 ### 3.2 Accuracy
 
 Measured on 2026-12-26 with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
-worse than the limits set there. The transcripts are in `tests/fixtures/ocr`. Lines a person cannot read are left out.
+worse than the limits set there, which allow two or three more wrong characters. The transcripts are in
+`tests/fixtures/ocr`. Rows a person cannot read have no error rate; the last column counts the characters the engine
+reported on them, which nobody can check.
 
-| Fixture | CER | Key fields |
+| Fixture | CER | Key fields | Characters on unreadable rows |
+|---|---|---|---|
+| `receipt.png`, photograph, German | 0.25 % | 14/15 | 0 |
+| `receipt-v2.png`, crumpled and tilted, English | 1.35 % | 16/16 | 0 |
+| `receipt-v3.png`, badly damaged, Dutch | 20.19 % | 11/22 | 27 |
+| `invoice_example.png`, digital, English | 0.20 % | 22/22 | 9 |
+| `application.png`, form filled in by hand, English | 7.27 % | 13/20 | 0 |
+| `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 | 0 |
+
+`receipt`, `invoice_example` and `recibo-sintetico` turned either way: at most 1.74 % at 8 and 20 degrees, and 2.73 % at 30
+and 40 degrees.
+
+A line counts as right when it holds whole words of its row and no word beside it is missing: "2,50" is wrong for "12,50".
+At a confidence of 0.85, on the first five pictures:
+
+| Lines | Pass | Sent to a person |
 |---|---|---|
-| `receipt.png`, photograph, German | 0.25 % | 14/15 |
-| `receipt-v2.png`, crumpled and tilted, English | 1.35 % | 16/16 |
-| `receipt-v3.png`, badly damaged, Dutch | 20.19 % | 11/22 |
-| `invoice_example.png`, digital, English | 0.20 % | 22/22 |
-| `application.png`, form filled in by hand, English | 7.27 % | 13/20 |
-| `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 |
-
-`receipt`, `invoice_example` and `recibo-sintetico` turned by 8 and 20 degrees either way: at most 1.74 %.
-
-At a confidence of 0.85, 3 of the 32 wrong lines of the first five pictures pass ("312 EK Rotterdam", "6,01", "0.00"),
-and 18 of the 154 right ones are sent to a person.
+| Wrong (24) | 3: "312 EK Rotterdam", "6,01", "0.00" | 21 |
+| Right (154) | 136 | 18 |
+| On unreadable rows (8) | 0 | 8 |
 
 Known limits:
 
 - The alphabet has `¿`, `ñ` and accented vowels but no `¡`, which is read as `i`; the confidence does not show it.
-- Lines may be tilted by up to about 45 degrees. A page lying on its side or upside down is not turned upright.
+- A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
+  A page lying on its side or upside down is not turned upright.
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
 - Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.

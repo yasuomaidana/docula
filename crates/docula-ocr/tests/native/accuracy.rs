@@ -14,7 +14,7 @@ use docula_ocr::OcrEngine;
 use docula_ocr::native::{ModelStore, NativeOcrEngine};
 use rstest::rstest;
 use std::sync::LazyLock;
-use truth::{Score, edit_distance, picture, transcript, turn};
+use truth::{Score, Verdict, edit_distance, picture, transcript, turn, whole_words};
 
 static ENGINE: LazyLock<NativeOcrEngine> = LazyLock::new(|| {
     let store = ModelStore::default_dir().expect("model directory");
@@ -23,67 +23,85 @@ static ENGINE: LazyLock<NativeOcrEngine> = LazyLock::new(|| {
 
 fn report(name: &str, score: &Score) {
     println!(
-        "{name}: CER {:.2} % ({} of {}), fields {} of {}",
+        "{name}: CER {:.2} % ({} of {}), fields {} of {}, {} characters read on unreadable rows",
         score.error_rate(),
         score.errors,
         score.characters,
         score.fields_read,
-        score.fields
+        score.fields,
+        score.unjudged
     );
     for mistake in &score.mistakes {
         println!("    {mistake}");
     }
 }
 
-/// Limits are the measured values plus a small margin for other processors.
+/// Fails when a score is outside its limits: highest CER in percent, fewest key fields.
+fn check(name: &str, score: &Score, (most_errors, least_fields): (f32, usize)) {
+    report(name, score);
+    let (errors, fields) = (score.error_rate(), score.fields_read);
+    assert!(errors <= most_errors, "CER {errors}, limit {most_errors}");
+    assert!(
+        fields >= least_fields,
+        "fields {fields}, limit {least_fields}"
+    );
+}
+
+/// The limits allow two or three characters more than CI measured on 2026-12-26 (run 52037497013), and no key
+/// field less. The last number is the most text on rows that a person cannot read.
 #[rstest]
-#[case::clean_photograph("receipt.png", "receipt", 1.5, 14)]
-#[case::crumpled_and_tilted("receipt-v2.png", "receipt-v2", 3.5, 15)]
-#[case::badly_damaged("receipt-v3.png", "receipt-v3", 23.0, 10)]
-#[case::born_digital("invoice_example.png", "invoice_example", 1.0, 22)]
-#[case::partly_handwritten("application.png", "application", 10.0, 12)]
-#[case::spanish_accents("ocr/recibo-sintetico.png", "recibo-sintetico", 1.0, 37)]
+#[case::clean_photograph("receipt.png", "receipt", (0.8, 14), 0)]
+#[case::crumpled_and_tilted("receipt-v2.png", "receipt-v2", (2.1, 16), 0)]
+#[case::badly_damaged("receipt-v3.png", "receipt-v3", (21.2, 11), 30)]
+#[case::born_digital("invoice_example.png", "invoice_example", (0.7, 22), 12)]
+#[case::partly_handwritten("application.png", "application", (7.8, 13), 0)]
+#[case::spanish_accents("ocr/recibo-sintetico.png", "recibo-sintetico", (0.7, 37), 0)]
 #[ignore = "needs the OCR models"]
 fn reads_the_fixtures(
     #[case] file: &str,
     #[case] name: &str,
-    #[case] most_errors: f32,
-    #[case] least_fields: usize,
+    #[case] limits: (f32, usize),
+    #[case] most_unjudged: usize,
 ) {
     let page = ENGINE.read(&picture(file)).expect("read");
     let score = Score::of(&page, &transcript(name));
-    report(name, &score);
+    check(name, &score, limits);
     assert!(
-        score.error_rate() <= most_errors,
-        "CER {}",
-        score.error_rate()
-    );
-    assert!(
-        score.fields_read >= least_fields,
-        "fields {}",
-        score.fields_read
+        score.unjudged <= most_unjudged,
+        "{} characters on unreadable rows",
+        score.unjudged
     );
 }
 
+/// The limits for up to 20 degrees, then those for up to 40.
 #[rstest]
 #[ignore = "needs the OCR models"]
 fn reads_tilted_pages(
-    #[values(-20.0, -8.0, 8.0, 20.0)] degrees: f32,
+    #[values(-40.0, -30.0, -20.0, -8.0, 8.0, 20.0, 30.0, 40.0)] degrees: f32,
     #[values(
-        ("receipt.png", "receipt"),
-        ("invoice_example.png", "invoice_example"),
-        ("ocr/recibo-sintetico.png", "recibo-sintetico")
+        ("receipt.png", "receipt", [(2.3, 14), (3.3, 12)]),
+        ("invoice_example.png", "invoice_example", [(0.7, 22), (0.9, 21)]),
+        ("ocr/recibo-sintetico.png", "recibo-sintetico", [(0.9, 36), (0.9, 36)])
     )]
-    fixture: (&str, &str),
+    fixture: (&str, &str, [(f32, usize); 2]),
 ) {
-    let (image, rows) = turn(&picture(fixture.0), &transcript(fixture.1), degrees);
+    let (file, name, [slight, strong]) = fixture;
+    let (image, rows) = turn(&picture(file), &transcript(name), degrees);
     let page = ENGINE.read(&image).expect("read");
-    let score = Score::of(&page, &rows);
-    report(&format!("{} turned {degrees}", fixture.1), &score);
-    assert!(score.error_rate() <= 3.0, "CER {}", score.error_rate());
+    let limits = if degrees.abs() <= 20.0 {
+        slight
+    } else {
+        strong
+    };
+    check(
+        &format!("{name} turned {degrees}"),
+        &Score::of(&page, &rows),
+        limits,
+    );
 }
 
-/// What sends a damaged field to a person: at the pipeline's triage threshold few wrong lines pass.
+/// What sends a damaged field to a person: at the threshold of the pipeline's review gate, which gets the
+/// confidence of every line, few wrong lines pass.
 #[test]
 #[ignore = "needs the OCR models"]
 fn confidence_separates_wrong_lines_from_right_ones() {
@@ -101,25 +119,30 @@ fn confidence_separates_wrong_lines_from_right_ones() {
         Score::of(&page, &transcript(name)).lines
     })
     .collect();
-    let count = |right: bool, passed: bool| {
-        lines
+    let count = |verdict: Verdict| {
+        let (passed, stopped): (Vec<_>, Vec<_>) = lines
             .iter()
-            .filter(|(r, line)| *r == right && (line.confidence >= THRESHOLD) == passed)
-            .count()
+            .filter(|(v, _)| *v == verdict)
+            .partition(|(_, line)| line.confidence >= THRESHOLD);
+        println!(
+            "{verdict:?}: {} passed, {} stopped",
+            passed.len(),
+            stopped.len()
+        );
+        if verdict != Verdict::Right {
+            for (_, line) in &passed {
+                println!("    {:.3} {:?}", line.confidence, line.text);
+            }
+        }
+        (passed.len(), stopped.len())
     };
-    let (wrong_passed, wrong_stopped) = (count(false, true), count(false, false));
-    let (right_passed, right_stopped) = (count(true, true), count(true, false));
-    println!(
-        "wrong: {wrong_passed} passed, {wrong_stopped} stopped; right: {right_passed} passed, {right_stopped} stopped"
-    );
-    for (right, line) in lines
-        .iter()
-        .filter(|(right, line)| !right && line.confidence >= THRESHOLD)
-    {
-        println!("    right={right} {:.3} {:?}", line.confidence, line.text);
-    }
-    assert!(wrong_passed * 5 <= wrong_passed + wrong_stopped);
-    assert!(right_stopped * 4 <= right_passed + right_stopped);
+    let (_, right_stopped) = count(Verdict::Right);
+    let (wrong_passed, _) = count(Verdict::Wrong);
+    let (unjudged_passed, _) = count(Verdict::Unjudged);
+    // CI measured 18, 3 and 0.
+    assert!(right_stopped <= 21, "{right_stopped} right lines stopped");
+    assert!(wrong_passed <= 4, "{wrong_passed} wrong lines passed");
+    assert!(unjudged_passed <= 1, "{unjudged_passed} unreadable passed");
 }
 
 /// These pictures hold hatching where a document has text. Whatever is read there must look doubtful.
@@ -147,4 +170,23 @@ fn hatching_is_never_confident_text(#[case] file: &str) {
 #[case("año", "ano", 1)]
 fn counts_edits(#[case] a: &str, #[case] b: &str, #[case] expected: usize) {
     assert_eq!(edit_distance(a, b), expected);
+}
+
+#[rstest]
+#[case::whole_row("Total 12,50", &["Total 12,50"], &[true])]
+#[case::two_columns("Total 12,50", &["Total", "12,50"], &[true, true])]
+#[case::spacing("Croque Madam", &["CroqueMadam"], &[true])]
+#[case::part_of_an_amount("Total 12,50", &["Total", "2,50"], &[true, false])]
+#[case::part_of_a_word("Totals", &["Total"], &[false])]
+#[case::lost_thousands("1 234,50", &["234,50"], &[false])]
+#[case::lost_word_between("Total 1 234,50", &["Total", "234,50"], &[false, false])]
+#[case::misread_neighbour("Total 12,50", &["Tota1", "12,50"], &[false, true])]
+#[case::same_word_twice("1 1", &["1", "1"], &[true, true])]
+#[case::text_from_nowhere("Total", &["Total", "x"], &[true, false])]
+fn a_line_is_right_when_it_holds_whole_fields(
+    #[case] row: &str,
+    #[case] lines: &[&str],
+    #[case] expected: &[bool],
+) {
+    assert_eq!(whole_words(row, lines), expected);
 }
