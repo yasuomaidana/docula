@@ -9,6 +9,10 @@ use rxing::{BarcodeFormat, MultiFormatWriter, Writer};
 mod qr_image;
 use qr_image::bitmatrix_to_rgba;
 
+#[path = "../../../tests/common/pdf.rs"]
+mod pdf;
+use pdf::{Page, pdf};
+
 #[test]
 fn test_cli_help() {
     let mut cmd = Command::cargo_bin("docula").expect("binary must exist");
@@ -120,4 +124,29 @@ fn a_bad_configuration_file_is_an_error() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("no-such-file.toml"));
+}
+
+#[test]
+fn extract_says_on_stderr_when_a_document_needs_review() {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let file = temp_dir.path().join("two-pages.pdf");
+    std::fs::write(
+        &file,
+        pdf(&[
+            Page::Digital("Acme invoice, page one"),
+            Page::Digital("Acme invoice, page two"),
+        ]),
+    )
+    .expect("write pdf");
+    let output = Command::cargo_bin("docula")
+        .expect("binary must exist")
+        .args(["extract", "--input", file.to_str().expect("utf-8")])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("needs review"))
+        .stderr(predicate::str::contains("1 page was not read: page 2"))
+        .get_output()
+        .stdout
+        .clone();
+    serde_json::from_slice::<serde_json::Value>(&output).expect("stdout holds the JSON alone");
 }

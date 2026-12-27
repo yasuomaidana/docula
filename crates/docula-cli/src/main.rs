@@ -23,7 +23,11 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Extracts structured entities from a document using pure-Rust pipeline
+    /// Extracts structured entities from the first page of a document
+    ///
+    /// Only the first page (sheet, slide) is read. The result is JSON on stdout. When a person should check it,
+    /// because pages were not read or text was read with doubt, the reasons are on stderr and in the JSON
+    /// (`routed_to_triage`, `triage_reasons`); the exit code is still 0.
     Extract {
         /// Path to the input PDF or image document
         #[arg(short, long)]
@@ -136,11 +140,20 @@ async fn handle_extract(
         .with_ocr_engine(Arc::new(engine))
         .build()
         .with_configured_exemplars()?;
+    for doubt in pipeline.exemplar_doubts() {
+        eprintln!("Warning: {doubt}");
+    }
     let source = DocumentSource::from(input);
     let result = pipeline.process::<GenericDocumentOutput>(&source).await?;
 
     let json_output = serde_json::to_string_pretty(&result)?;
     println!("{json_output}");
+    if result.routed_to_triage {
+        eprintln!("This document needs review by a person:");
+        for reason in &result.triage_reasons {
+            eprintln!("- {reason}");
+        }
+    }
     Ok(())
 }
 
