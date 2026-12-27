@@ -75,6 +75,16 @@ impl ComplianceRedactor {
         Self::purge_text_spans(spans, bbox);
     }
 
+    /// Whether [`ComplianceRedactor::auto_censor`] removes this text.
+    #[must_use]
+    pub fn censors(&self, text: &str) -> bool {
+        let mut censoring = self
+            .patterns
+            .iter()
+            .filter(|p| p.action == ActionDirective::Censor);
+        censoring.any(|p| p.is_match(text.trim()))
+    }
+
     /// Evaluates text spans against all registered regex patterns, blacking out matching regions
     /// on the image and purging the spans from the layout list.
     ///
@@ -84,12 +94,7 @@ impl ComplianceRedactor {
         let mut redacted_count = 0;
 
         spans.retain(|span| {
-            let matched = self
-                .patterns
-                .iter()
-                .any(|p| p.action == ActionDirective::Censor && p.is_match(span.text.trim()));
-
-            if matched {
+            if self.censors(&span.text) {
                 bboxes_to_censor.push(span.bbox);
                 redacted_count += 1;
                 false

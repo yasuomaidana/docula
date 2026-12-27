@@ -1,4 +1,5 @@
 //! Small PDFs made of digital and scanned pages.
+#![allow(dead_code)]
 
 use lopdf::{Dictionary, Document, Object, Stream, dictionary};
 
@@ -7,6 +8,30 @@ pub enum Page {
     Digital(&'static str),
     /// A picture that covers the page, and no text.
     Scanned,
+    /// The same picture with invisible text (`3 Tr`) on it, as OCR software writes it.
+    SearchableScan(&'static str),
+    /// Visible text and a small picture.
+    DigitalWithLogo(&'static str),
+}
+
+impl Page {
+    /// The text and its rendering mode.
+    fn text(&self) -> Option<(&'static str, u8)> {
+        match self {
+            Self::Digital(text) | Self::DigitalWithLogo(text) => Some((text, 0)),
+            Self::SearchableScan(text) => Some((text, 3)),
+            Self::Scanned => None,
+        }
+    }
+
+    /// Width and height of the picture in points.
+    fn picture(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::Digital(_) => None,
+            Self::DigitalWithLogo(_) => Some((60, 40)),
+            Self::Scanned | Self::SearchableScan(_) => Some((500, 700)),
+        }
+    }
 }
 
 /// The bytes of a PDF with these pages.
@@ -15,31 +40,27 @@ pub fn pdf(pages: &[Page]) -> Vec<u8> {
     let pages_id = doc.new_object_id();
     let mut kids: Vec<Object> = Vec::new();
     for page in pages {
-        let (resources, content): (Dictionary, String) = match page {
-            Page::Digital(text) => {
-                let font = doc.add_object(dictionary! {
-                    "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
-                    "Encoding" => "WinAnsiEncoding",
-                });
-                (
-                    dictionary! { "Font" => dictionary! { "F1" => font } },
-                    format!("BT /F1 12 Tf 72 700 Td ({text}) Tj ET"),
-                )
-            }
-            Page::Scanned => {
-                let image = doc.add_object(Stream::new(
-                    dictionary! {
-                        "Type" => "XObject", "Subtype" => "Image", "Width" => 20, "Height" => 20,
-                        "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
-                    },
-                    vec![200; 20 * 20 * 3],
-                ));
-                (
-                    dictionary! { "XObject" => dictionary! { "Im1" => image } },
-                    "q 500 0 0 700 50 50 cm /Im1 Do Q".to_string(),
-                )
-            }
-        };
+        let mut resources = Dictionary::new();
+        let mut content = String::new();
+        if let Some((width, height)) = page.picture() {
+            let image = doc.add_object(Stream::new(
+                dictionary! {
+                    "Type" => "XObject", "Subtype" => "Image", "Width" => 20, "Height" => 20,
+                    "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
+                },
+                vec![200; 20 * 20 * 3],
+            ));
+            resources.set("XObject", dictionary! { "Im1" => image });
+            content += &format!("q {width} 0 0 {height} 50 50 cm /Im1 Do Q ");
+        }
+        if let Some((text, mode)) = page.text() {
+            let font = doc.add_object(dictionary! {
+                "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+                "Encoding" => "WinAnsiEncoding",
+            });
+            resources.set("Font", dictionary! { "F1" => font });
+            content += &format!("BT /F1 12 Tf {mode} Tr 72 700 Td ({text}) Tj ET");
+        }
         let resources = doc.add_object(resources);
         let content = doc.add_object(Stream::new(dictionary! {}, content.into_bytes()));
         let page = doc.add_object(dictionary! {

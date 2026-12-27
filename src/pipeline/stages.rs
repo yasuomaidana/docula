@@ -66,7 +66,8 @@ impl DoculaPipeline {
     }
 
     /// **Scenario 1 Facade**: Reconstructs a large document from multiple camera shots,
-    /// applies physical restoration, and extracts structured data `T`.
+    /// applies physical restoration, and extracts structured data `T`. Only the first page of each fragment is
+    /// used; a fragment with more pages sends the result to review.
     pub async fn reconstruct_and_extract<T>(
         &self,
         fragments: &[DocumentSource],
@@ -80,11 +81,21 @@ impl DoculaPipeline {
             .first()
             .map(|s| s.infer_document_id())
             .unwrap_or_else(|| "reconstructed-doc".to_string());
-        self.extract_from_buffer::<T>(&doc_id, &merged.buffer).await
+        let mut unread = Vec::new();
+        for (i, fragment) in fragments.iter().enumerate() {
+            let pages = self.unread_pages(fragment)?;
+            unread.extend(pages.into_iter().map(|page| match fragments.len() {
+                1 => page,
+                _ => format!("{page} of fragment {}", i + 1),
+            }));
+        }
+        let reading = self.read_buffer(merged.buffer, unread)?;
+        self.extract_with_reading(&doc_id, reading).await
     }
 
     /// **Scenario 2 Facade**: Ingests a single photo containing multiple smaller documents,
-    /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`.
+    /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`. Only the first page of
+    /// `source` is used; if it has more pages, every result goes to review.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,
@@ -94,11 +105,13 @@ impl DoculaPipeline {
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
         let subdocs = self.segment_multi_document_source(source, config)?;
+        let unread = self.unread_pages(source)?;
         let mut results = Vec::with_capacity(subdocs.len());
 
         for subdoc in subdocs {
+            let reading = self.read_buffer(subdoc.buffer, unread.clone())?;
             let ext = self
-                .extract_from_buffer::<T>(&subdoc.identity.instance_id, &subdoc.buffer)
+                .extract_with_reading(&subdoc.identity.instance_id, reading)
                 .await?;
             results.push((subdoc.identity, ext));
         }

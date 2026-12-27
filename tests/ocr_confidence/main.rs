@@ -3,6 +3,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod every_path;
 #[path = "../common/pdf.rs"]
 mod pdf;
 
@@ -39,16 +40,20 @@ fn scan() -> DocumentSource {
     png(&RgbaImage::from_pixel(200, 300, Rgba([255; 4])))
 }
 
+const ANSWER: &str = r#"{"vendor":"Acme"}"#;
+
+fn pipeline(ocr: impl OcrEngine + 'static) -> DoculaPipeline {
+    DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(ocr))
+        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(ANSWER)))
+        .build()
+}
+
 async fn extract(
     source: &DocumentSource,
     ocr: impl OcrEngine + 'static,
 ) -> (DoculaPipeline, ExtractionResult<Doc>) {
-    let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(ocr))
-        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(
-            r#"{"vendor":"Acme"}"#,
-        )))
-        .build();
+    let pipeline = pipeline(ocr);
     let result = pipeline
         .process_document::<Doc>("doc", source)
         .await
@@ -104,21 +109,6 @@ async fn the_most_doubtful_lines_come_first_and_the_list_stays_short(scan: Docum
     );
 }
 
-#[rstest]
-#[tokio::test]
-async fn a_scan_without_any_text_goes_to_review(scan: DocumentSource) {
-    let (_, result) = extract(&scan, MockOcrEngine::new()).await;
-    assert!(result.routed_to_triage);
-    assert_eq!(result.triage_reasons, ["No text was read from the page"]);
-}
-
-#[tokio::test]
-async fn a_page_that_only_holds_a_decoded_code_passes() {
-    let (_, result) = extract(&png(&page()), MockOcrEngine::new()).await;
-    assert_eq!(result.optical_codes.len(), 1);
-    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
-}
-
 #[tokio::test]
 async fn a_text_layer_is_not_marked_down() {
     let bytes = pdf(&[Page::Digital("Acme invoice, total 72.50")]);
@@ -131,9 +121,9 @@ async fn a_text_layer_is_not_marked_down() {
 
 /// Only the first page is read, so a scan behind it must not be passed over in silence.
 #[rstest]
-#[case::digital_then_scanned(&[Page::Digital("Acme invoice, page one"), Page::Scanned], "Page 2 is a scan")]
-#[case::scanned_twice(&[Page::Scanned, Page::Scanned], "Page 2 is a scan")]
-#[case::many_scans(&[Page::Scanned, Page::Scanned, Page::Scanned], "2 pages are scans and were not read, the first is page 2")]
+#[case::digital_then_scanned(&[Page::Digital("Acme invoice, page one"), Page::Scanned], "1 page was not read: page 2")]
+#[case::scanned_twice(&[Page::Scanned, Page::Scanned], "1 page was not read: page 2")]
+#[case::many_scans(&[Page::Scanned, Page::Scanned, Page::Scanned], "2 pages were not read, the first is page 2")]
 #[case::doubtful_scan_then_digital(&[Page::Scanned, Page::Digital("Terms and conditions")], "smudge")]
 #[tokio::test]
 async fn a_document_with_scanned_and_digital_pages(#[case] pages: &[Page], #[case] reason: &str) {

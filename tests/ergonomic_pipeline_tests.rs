@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tempfile::NamedTempFile;
 
+#[path = "common/clear_text.rs"]
+mod clear_text;
+use clear_text::clear_text;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 struct SimpleReceipt {
     merchant: String,
@@ -59,7 +63,7 @@ async fn test_ergonomic_process_infers_document_id_from_file_path(
     let canned_json = serde_json::to_string(&receipt).unwrap();
     let mock_llm = Arc::new(MockLlmBackend::with_canned_response(canned_json));
     let pipeline = DoculaPipeline::builder()
-        .with_ocr_engine(Arc::new(MockOcrEngine::new()))
+        .with_ocr_engine(clear_text("Acme Coffee 12.50"))
         .with_llm_backend(mock_llm)
         .build();
 

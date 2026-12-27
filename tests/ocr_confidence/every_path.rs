@@ -1,0 +1,282 @@
+//! Every way into the pipeline, and every way text or pages can get lost before the model sees them.
+
+use super::*;
+use docula::llm::MockLlmBackend;
+use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
+use docula_compliance::CensorPattern;
+
+#[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
+mod zip_fixture;
+
+const IBAN: &str = "ES9121000418450200051332";
+
+/// The public functions that extract data from a document.
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Process,
+    ProcessDocument,
+    Buffer,
+    Reconstruct,
+    Segment,
+}
+
+impl Entry {
+    async fn run(
+        self,
+        pipeline: &DoculaPipeline,
+        source: &DocumentSource,
+    ) -> ExtractionResult<Doc> {
+        match self {
+            Self::Process => pipeline.process(source).await,
+            Self::ProcessDocument => pipeline.process_document("doc", source).await,
+            Self::Buffer => {
+                let page = pipeline.render_or_load_source(source).expect("page");
+                pipeline.extract_from_buffer("doc", &page).await
+            }
+            Self::Reconstruct => {
+                let fragments = std::slice::from_ref(source);
+                pipeline.reconstruct_and_extract(fragments, None).await
+            }
+            Self::Segment => pipeline
+                .segment_and_extract_batch(source, None)
+                .await
+                .map(|mut results| results.remove(0).1),
+        }
+        .expect("extraction")
+    }
+}
+
+fn span(text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32), confidence: f32) -> SpatialSpan {
+    SpatialSpan {
+        text: text.to_string(),
+        bbox: BoundingBox::from_coords_clamped(x0, y0, x1, y1),
+        page_index: 0,
+        confidence,
+    }
+}
+
+fn clear(y: f32) -> SpatialSpan {
+    span("Acme", (0.05, y, 0.2, y + 0.03), 0.99)
+}
+
+fn digital_pdf(pages: &[Page]) -> DocumentSource {
+    DocumentSource::from_pdf_bytes(pdf(pages))
+}
+
+/// The reasons for review; a result must not look trustworthy when it has some.
+fn reasons(result: &ExtractionResult<Doc>) -> String {
+    assert!(result.routed_to_triage, "passed: {result:?}");
+    result.triage_reasons.join("\n")
+}
+
+#[rstest]
+#[tokio::test]
+async fn doubtful_and_missing_text_is_seen_from_every_entry_point(
+    scan: DocumentSource,
+    #[values(
+        Entry::Process,
+        Entry::ProcessDocument,
+        Entry::Buffer,
+        Entry::Reconstruct,
+        Entry::Segment
+    )]
+    entry: Entry,
+    #[values(
+        (vec![("72.50", 0.30)], "\"72.50\" read at 0.30", 0.30),
+        (vec![], "No text was read from the page", 0.0)
+    )]
+    (parts, reason, confidence): (Vec<(&str, f32)>, &str, f32),
+) {
+    let pipeline = pipeline(MockOcrEngine::with_spans(row(0.1, &parts)));
+    let result = entry.run(&pipeline, &scan).await;
+    assert!(reasons(&result).contains(reason), "{result:?}");
+    assert!((result.confidence - confidence).abs() < 1e-6);
+    assert_eq!(pipeline.triage_queue().pending_count(), 1);
+}
+
+#[rstest]
+#[tokio::test]
+async fn unread_pages_are_seen_from_every_entry_point_that_gets_the_file(
+    #[values(
+        Entry::Process,
+        Entry::ProcessDocument,
+        Entry::Reconstruct,
+        Entry::Segment
+    )]
+    entry: Entry,
+) {
+    let source = digital_pdf(&[Page::Scanned, Page::Digital("Total 72.50, page two")]);
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let result = entry.run(&pipeline, &source).await;
+    assert!(reasons(&result).contains("page 2"), "{result:?}");
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+#[rstest]
+#[tokio::test]
+async fn unread_pages_of_a_fragment_name_the_fragment(scan: DocumentSource) {
+    let two_pages = digital_pdf(&[Page::Scanned, Page::Scanned]);
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let result: ExtractionResult<Doc> = pipeline
+        .reconstruct_and_extract(&[scan, two_pages], None)
+        .await
+        .expect("extraction");
+    assert_eq!(
+        reasons(&result),
+        "1 page was not read: page 2 of fragment 2"
+    );
+}
+
+fn workbook() -> DocumentSource {
+    let sheet = |text: &str| {
+        format!(
+            r#"<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{text}</t></is></c><c r="B1"><v>72.50</v></c></row></sheetData></worksheet>"#
+        )
+    };
+    let bytes = zip_fixture::zip_archive(&[
+        ("xl/worksheets/sheet1.xml", &sheet("Acme")),
+        ("xl/worksheets/sheet2.xml", &sheet("Other")),
+    ]);
+    DocumentSource::from_office_bytes(bytes, OfficeFormat::Spreadsheet(SpreadsheetSubtype::Xlsx))
+}
+
+fn long_text() -> DocumentSource {
+    let lines = "Acme invoice\n".repeat(90);
+    DocumentSource::from_office_bytes(lines, OfficeFormat::WordProcessing(WordSubtype::PlainText))
+}
+
+#[rstest]
+#[case::digital_pages(
+    digital_pdf(&[Page::Digital("Acme invoice, one"), Page::Digital("Acme invoice, two")]),
+    "1 page was not read: page 2"
+)]
+#[case::sheets(workbook(), "1 page was not read: page 2")]
+#[case::long_text(long_text(), "2 pages were not read, the first is page 2")]
+#[tokio::test]
+async fn later_pages_with_a_text_layer_are_unread_too(
+    #[case] source: DocumentSource,
+    #[case] reason: &str,
+) {
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    assert_eq!(reasons(&result), reason);
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+/// The code of [`page`] covers about (0.56, 0.17) to (0.87, 0.39).
+#[rstest]
+#[case::beside_a_code(vec![span("Total 72.50", (0.40, 0.25, 0.60, 0.28), 0.30)], 0.30)]
+#[case::beside_a_code_and_clear(vec![span("Total 72.50", (0.40, 0.25, 0.60, 0.28), 0.95)], 0.95)]
+#[case::beside_an_iban(
+    vec![span(IBAN, (0.1, 0.7, 0.5, 0.73), 0.99), span("Total 72.50", (0.45, 0.7, 0.8, 0.73), 0.30)],
+    0.30
+)]
+#[tokio::test]
+async fn text_removed_with_its_neighbour_is_reported_and_not_quoted(
+    #[case] mut spans: Vec<SpatialSpan>,
+    #[case] weakest: f32,
+) {
+    spans.push(clear(0.6));
+    let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
+    assert!(!result.formatted_text.contains("72.50"), "was removed");
+    let reasons = reasons(&result);
+    assert_eq!(
+        reasons,
+        format!(
+            "1 line is missing because it touches an optical code or censored text (read at {weakest:.2})"
+        )
+    );
+    assert!((result.confidence - weakest).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
+    let spans = vec![clear(0.6), span(IBAN, (0.1, 0.7, 0.5, 0.73), 0.30)];
+    let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
+    assert_eq!(
+        reasons(&result),
+        "Low OCR confidence on 1 censored line (read at 0.30)"
+    );
+}
+
+#[tokio::test]
+async fn what_was_read_inside_a_code_or_censored_clearly_is_no_doubt() {
+    let spans = vec![
+        clear(0.6),
+        span("#%&", (0.60, 0.20, 0.80, 0.25), 0.10),
+        span(IBAN, (0.1, 0.7, 0.5, 0.73), 0.99),
+    ];
+    let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+    assert!((result.confidence - 0.95).abs() < 1e-6);
+}
+
+#[rstest]
+#[case::only_a_code(vec![])]
+#[case::noise_inside_the_code(vec![span("#%&", (0.60, 0.20, 0.80, 0.25), 0.99)])]
+#[case::blank(vec![span(" \t", (0.1, 0.6, 0.5, 0.63), 1.0), span("", (0.1, 0.7, 0.5, 0.73), 1.0)])]
+#[tokio::test]
+async fn a_page_with_a_code_and_no_text_goes_to_review(#[case] spans: Vec<SpatialSpan>) {
+    let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
+    assert_eq!(result.optical_codes.len(), 1);
+    assert_eq!(reasons(&result), "No text was read from the page");
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+#[tokio::test]
+async fn a_page_with_nothing_but_censored_text_goes_to_review() {
+    let spans = vec![span(IBAN, (0.1, 0.7, 0.5, 0.73), 0.99)];
+    let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
+    assert_eq!(reasons(&result), "All text of the page was censored");
+}
+
+/// An engine that scores in per cent, or does not know, has not shown that it read the text well.
+#[rstest]
+#[case::nan(f32::NAN)]
+#[case::negative_nan(-f32::NAN)]
+#[case::per_cent(30.0)]
+#[case::infinite(f32::INFINITY)]
+#[case::negative(-1.0)]
+#[tokio::test]
+async fn a_confidence_that_is_none_counts_as_zero(scan: DocumentSource, #[case] confidence: f32) {
+    let spans = vec![clear(0.1), span("72.50", (0.1, 0.5, 0.3, 0.53), confidence)];
+    let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
+    assert!(
+        reasons(&result).contains("\"72.50\" read at 0.00"),
+        "{result:?}"
+    );
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+#[rstest]
+#[case::searchable_scan(Page::SearchableScan("Acme invoice, total 72.50"), true)]
+#[case::logo(Page::DigitalWithLogo("Acme invoice, total 72.50"), false)]
+#[tokio::test]
+async fn the_invisible_text_of_a_scan_is_not_trusted(#[case] page: Page, #[case] review: bool) {
+    let (_, result) = extract(&digital_pdf(&[page]), NoOcrExpected).await;
+    assert!(result.formatted_text.contains("72.50"));
+    let expected: &[&str] = if review {
+        &["Scanned page with an embedded text layer, which was not compared with the picture"]
+    } else {
+        &[]
+    };
+    assert_eq!(result.triage_reasons, expected);
+    assert_eq!(result.routed_to_triage, review);
+}
+
+/// A redactor with other patterns hides its text from the reasons too.
+#[rstest]
+#[tokio::test]
+async fn text_censored_by_a_custom_pattern_is_not_quoted(scan: DocumentSource) {
+    let pattern = CensorPattern::new("name", "Jane", docula_compliance::ActionDirective::Censor)
+        .expect("pattern");
+    let spans = vec![clear(0.1), span("Jane Doe", (0.1, 0.5, 0.3, 0.53), 0.2)];
+    let result = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(spans)))
+        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(ANSWER)))
+        .with_compliance_redactor(docula_compliance::ComplianceRedactor::new(vec![pattern]))
+        .build()
+        .process::<Doc>(&scan)
+        .await
+        .expect("extraction");
+    assert!(!reasons(&result).contains("Jane"));
+}

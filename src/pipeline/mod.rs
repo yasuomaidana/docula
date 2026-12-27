@@ -11,6 +11,7 @@ pub mod config;
 pub mod error;
 pub mod exemplars;
 mod prompt;
+mod reading;
 pub mod sanitize;
 pub mod stages;
 mod triage;
@@ -22,7 +23,7 @@ pub use error::DoculaPipelineError;
 pub use sanitize::ExemplarSanitizer;
 
 use prompt::{append_repair_feedback, build_prompt_context};
-use triage::Reading;
+use reading::Reading;
 
 use docula_compliance::ComplianceRedactor;
 use docula_core::{DocumentSource, ImageCrop};
@@ -47,7 +48,7 @@ pub struct ExtractionResult<T> {
     pub raw_json: String,
     /// The lower of two values: a fixed one for the outcome of the validation (0.95 strict, 0.75 soft, 0.20
     /// error), and the confidence of the most doubtful text on the page. Text from a file's own text layer
-    /// counts as 1.0.
+    /// counts as 1.0. It is 0.0 when no text was read, or when the document has pages that were not read.
     pub confidence: f32,
     /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload.
     pub optical_codes: Vec<OpticalCodeResult>,
@@ -139,6 +140,8 @@ impl DoculaPipeline {
         &self.triage_queue
     }
 
+    /// Extracts `T` from the **first page** of a document, with an identifier inferred from the source. Later
+    /// pages, slides and workbook sheets are not read; a document that has any goes to review.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,
@@ -150,6 +153,8 @@ impl DoculaPipeline {
         self.process_document(&inferred_id, source).await
     }
 
+    /// Like [`DoculaPipeline::process`], with the given identifier: only the **first page** is read, and a
+    /// document with more pages goes to review.
     pub async fn process_document<T>(
         &self,
         document_id: &str,
@@ -162,40 +167,8 @@ impl DoculaPipeline {
         self.extract_with_reading(document_id, reading).await
     }
 
-    /// The first page and its text: from the file's own text layer when it has a usable one, else by OCR.
-    fn read_first_page(&self, source: &DocumentSource) -> Result<Reading, DoculaPipelineError> {
-        let report = self.router.route_source(source)?;
-        let unread_scans = report
-            .routes
-            .iter()
-            .skip(1)
-            .filter(|route| route.needs_ocr())
-            .map(PageRoute::page_index)
-            .collect();
-        let (buffer, spans) = match report.routes.into_iter().next() {
-            Some(PageRoute::BornDigital { text_layer, .. }) if source.is_pdf() => {
-                (self.render_or_load_source(source)?, text_layer)
-            }
-            Some(PageRoute::BornDigital { text_layer, .. }) => {
-                let buffer = self
-                    .office_rasterizer
-                    .render_spans(&text_layer, 0, self.config.dpi)
-                    .map_err(DoculaPipelineError::Preprocess)?;
-                (buffer, text_layer)
-            }
-            _ => {
-                let buffer = self.render_or_load_source(source)?;
-                let spans = self.ocr_engine.extract_spans(&buffer.image)?;
-                (buffer, spans)
-            }
-        };
-        Ok(Reading {
-            buffer,
-            spans,
-            unread_scans,
-        })
-    }
-
+    /// Reads one page picture by OCR and extracts from it. Only `buffer` is known here: if it is one page of
+    /// several, reporting the others is up to the caller.
     pub async fn extract_from_buffer<T>(
         &self,
         document_id: &str,
@@ -204,15 +177,11 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let spans = self.ocr_engine.extract_spans(&buffer.image)?;
-        let reading = Reading {
-            buffer: buffer.clone(),
-            spans,
-            unread_scans: Vec::new(),
-        };
+        let reading = self.read_buffer(buffer.clone(), Vec::new())?;
         self.extract_with_reading(document_id, reading).await
     }
 
+    /// The picture of the **first page** of `source`; for later pages see [`DoculaPipeline::process`].
     pub fn render_or_load_source(
         &self,
         source: &DocumentSource,
@@ -234,33 +203,32 @@ impl DoculaPipeline {
     async fn extract_with_reading<T>(
         &self,
         document_id: &str,
-        reading: Reading,
+        mut reading: Reading,
     ) -> Result<ExtractionResult<T>, DoculaPipelineError>
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let Reading {
-            mut buffer,
-            mut spans,
-            unread_scans,
-        } = reading;
+        // Text is removed from this copy only; `reading` is judged below as it was read.
+        let mut spans = reading.spans().to_vec();
         let schema = schemars::schema_for!(T);
         let detected = if self.config.enable_vision_codes {
-            self.code_detector.detect(&buffer.image)?
+            self.code_detector.detect(&reading.buffer.image)?
         } else {
             Vec::new()
         };
         let router = CodeRouter::new(self.config.qr_code_action, self.config.barcode_action)
             .with_schema(&serde_json::to_value(&schema)?);
-        let routed = router.route(&mut buffer, &mut spans, detected)?;
+        let code_boxes: Vec<_> = detected.iter().map(|code| code.bounding_box).collect();
+        let routed = router.route(&mut reading.buffer, &mut spans, detected)?;
         let (optical_codes, masked_code_regions) = (routed.for_prompt, routed.masked);
 
         if self.config.enable_redaction {
             self.compliance_redactor
-                .auto_censor(&mut buffer.image, &mut spans);
+                .auto_censor(&mut reading.buffer.image, &mut spans);
         }
 
-        let layout_map = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
+        let layout_map = SpatialLayoutMap::from_spans(spans.clone(), reading.buffer.dimensions());
+        let doubts = self.doubts(&reading, &spans, &layout_map, &code_boxes);
         let formatted_text = layout_map.to_coordinate_formatted_text();
 
         let mut rag_applied = false;
@@ -304,17 +272,12 @@ impl DoculaPipeline {
         } else {
             0.20
         };
-        let confidence = layout_map
-            .weakest_confidence()
-            .map_or(validation_confidence, |text| {
-                text.min(validation_confidence)
-            });
+        let confidence = doubts.confidence.min(validation_confidence);
 
         let triage_reasons = if self.config.validation_mode == ValidationMode::Permissive {
             Vec::new()
         } else {
-            let mut reasons =
-                self.reading_doubts(&layout_map, !optical_codes.is_empty(), &unread_scans);
+            let mut reasons = doubts.reasons;
             reasons.extend(self.validation_doubts(validation_confidence, &domain_errors));
             reasons
         };
@@ -323,7 +286,7 @@ impl DoculaPipeline {
             self.enqueue_for_review(
                 &triage_reasons,
                 &layout_map,
-                &buffer.image,
+                &reading.buffer.image,
                 &final_json,
                 confidence,
             );
