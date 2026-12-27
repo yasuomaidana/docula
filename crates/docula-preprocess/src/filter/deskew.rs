@@ -1,23 +1,35 @@
 use super::ImageFilter;
-use super::binarize::{compute_otsu_level, rgba_to_grayscale};
+use super::binarize::rgba_to_grayscale;
 use crate::error::PreprocessError;
-use image::{GrayImage, Luma, RgbaImage};
+use image::RgbaImage;
+use oxipix::imgproc::canny::canny;
 use oxipix::imgproc::hough::hough_lines;
 use oxipix::imgproc::warp::warp_affine;
 use std::collections::HashMap;
 
+/// Thresholds of the edge detector, as gradient sums of grey levels.
+const EDGE_THRESHOLDS: (f32, f32) = (50.0, 150.0);
+/// How many of the strongest lines decide the direction.
+const VOTING_LINES: usize = 100;
+/// Lines within this many degrees of each other count as one direction.
+const SAME_DIRECTION: i32 = 2;
+/// The direction needs one line in this many of the strongest ones.
+const MIN_SHARE: usize = 5;
+/// From this tilt on the lines and the columns of a page cannot be told apart.
+const MAX_TILT: i32 = 44;
+
 /// Hough transform based image deskew filter.
 ///
-/// Detects the dominant baseline orientation of document text lines and structural rulings
-/// in the range $[-45^\circ, +45^\circ]$, then applies an affine rotational correction
-/// with $\pm 0.5^\circ$ (typically $\pm 0.1^\circ$) precision.
+/// Finds the direction of text lines and rulings between -43 and +43 degrees from the edges of the picture and turns
+/// the page upright. A page whose lines do not agree on a direction stays as it is: many photographs, and very dense
+/// print that is tilted by a fraction of a degree more or less than a whole one.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Minimum vote threshold in Hough accumulator. If `None`, dynamically sized.
     pub vote_threshold: Option<u32>,
     /// Non-maxima suppression radius in the Hough accumulator.
     pub suppression_radius: u32,
-    /// Maximum skew angle in degrees to detect and correct (default 45.0).
+    /// Maximum skew angle in degrees to detect and correct (default 45.0, of which 43 can be told).
     pub max_angle_degrees: f32,
     /// Minimum detected skew magnitude in degrees before applying rotation.
     pub min_angle_threshold: f32,
@@ -86,30 +98,18 @@ impl HoughDeskewFilter {
             });
         }
 
-        let gray = rgba_to_grayscale(img);
-
-        // Extract foreground text/ruling pixels via Otsu thresholding
-        let level = compute_otsu_level(&gray);
-        let dark_count = gray.pixels().filter(|p| p[0] < level).count();
-        let light_count = (width as usize * height as usize) - dark_count;
-        let text_is_dark = dark_count <= light_count;
-
-        let mut foreground_points = Vec::new();
-        for y in 0..height {
-            for x in 0..width {
-                let val = gray.get_pixel(x, y)[0];
-                let is_fg = if text_is_dark {
-                    val < level
-                } else {
-                    val > level
-                };
-                if is_fg {
-                    foreground_points.push((x as f64, y as f64));
-                }
-            }
-        }
-
-        if foreground_points.len() < 20 {
+        // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
+        let edges = canny(
+            &rgba_to_grayscale(img),
+            EDGE_THRESHOLDS.0,
+            EDGE_THRESHOLDS.1,
+        );
+        let points: Vec<(f32, f32)> = edges
+            .enumerate_pixels()
+            .filter(|(_, _, p)| p[0] == u8::MAX)
+            .map(|(x, y, _)| (x as f32, y as f32))
+            .collect();
+        if points.len() < 20 {
             return Ok(None);
         }
 
@@ -118,15 +118,12 @@ impl HoughDeskewFilter {
             .vote_threshold
             .unwrap_or_else(|| (width.min(height) / 8).clamp(30, 150));
 
-        // The foreground as a mask: every set pixel votes at one pixel and one degree resolution.
-        let mut mask = GrayImage::new(width, height);
-        for &(x, y) in &foreground_points {
-            mask.put_pixel(x as u32, y as u32, Luma([255]));
-        }
-        let strongest = |threshold| -> Vec<(f32, f32)> {
-            hough_lines(&mask, threshold)
+        // The normals of the strongest lines, in whole degrees.
+        let strongest = |threshold| -> Vec<i32> {
+            hough_lines(&edges, threshold)
                 .into_iter()
-                .take(100)
+                .take(VOTING_LINES)
+                .map(|(_rho, theta)| theta.to_degrees().round() as i32)
                 .collect()
         };
 
@@ -136,70 +133,60 @@ impl HoughDeskewFilter {
             lines = strongest(30);
         }
 
-        if lines.is_empty() {
-            return Ok(None);
-        }
+        // A level line has its normal at 90 degrees; clockwise tilt adds to that.
+        Ok(self
+            .common_tilt(&lines)
+            .map(|tilt| Self::refine_subdegree_angle(&points, tilt as f32)))
+    }
 
-        // Filter lines near horizontal (normal vector in [45°, 135°])
-        // Horizontal line normal is 90°. A line tilted by theta has normal (90° + theta).
-        let min_hough_angle = 90.0 - self.max_angle_degrees;
-        let max_hough_angle = 90.0 + self.max_angle_degrees;
-
-        let mut candidate_skews: Vec<f32> = lines
-            .iter()
-            .map(|&(_rho, theta)| theta.to_degrees())
-            .filter(|&a| a >= min_hough_angle && a <= max_hough_angle)
-            .map(|a| a - 90.0)
-            .collect();
-
-        if candidate_skews.is_empty() {
-            return Ok(None);
-        }
-
-        // Compute median candidate angle
-        candidate_skews.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let coarse_angle = candidate_skews[candidate_skews.len() / 2];
-
-        // Sub-degree refinement around coarse angle within ±1.0° with 0.1° resolution
-        let points_f32: Vec<(f32, f32)> = foreground_points
-            .iter()
-            .map(|&(x, y)| (x as f32, y as f32))
-            .collect();
-        let refined_angle = self.refine_subdegree_angle(&points_f32, coarse_angle);
-
-        Ok(Some(refined_angle))
+    /// The tilt most of the lines share, or `None` when they do not agree or it is out of range.
+    fn common_tilt(&self, normals: &[i32]) -> Option<i32> {
+        let lines_near = |tilt: i32, reach: i32| {
+            normals
+                .iter()
+                .filter(|normal| (*normal - 90 - tilt).abs() <= reach)
+                .count()
+        };
+        let limit = self.max_angle_degrees as i32;
+        let tilt = (-limit..=limit)
+            .max_by_key(|tilt| (lines_near(*tilt, 0) + lines_near(*tilt, 1), -tilt.abs()))?;
+        let agreeing = lines_near(tilt, SAME_DIRECTION);
+        (agreeing > 0 && agreeing * MIN_SHARE >= normals.len() && tilt.abs() < MAX_TILT)
+            .then_some(tilt)
     }
 
     /// Performs fine-grained Hough projection around `coarse_angle` to achieve sub-degree accuracy.
-    fn refine_subdegree_angle(&self, points: &[(f32, f32)], coarse_angle: f32) -> f32 {
+    fn refine_subdegree_angle(points: &[(f32, f32)], coarse_angle: f32) -> f32 {
         // Subsample up to 4000 points if image is very dense for sub-millisecond execution
         let step = (points.len() / 4000).max(1);
         let sampled_points: Vec<(f32, f32)> = points.iter().step_by(step).copied().collect();
 
         let mut best_angle = coarse_angle;
-        let mut best_peak_votes = 0u32;
+        let mut best_sharpness = 0u64;
 
-        // Search in [coarse_angle - 1.0, coarse_angle + 1.0] at 0.1° increments (21 steps)
-        let mut delta_step = -10;
-        while delta_step <= 10 {
-            let cand_skew = coarse_angle + (delta_step as f32 * 0.1);
+        // From the coarse angle outwards to 1.0° on both sides in steps of 0.1°, so that of equally good angles the
+        // nearest one wins: on a small level page a tenth of a degree moves no point to another line.
+        let mut steps: Vec<i32> = (-10..=10).collect();
+        steps.sort_by_key(|step| step.abs());
+        for step in steps {
+            let cand_skew = coarse_angle + step as f32 * 0.1;
             let normal_rad = (90.0 + cand_skew).to_radians();
             let (sin_t, cos_t) = normal_rad.sin_cos();
 
             // Accumulate projection onto normal: rho = x * cos_t + y * sin_t
-            let mut histogram: HashMap<i32, u32> = HashMap::new();
+            let mut histogram: HashMap<i32, u64> = HashMap::new();
             for &(x, y) in &sampled_points {
                 let rho = (x * cos_t + y * sin_t).round() as i32;
                 *histogram.entry(rho).or_insert(0) += 1;
             }
 
-            let peak_votes = histogram.values().copied().max().unwrap_or(0);
-            if peak_votes > best_peak_votes {
-                best_peak_votes = peak_votes;
+            // Along the text the points fall on few lines, so the squares add up to more. The single longest
+            // line would follow whichever ruling or block is most solid.
+            let sharpness = histogram.values().map(|count| count * count).sum();
+            if sharpness > best_sharpness {
+                best_sharpness = sharpness;
                 best_angle = cand_skew;
             }
-
-            delta_step += 1;
         }
 
         best_angle
