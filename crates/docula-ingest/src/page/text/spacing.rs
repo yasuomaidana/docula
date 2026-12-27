@@ -15,6 +15,9 @@ const MIN_BLANK: f32 = 0.05;
 /// Digits that are nearer or further apart than this, but not as far as two numbers are, may be one number or two.
 const NUMBER_GAPS: std::ops::Range<f32> = -0.15..0.1;
 const NUMBERS_APART: f32 = 0.2;
+/// The same character this near to the one before it, or a quarter of its width if that is less, is painted again to
+/// look bold. Digits side by side start at least 0.2 apart, even if they are narrow and set tightly.
+const SAME_PLACE: f32 = 0.08;
 /// How much two gaps may differ and still look the same.
 const SAME_GAP: f32 = 0.03;
 /// How far two characters of a line may differ in height.
@@ -29,6 +32,8 @@ pub(super) struct End {
     pub ink: Matrix,
     /// The same, counted from where the next character stands if nothing moves it.
     pub pen: Matrix,
+    /// The same, counted from the left end of the character.
+    pub place: Matrix,
     pub width: f32,
     pub character: char,
     /// Whether `width` and all before it are what the font says.
@@ -43,6 +48,14 @@ impl End {
     /// Whether what stands at `place` follows without a gap.
     pub fn is_next_to(&self, place: Matrix) -> bool {
         distance(self.pen, place).is_some_and(|gap| gap.abs() < WORD_GAP)
+    }
+
+    /// Whether `start` is this character painted again.
+    pub fn is_repeated_by(&self, start: &Start) -> bool {
+        let limit = SAME_PLACE.min(self.width / 4.0);
+        self.character == start.character
+            && self.has_known_width
+            && distance(self.place, start.place).is_some_and(|move_by| move_by.abs() < limit)
     }
 }
 
@@ -106,7 +119,12 @@ impl Spacing {
             };
         }
         if gap.abs() >= COLUMN_GAP || distance < -end.width / 2.0 {
-            return Self::APART;
+            // Digits on top of each other: one may replace the other, or they are set very tightly.
+            let is_on_top = (-1.5 * end.width..-0.5 * end.width).contains(&distance);
+            return Self {
+                is_doubtful: are_digits && is_on_top,
+                ..Self::APART
+            };
         }
         let made_gap = (are_digits && !start.follows_blank && gap >= WORD_GAP).then_some(gap);
         let is_doubtful = is_unclear(start.follows_blank, gap, distance)

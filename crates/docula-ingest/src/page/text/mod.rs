@@ -252,6 +252,7 @@ impl TextCursor {
         let end = End {
             ink: Matrix::translation(width, 0.0).then(place),
             pen: em.then(self.next).then(page),
+            place,
             width,
             character: characters.chars().last().unwrap_or_default(),
             has_known_width: state.font.has_widths(),
@@ -270,6 +271,14 @@ impl TextCursor {
         mut end: End,
         is_visible: bool,
     ) {
+        if let Some(run) = &self.run
+            && let Some((_, last)) = &run.ends
+            && text.is_some()
+            && run.is_visible == is_visible
+            && last.is_repeated_by(&start)
+        {
+            return;
+        }
         let blanks = std::mem::take(&mut self.blanks);
         let mut is_doubtful = false;
         if let Some(run) = &mut self.run

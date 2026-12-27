@@ -194,3 +194,60 @@ fn a_font_that_states_no_widths_is_not_trusted() {
     assert_eq!(texts(&spans), ["Total amount 41", "1.17"]);
     assert!(!is_certain(&spans));
 }
+
+/// Shows each character of `text` once for each `(x, y)` in `offsets`, `advance` apart. The font size is 10.
+fn show_each(text: &str, advance: f32, offsets: &[(f32, f32)]) -> Vec<docula_core::SpatialSpan> {
+    let mut content = "BT /F1 10 Tf 20 750 Td (Acme invoice) Tj ".to_string();
+    for (character, i) in text.chars().zip(0_u8..) {
+        for (x, y) in offsets {
+            let x = 20.0 + f32::from(i) * advance + x;
+            content += &format!("1 0 0 1 {x} {} Tm ({character}) Tj ", 700.0 + y);
+        }
+    }
+    helvetica(&(content + "ET"))
+}
+
+/// Some writers make bold text by painting each character again, a little beside itself.
+#[rstest]
+#[case::to_the_right(&[(0.0, 0.0), (0.3, 0.0)])]
+#[case::to_the_left(&[(0.0, 0.0), (-0.3, 0.0)])]
+#[case::on_the_same_place(&[(0.0, 0.0), (0.0, 0.0)])]
+#[case::down(&[(0.0, 0.0), (0.2, -0.2)])]
+#[case::four_times(&[(0.0, 0.0), (0.3, 0.0), (0.0, 0.3), (0.3, 0.3)])]
+fn a_character_painted_twice_is_one(
+    #[case] offsets: &[(f32, f32)],
+    #[values("4411755", "noon")] text: &str,
+) {
+    let spans = show_each(text, 5.6, offsets);
+    assert_eq!(texts(&spans), ["Acme invoice", text]);
+    assert!(is_certain(&spans));
+}
+
+/// The digits of Helvetica are 5.56 wide.
+#[rstest]
+#[case::set_tightly(4.6, true)]
+#[case::overlapping(3.4, false)]
+#[case::half_over_each_other(2.0, false)]
+#[case::nearly_on_top(1.2, false)]
+fn equal_digits_side_by_side_are_not_lost(#[case] advance: f32, #[case] certain: bool) {
+    let spans = show_each("11", advance, &[(0.0, 0.0)]);
+    assert_eq!(texts(&spans)[1..].concat(), "11");
+    assert_eq!(is_certain(&spans), certain);
+}
+
+/// One of them may have replaced the other.
+#[test]
+fn different_digits_on_one_place_are_marked() {
+    let content = "BT /F1 10 Tf 20 700 Td (Acme invoice) Tj 0 -20 Td (1) Tj 0.2 0 Td (2) Tj ET";
+    let spans = helvetica(content);
+    assert!(!is_certain(&spans), "{spans:?}");
+}
+
+/// Where the second "1" stands is not known if the font does not say how wide the first one is.
+#[test]
+fn equal_digits_of_a_font_without_widths_are_not_lost() {
+    let font = "<< /Type /Font /Subtype /TrueType /BaseFont /Unknown /Encoding /WinAnsiEncoding >>";
+    let content = "BT /F1 10 Tf 20 700 Td (Total amount 411) Tj ET";
+    let spans = text_layer(&pdf(&format!("/Font << /F1 {font} >>"), content, &[]));
+    assert_eq!(texts(&spans), ["Total amount 411"]);
+}
