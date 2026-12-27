@@ -165,15 +165,21 @@ pub(super) fn multiplies(quantity: Option<Money>, unit: Money, amount: Money) ->
     (exact - printed).abs() <= HALF_CENT * ONE
 }
 
-/// Whether `tax` is `percent` of `base`, added to it or included in it, within half a cent.
-pub(super) fn is_tax_of(base: Money, percent: Money, tax: Money) -> bool {
-    let hundred = 100 * ONE;
-    let share = i128::from(base.value()) * i128::from(percent.value());
-    let is_part_of = |whole: i128| {
-        let printed = i128::from(tax.value()) * whole;
-        (share - printed).abs() <= HALF_CENT * whole
-    };
-    is_part_of(hundred) || is_part_of(hundred + i128::from(percent.value()))
+/// Whether `tax` is `percent` of `base` within half a cent, when it is added to `base`.
+pub(super) fn is_added_tax(base: Money, percent: Money, tax: Money) -> bool {
+    is_share(base, percent, 100 * ONE, tax)
+}
+
+/// Whether `tax` is `percent` of what is left of `gross` without it, within half a cent.
+pub(super) fn is_included_tax(gross: Money, percent: Money, tax: Money) -> bool {
+    is_share(gross, percent, 100 * ONE + i128::from(percent.value()), tax)
+}
+
+/// Whether `part / whole` of `amount` is `share` within half a cent.
+fn is_share(amount: Money, part: Money, whole: i128, share: Money) -> bool {
+    let exact = i128::from(amount.value()) * i128::from(part.value());
+    let printed = i128::from(share.value()) * whole;
+    (exact - printed).abs() <= HALF_CENT * whole
 }
 
 /// Removes thousands separators, which must split the number into groups of three.
@@ -279,11 +285,17 @@ mod tests {
     }
 
     #[rstest]
-    #[case::added(1_000_000, 160_000, 160_000, true)]
-    #[case::included(1_000_000, 160_000, 137_900, true)]
-    #[case::a_cent_off(1_000_000, 160_000, 138_000, false)]
-    fn checks_a_tax(#[case] base: i64, #[case] percent: i64, #[case] tax: i64, #[case] fits: bool) {
+    #[case::added(1_000_000, 160_000, 160_000, [true, false])]
+    #[case::included(1_000_000, 160_000, 137_900, [false, true])]
+    #[case::a_cent_off(1_000_000, 160_000, 138_000, [false, false])]
+    fn checks_a_tax(
+        #[case] base: i64,
+        #[case] percent: i64,
+        #[case] tax: i64,
+        #[case] fits: [bool; 2],
+    ) {
         let [base, percent, tax] = [base, percent, tax].map(|v| Money::new(v).unwrap());
-        assert_eq!(is_tax_of(base, percent, tax), fits);
+        let added = is_added_tax(base, percent, tax);
+        assert_eq!([added, is_included_tax(base, percent, tax)], fits);
     }
 }

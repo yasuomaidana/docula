@@ -3,6 +3,7 @@
 
 mod money;
 mod receipts;
+mod sums;
 
 use docula_core::{BoundingBox, SpatialSpan};
 use docula_domains::line_items::{ParsedReceipt, Reconciliation, UnparsedReason, parse_receipt};

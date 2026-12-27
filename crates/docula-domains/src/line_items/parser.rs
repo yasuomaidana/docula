@@ -93,6 +93,7 @@ impl ParsedReceipt {
             }
             Label::Unclear => UnparsedReason::UnclearLabel,
             Label::Other if place == Place::AfterItems => UnparsedReason::UnknownLabel,
+            Label::Other if row.is_rated() => UnparsedReason::UnclearLabel,
             Label::Other => match row.item(mark) {
                 Ok(item) => return self.items.push(item),
                 Err(reason) => reason,

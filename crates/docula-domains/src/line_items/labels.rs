@@ -25,7 +25,19 @@ const TAX: &[&str] = &[
     "tva",
     "impuesto",
     "impuestos",
+    "impto",
+    "igv",
+    "itbis",
+    "isr",
+    "gst",
+    "hst",
+    "pst",
+    "ust",
+    "umsatzsteuer",
+    "mehrwertsteuer",
 ];
+/// Words that say a tax is a part of the total: `Total incl. BTW`.
+const INCLUDING: &[&str] = &["incl", "inkl", "including", "incluye"];
 const TOTAL: &[&str] = &["total", "totaal", "gesamt", "gesamtbetrag", "summe"];
 const PAYMENT: &[&str] = &[
     "efectivo",
@@ -62,7 +74,6 @@ const FILLERS: &[&str] = &[
     "grand",
     "importe",
     "in",
-    "incl",
     "neto",
     "pagar",
     "sales",
@@ -109,10 +120,18 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
         return Label::Other;
     };
     let known = |word: &String| {
-        kinds.iter().any(|(list, _)| list.contains(&word.as_str()))
-            || FILLERS.contains(&word.as_str())
+        let word = word.as_str();
+        kinds.iter().any(|(list, _)| list.contains(&word))
+            || FILLERS.contains(&word)
+            || INCLUDING.contains(&word)
     };
-    if plain.iter().all(known) {
+    // "Total IVA" is the sum of the taxes, "Subtotal IVA" may be either.
+    let tax_included = plain
+        .windows(2)
+        .any(|pair| INCLUDING.contains(&pair[0].as_str()) && TAX.contains(&pair[1].as_str()));
+    let of_taxes = label != Label::Tax && has(TAX) && !(label == Label::Total && tax_included);
+    let two_sums = has(SUBTOTAL) && has(TOTAL);
+    if plain.iter().all(known) && !of_taxes && !two_sums {
         label
     } else {
         Label::Unclear
@@ -133,6 +152,12 @@ mod tests {
     #[case("Total incl. BTW:", Label::Total)]
     #[case("Tarjeta de Crédito", Label::Payment)]
     #[case("Balance Due", Label::Payment)]
+    #[case("TOTAL IVA", Label::Unclear)]
+    #[case("Total IVA incluido", Label::Unclear)]
+    #[case("Subtotal IVA", Label::Unclear)]
+    #[case("Subtotal Total", Label::Unclear)]
+    #[case("Pago IVA", Label::Unclear)]
+    #[case("I.V.A.", Label::Tax)]
     #[case("taal incl. BTW:", Label::Unclear)]
     #[case("Cereal Total 500 g", Label::Unclear)]
     #[case("2 Leche entera 1 L", Label::Other)]

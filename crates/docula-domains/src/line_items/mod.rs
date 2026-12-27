@@ -8,10 +8,12 @@ mod amount;
 mod labels;
 mod parser;
 mod read_row;
+mod reconcile;
 mod rows;
 
 pub use amount::Money;
 pub use parser::parse_receipt;
+pub use reconcile::Reconciliation;
 
 /// Where a value was printed.
 #[derive(Clone, Debug, PartialEq)]
@@ -86,18 +88,6 @@ pub struct UnparsedRow {
     pub printed: Printed,
 }
 
-/// Whether the parsed amounts add up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reconciliation {
-    /// The items add up exactly to the subtotal, if there is one, and to the total, with taxes included in the
-    /// prices or added to them.
-    Balanced,
-    /// Something was read wrongly or missed: the items add up to `items`.
-    Unbalanced { items: Money },
-    /// There is no total, or there are no items, to compare.
-    Incomplete,
-}
-
 /// Result of [`parse_receipt`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParsedReceipt {
@@ -115,44 +105,4 @@ pub struct ParsedReceipt {
     pub other: Vec<Printed>,
     /// Rows a person or a model has to look at.
     pub unparsed: Vec<UnparsedRow>,
-}
-
-impl ParsedReceipt {
-    /// Checks the arithmetic without any tolerance.
-    #[must_use]
-    pub fn reconcile(&self) -> Reconciliation {
-        let Some(total) = &self.total else {
-            return Reconciliation::Incomplete;
-        };
-        let Some(items) = sum(self.items.iter().map(|item| item.amount)) else {
-            return Reconciliation::Incomplete;
-        };
-        let taxes = sum(self.taxes.iter().map(|tax| tax.amount));
-        let with_taxes = taxes.and_then(|taxes| items.checked_add(taxes).ok());
-        let subtotal_fits = self.subtotal.as_ref().is_none_or(|s| s.amount == items);
-        if subtotal_fits && (items == total.amount || with_taxes == Some(total.amount)) {
-            Reconciliation::Balanced
-        } else {
-            Reconciliation::Unbalanced { items }
-        }
-    }
-
-    /// True when a person should look: rows were not understood, the amounts do not add up, or an amount was
-    /// read with less than `min_confidence`.
-    #[must_use]
-    pub fn needs_review(&self, min_confidence: f32) -> bool {
-        let stated = self.subtotal.iter().chain(&self.taxes).chain(&self.total);
-        let mut printed = stated
-            .map(|s| &s.printed)
-            .chain(self.items.iter().map(|item| &item.printed));
-        !self.unparsed.is_empty()
-            || self.reconcile() != Reconciliation::Balanced
-            || printed.any(|p| p.confidence < min_confidence)
-    }
-}
-
-/// The exact sum; `None` for no amounts or on overflow.
-fn sum(mut amounts: impl Iterator<Item = Money>) -> Option<Money> {
-    let first = amounts.next()?;
-    amounts.try_fold(first, |total, next| total.checked_add(next).ok())
 }

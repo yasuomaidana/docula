@@ -1,8 +1,8 @@
 //! One printed row: its label, its amounts, and the item or summary value they make.
 
 use super::amount::{
-    DecimalMark, Money, has_thousandths, is_currency, is_tax_of, may_belong_to, multiplies,
-    parse_amount, parse_quantity,
+    DecimalMark, Money, has_thousandths, is_added_tax, is_currency, is_included_tax, may_belong_to,
+    multiplies, parse_amount, parse_quantity,
 };
 use super::labels::{Label, classify};
 use super::rows::{Row, Word};
@@ -70,13 +70,13 @@ impl<'a> ReadRow<'a> {
         if label.any(|(i, word)| parse_amount(word.text, mark).is_some() && !is_percentage(i)) {
             return Err(UnparsedReason::TooManyAmounts);
         }
+        let states_base = |base, tax| {
+            let fits = |rate| is_added_tax(base, rate, tax) || is_included_tax(base, rate, tax);
+            self.kind == Label::Tax && rate.is_some_and(fits)
+        };
         let amount = match *self.amounts {
             [(amount, _)] => amount,
-            [(base, _), (tax, _)]
-                if self.kind == Label::Tax && rate.is_some_and(|r| is_tax_of(base, r, tax)) =>
-            {
-                tax
-            }
+            [(base, _), (tax, _)] if states_base(base, tax) => tax,
             _ => return Err(UnparsedReason::TooManyAmounts),
         };
         Ok(StatedAmount {
@@ -84,6 +84,12 @@ impl<'a> ReadRow<'a> {
             rate,
             printed: self.printed.clone(),
         })
+    }
+
+    /// Whether a percentage stands directly before the amount, as in a tax row with a damaged label.
+    pub fn is_rated(&self) -> bool {
+        let last = self.label.last();
+        last.is_some_and(|word| word.text.contains('%'))
     }
 
     /// The item of the row, or why it is not one.
