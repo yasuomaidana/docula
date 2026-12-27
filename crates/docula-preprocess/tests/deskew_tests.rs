@@ -182,6 +182,41 @@ fn captured(page: &RgbaImage, noise: i32) -> RgbaImage {
     page
 }
 
+/// The page in faded print, `level` grey levels darker than grey paper, as a phone sees it. The print fades to half of that
+/// towards the foot of the page.
+fn faded(page: &RgbaImage, level: f32) -> RgbaImage {
+    let height = page.height() as f32;
+    let faded = RgbaImage::from_fn(page.width(), page.height(), |x, y| {
+        let ink = 1.0 - f32::from(page.get_pixel(x, y).0[0]) / 255.0;
+        let grey = 215.0 - level * (1.0 - 0.5 * y as f32 / height) * ink;
+        Rgba([grey as u8, grey as u8, grey as u8, 255])
+    });
+    captured(&faded, 6)
+}
+
+/// A till receipt at 150 dpi: a heading and 24 lines.
+fn till_receipt() -> RgbaImage {
+    let mut page = RgbaImage::from_pixel(420, 860, WHITE);
+    write_lines(&mut page, 150, (24.0, 30.0), 24, 18, &mut random_numbers());
+    page
+}
+
+/// The sheet leaning by `degrees` on a table of the grey level `table`.
+fn on_a_table(sheet: &RgbaImage, table: u8, degrees: f32) -> RgbaImage {
+    let (width, height) = (sheet.width() + 300, sheet.height() + 200);
+    let mut clear = RgbaImage::from_pixel(width, height, Rgba([table, table, table, 255]));
+    image::imageops::replace(&mut clear, sheet, 150, 100);
+    let mut page = turned(&clear, degrees);
+    // `turned` leaves white corners.
+    let corners = turned(&RgbaImage::from_pixel(width, height, BLACK), degrees);
+    for (pixel, corner) in page.pixels_mut().zip(corners.pixels()) {
+        if corner.0[0] > 0 {
+            *pixel = Rgba([table, table, table, 255]);
+        }
+    }
+    page
+}
+
 fn fixture(name: &str) -> RgbaImage {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     image::open(dir.join(name)).expect("fixture").to_rgba8()
@@ -240,6 +275,51 @@ fn a_page_with_noise_and_uneven_light_is_levelled(
     let page = captured(&turned(&text_page(150), degrees), noise);
     let found = found_skew(&page);
     assert!((found - degrees).abs() < 0.11, "found {found}");
+}
+
+#[rstest]
+fn faint_print_is_levelled(
+    #[values(40.0, 60.0, 80.0)] level: f32,
+    #[values(0.7, 2.5, -7.3)] degrees: f32,
+) {
+    let found = found_skew(&faded(&turned(&text_page(150), degrees), level));
+    assert!((found - degrees).abs() < 0.11, "found {found}");
+}
+
+/// The range of grey levels in the whole picture is that of the table, not that of the print.
+#[rstest]
+fn a_faded_receipt_on_a_table_is_levelled(
+    #[values(25, 250)] table: u8,
+    #[values(1.5, -4.0, 12.0)] degrees: f32,
+) {
+    let receipt = faded(&till_receipt(), 60.0);
+    let found = found_skew(&on_a_table(&receipt, table, degrees));
+    assert!((found - degrees).abs() < 0.16, "found {found}");
+}
+
+#[rstest]
+#[case::text(text_page(150))]
+#[case::columns(columns_page(3, 3.0))]
+#[case::table_with_many_columns(table_page())]
+#[case::chart(chart_page())]
+#[case::receipt(till_receipt())]
+#[case::receipt_on_a_dark_table(on_a_table(&till_receipt(), 25, 0.0))]
+#[case::stamp(stamped_page(8, 25.0))]
+fn a_level_page_in_faint_print_stays_level(
+    #[case] page: RgbaImage,
+    #[values(30.0, 50.0, 80.0)] level: f32,
+) {
+    assert_level(&faded(&page, level));
+}
+
+/// The grain of the paper gives a few edges here and there, and by chance some of them lie on one line.
+#[rstest]
+fn paper_without_print_has_no_direction(
+    #[values(200, 400, 900)] size: u32,
+    #[values(6, 12, 24)] noise: i32,
+) {
+    let sheet = RgbaImage::from_pixel(size, size, Rgba([215, 215, 215, 255]));
+    assert_eq!(skew(&captured(&sheet, noise)), None);
 }
 
 /// Few lines or many, a level page keeps every pixel.

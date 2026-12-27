@@ -5,14 +5,24 @@ use image::imageops::crop_imm;
 use image::{GrayImage, RgbaImage};
 use oxipix::imgproc::canny::canny;
 use oxipix::imgproc::hough::{LineError, LineParams, hough_lines_with, hough_sharpness};
+use oxipix::imgproc::morph::black_hat;
 use oxipix::imgproc::resize::resize_area;
+use oxipix::imgproc::threshold::histogram;
 use oxipix::imgproc::warp::warp_affine;
 
 /// Longer sides are shrunk to this many pixels before the tilt is looked for: an A4 page at 300 dpi stays as it is.
 const LONGEST_SIDE: u32 = 4000;
-/// Thresholds of the edge detector, as gradient sums of grey levels. Faint print has no edges for them, but lower ones, also
-/// when taken from the contrast of the picture, turn soft wallpapers to their stripes.
-const EDGE_THRESHOLDS: (f32, f32) = (50.0, 150.0);
+/// The upper threshold of the edge detector, as a gradient sum of grey levels, for dark print. The lower one is a third of
+/// the upper.
+const DARK_PRINT_EDGE: f32 = 150.0;
+/// The upper threshold is never below this one, where the grain of the paper and the traces of JPEG begin.
+const FAINTEST_EDGE: f32 = 27.0;
+/// Between the two the upper threshold is this many times the contrast of the print, see [`print_contrast`].
+const EDGE_PER_CONTRAST: f32 = 1.8;
+/// Dark spots up to twice this many pixels wide are print. What is wider is the table under a sheet, a shadow or a picture.
+const PRINT_RADIUS: u32 = 12;
+/// One in so many pixels is darker than the contrast of the print tells.
+const DARKEST_SHARE: u32 = 20;
 /// Tilts per degree that are tried.
 const STEPS: usize = 10;
 /// The first tilt tried is 45 degrees to the left, so this is the place of level among them.
@@ -114,8 +124,10 @@ impl HoughDeskewFilter {
         }
 
         // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
-        let (low, high) = EDGE_THRESHOLDS;
-        let edges = canny(&working_size(rgba_to_grayscale(img)), low, high);
+        let gray = working_size(rgba_to_grayscale(img));
+        let high =
+            (EDGE_PER_CONTRAST * print_contrast(&gray)).clamp(FAINTEST_EDGE, DARK_PRINT_EDGE);
+        let edges = canny(&gray, high / 3.0, high);
         let tilt = tilt_of(&edges).map_err(|error| PreprocessError::FilterExecution {
             filter: self.name(),
             reason: error.to_string(),
@@ -136,6 +148,19 @@ fn working_size(gray: GrayImage) -> GrayImage {
         (side.round() as u32).max(1)
     };
     resize_area(&gray, shrunk(width), shrunk(height))
+}
+
+/// How many grey levels the print is darker than the paper right beside it. The range of the whole picture would tell more
+/// about the table and the light than about faded print.
+fn print_contrast(gray: &GrayImage) -> f32 {
+    let levels = histogram(black_hat(gray, PRINT_RADIUS, PRINT_RADIUS).as_raw());
+    let mut darker = gray.width() * gray.height() / DARKEST_SHARE;
+    let contrast = levels.iter().rposition(|pixels| {
+        let within = *pixels <= darker;
+        darker = darker.saturating_sub(*pixels);
+        !within
+    });
+    contrast.unwrap_or(0) as f32
 }
 
 /// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
