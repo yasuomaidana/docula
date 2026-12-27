@@ -186,21 +186,27 @@ def names_of_type(tokens, types):
     return found
 
 
+def names_of_glob(texts, modules):
+    """The functions that `use image::imageops::*` brings into the file."""
+    has_glob = any(a in modules and (b, c) == ("::", "*") for a, b, c in zip(texts, texts[1:], texts[2:]))
+    return IMAGEOPS if has_glob else set()
+
+
+def is_picture_method(tokens, i, dynamic):
+    """Whether token `i` is a method of `DynamicImage` that computes pixels. `dynamic` are the names of that type."""
+    start, end = statement_bounds(tokens, i)
+    is_dynamic = tokens[i - 2].text in dynamic or any(
+        t.text in ("DynamicImage", "FilterType") for t in tokens[start:end]
+    )
+    return tokens[i].text in METHODS or (tokens[i].text in COMMON_METHODS and is_dynamic)
+
+
 def calls_elsewhere(tokens):
     """`(kind, index, message)` for the rules `imageops` and `foreign`."""
     pairs, modules = partners(tokens), imageops_names(tokens)
     dynamic = names_of_type(tokens, {"DynamicImage"})
     texts = [t.text for t in tokens]
-    has_glob = any(a in modules and (b, c) == ("::", "*") for a, b, c in zip(texts, texts[1:], texts[2:]))
-
-    def is_picture_method(i):
-        """Whether token `i` calls a method of `DynamicImage` that computes pixels."""
-        if texts[i] in METHODS:
-            return True
-        start, end = statement_bounds(tokens, i)
-        is_dynamic = texts[i - 2] in dynamic or {"DynamicImage", "FilterType"} & set(texts[start:end])
-        return texts[i] in COMMON_METHODS and bool(is_dynamic)
-
+    imported = names_of_glob(texts, modules)
     for i, (text, following) in enumerate(zip(texts, texts[1:])):
         before = texts[i - 1] if i else ""
         if text in FOREIGN and (following in ("::", "as") or before == "crate"):
@@ -210,9 +216,9 @@ def calls_elsewhere(tokens):
             for j in range(i + 2, pairs.get(i + 2, i + 2) + 1):
                 if texts[j] in IMAGEOPS:
                     yield "imageops", j, f"`imageops::{texts[j]}`"
-        elif has_glob and text in IMAGEOPS and following == "(" and before not in (".", "::", "fn"):
+        elif text in imported and following == "(" and before not in (".", "::", "fn"):
             yield "imageops", i, f"`{text}` from `imageops::*`"
-        elif before == "." and following == "(" and is_picture_method(i):
+        elif before == "." and following == "(" and is_picture_method(tokens, i, dynamic):
             yield "imageops", i, f"`.{text}()` of the `image` crate"
 
 
