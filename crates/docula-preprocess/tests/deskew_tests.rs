@@ -65,23 +65,28 @@ const LETTERS: [[u8; 7]; 8] = [
     [8, 8, 28, 8, 8, 9, 6],       // t
 ];
 
-/// A letter page full of words in 11 pt, 14 pt apart, with margins of an inch and a ragged right edge.
-fn text_page(dpi: u32) -> RgbaImage {
-    let mut page = RgbaImage::from_pixel(dpi * 17 / 2, dpi * 11, WHITE);
+/// Lines of words in 11 pt, 14 pt apart, with a ragged right edge. `left` and `top` are in points, `letters` is the length
+/// of the shortest line.
+fn write_lines(
+    page: &mut RgbaImage,
+    dpi: u32,
+    (left, top): (f32, f32),
+    lines: u32,
+    letters: u32,
+    random: &mut impl FnMut() -> u32,
+) {
     let points = |pt: f32| pt * dpi as f32 / 72.0;
     // The seven rows of a letter are the 8 pt from its foot to its top; the next letter starts 5.5 pt further on.
     let cell = points(8.0 / 7.0);
-    let mut random = random_numbers();
-    for line in 0..46 {
-        let letters = 75 + random() % 10;
-        for place in 0..letters {
+    for line in 0..lines {
+        for place in 0..letters + random() % 10 {
             let letter = LETTERS[random() as usize % LETTERS.len()];
             if random() % 6 == 0 {
                 continue;
             }
             let (left, top) = (
-                points(72.0 + 5.5 * place as f32),
-                points(72.0 + 14.0 * line as f32),
+                points(left + 5.5 * place as f32),
+                points(top + 14.0 * line as f32),
             );
             let (width, height) = ((4.0 * cell) as u32, (7.0 * cell) as u32);
             for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
@@ -91,6 +96,30 @@ fn text_page(dpi: u32) -> RgbaImage {
                 }
             }
         }
+    }
+}
+
+/// An empty letter page.
+fn sheet(dpi: u32) -> RgbaImage {
+    RgbaImage::from_pixel(dpi * 17 / 2, dpi * 11, WHITE)
+}
+
+/// A letter page full of words, with margins of an inch.
+fn text_page(dpi: u32) -> RgbaImage {
+    let mut page = sheet(dpi);
+    write_lines(&mut page, dpi, (72.0, 72.0), 46, 75, &mut random_numbers());
+    page
+}
+
+/// Columns of words at 150 dpi, each `lower` points lower than the one before it.
+fn columns_page(columns: u32, lower: f32) -> RgbaImage {
+    let mut page = sheet(150);
+    let mut random = random_numbers();
+    let width = 540.0 / columns as f32;
+    for column in 0..columns {
+        let place = (36.0 + width * column as f32, 72.0 + lower * column as f32);
+        let letters = (width / 5.5) as u32 - 12;
+        write_lines(&mut page, 150, place, 44, letters, &mut random);
     }
     page
 }
@@ -206,6 +235,24 @@ fn a_level_page_is_not_changed(#[case] page: RgbaImage) {
     let mut same = page.clone();
     HoughDeskewFilter::new().apply(&mut same).expect("deskew");
     assert!(same == page, "turned by {:?}", skew(&page));
+}
+
+/// A slightly slanted line can join a row of one column with the next row of another. It is longer than both, but it is no
+/// row.
+#[rstest]
+fn columns_with_rows_at_different_heights_stay_level(
+    #[values(2, 3)] columns: u32,
+    #[values(2.0, 3.0, 5.0)] lower: f32,
+) {
+    assert_level(&columns_page(columns, lower));
+}
+
+#[rstest]
+fn tilted_columns_are_levelled(
+    #[values(2, 3)] columns: u32,
+    #[values(0.7, -1.6, 6.0)] degrees: f32,
+) {
+    assert_levelled(&columns_page(columns, 3.0), degrees);
 }
 
 /// The edges of the sheet are longer than any line of print on it.

@@ -1,6 +1,7 @@
 use super::ImageFilter;
 use super::binarize::rgba_to_grayscale;
 use crate::error::PreprocessError;
+use image::imageops::crop_imm;
 use image::{GrayImage, RgbaImage};
 use oxipix::imgproc::canny::canny;
 use oxipix::imgproc::hough::{LineError, LineParams, hough_lines_with, hough_sharpness};
@@ -13,8 +14,8 @@ const LONGEST_SIDE: u32 = 4000;
 const EDGE_THRESHOLDS: (f32, f32) = (50.0, 150.0);
 /// Tilts per degree that are tried.
 const STEPS: usize = 10;
-/// The first and the last tilt tried are this many degrees from level.
-const RANGE: usize = 45;
+/// The first tilt tried is 45 degrees to the left, so this is the place of level among them.
+const LEVEL: usize = 45 * STEPS;
 /// From 44 degrees on the lines and the columns of a page cannot be told apart.
 const MAX_TILT: usize = 44 * STEPS - 1;
 /// A tilt up to this one is preferred to any larger one.
@@ -25,6 +26,9 @@ const REACH: usize = 2 * STEPS;
 const SHARPNESS: f64 = 1.2;
 /// A page that fits level this well, compared with the best tilt, is level.
 const LEVEL_SHARE: f64 = 0.97;
+/// The rows are looked for in this many upright strips of the page. On a page with columns a slightly slanted line can join
+/// a row of one column with the next row of another; it would count more than both, but no strip holds much of it.
+const STRIPS: u32 = 3;
 /// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
 /// photograph or a few slanted edges in it say little about the print.
 const LONG_LINES: usize = 4;
@@ -124,25 +128,14 @@ fn working_size(gray: GrayImage) -> GrayImage {
 
 /// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
 fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
-    let right_angle = 90 * STEPS;
-    let radians = |steps: usize| (steps as f64 / STEPS as f64).to_radians();
-    let params = LineParams {
-        rho: 1.0,
-        theta: radians(1),
-        min_theta: -radians(RANGE * STEPS),
-        max_theta: radians(right_angle + RANGE * STEPS),
-        threshold: 0,
-    };
-    // For every direction the squared number of edge pixels on each line, added up: the fewer lines the pixels share,
-    // the larger.
-    let sums = hough_sharpness(edges, &params)?;
     // Lines are named by their normal: that of a column leans like the page, that of a row by 90 degrees more. A page
     // shows its tilt in both, so their product tells how well a tilt fits.
-    let (columns, rows) = sums.split_at(right_angle);
+    let columns = gathering(edges, 0.0)?;
+    let rows = gathering_in_strips(edges)?;
     let fit: Vec<f64> = columns
         .iter()
-        .zip(rows)
-        .map(|(column, row)| column.1 as f64 * row.1 as f64)
+        .zip(&rows)
+        .map(|(column, row)| column.1 as f64 * *row as f64)
         .collect();
 
     // Level first: the axes of a level chart may fit less well than its curves.
@@ -150,27 +143,61 @@ fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
         return Ok(None);
     };
     let print = |at: usize| -> Result<f64, LineError> {
-        Ok(gathering_of_print(edges, columns[at].0)? * gathering_of_print(edges, rows[at].0)?)
+        let across = columns[at].0;
+        let along = across + std::f32::consts::FRAC_PI_2;
+        Ok(gathering_of_print(edges, across)? * gathering_of_print(edges, along)?)
     };
     let foot = print(best.saturating_sub(REACH))?.max(print((best + REACH).min(fit.len() - 1))?);
     let at_best = print(best)?;
-    let tilt = (best as f32 - (RANGE * STEPS) as f32) / STEPS as f32;
+    let tilt = (best as f32 - LEVEL as f32) / STEPS as f32;
     Ok((at_best > 0.0 && at_best >= SHARPNESS * foot).then_some(tilt))
+}
+
+/// For every tilt the squared number of edge pixels on each line, added up: the fewer lines the pixels share, the
+/// larger. `level` is the normal of the lines on a level page in degrees; the normals come first in each pair.
+fn gathering(edges: &GrayImage, level: f64) -> Result<Vec<(f32, u64)>, LineError> {
+    let radians = |steps: usize| (steps as f64 / STEPS as f64).to_radians();
+    let level = level.to_radians();
+    let params = LineParams {
+        rho: 1.0,
+        theta: radians(1),
+        min_theta: level - radians(LEVEL),
+        max_theta: level + radians(LEVEL - 1),
+        threshold: 0,
+    };
+    hough_sharpness(edges, &params)
+}
+
+/// [`gathering`] of the rows in each of [`STRIPS`] upright strips of the page, added up.
+fn gathering_in_strips(edges: &GrayImage) -> Result<Vec<u64>, LineError> {
+    let (width, height) = edges.dimensions();
+    let mut sums = vec![0; 2 * LEVEL];
+    for strip in 0..STRIPS {
+        let (left, right) = (width * strip / STRIPS, width * (strip + 1) / STRIPS);
+        let part = crop_imm(edges, left, 0, right - left, height).to_image();
+        for (sum, (_, more)) in sums.iter_mut().zip(gathering(&part, 90.0)?) {
+            *sum += more;
+        }
+    }
+    Ok(sums)
 }
 
 /// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it.
 fn peak(fit: &[f64], most: usize) -> Option<usize> {
-    let level = RANGE * STEPS;
-    let best = (level - most..=level + most).max_by(|a, b| fit[*a].total_cmp(&fit[*b]))?;
-    let (best, share) = if fit[level] >= LEVEL_SHARE * fit[best] {
-        (level, LEVEL_SHARE)
+    let best = (LEVEL - most..=LEVEL + most).max_by(|a, b| fit[*a].total_cmp(&fit[*b]))?;
+    let (best, share) = if fit[LEVEL] >= LEVEL_SHARE * fit[best] {
+        (LEVEL, LEVEL_SHARE)
     } else {
         (best, 1.0)
     };
     let around = &fit[best.saturating_sub(REACH)..=(best + REACH).min(fit.len() - 1)];
     let highest = around.iter().all(|other| share * other <= fit[best]);
-    let foot = around[0].max(around[around.len() - 1]);
-    (highest && fit[best] >= SHARPNESS * foot).then_some(best)
+    (highest && standing_out(fit, best) >= SHARPNESS).then_some(best)
+}
+
+/// How many times better the tilt at `at` fits than those [`REACH`] steps away.
+fn standing_out(fit: &[f64], at: usize) -> f64 {
+    fit[at] / fit[at.saturating_sub(REACH)].max(fit[(at + REACH).min(fit.len() - 1)])
 }
 
 /// The squared lengths of the lines with the normal `theta`, added up, with the [`LONG_LINES`] longest ones cut to the
