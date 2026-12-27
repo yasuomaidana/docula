@@ -213,9 +213,11 @@ Also unnoticed, because the numbers fit together: the same misreading in an item
 both); a wrong payment or change; a tax with a label damaged beyond recognition and no rate, which becomes an item; a line
 above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; a quantity
 without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless (`7:00` after a date) or
-behind a label at the start of its row (`Orden | 120`; also `Check | 45`, which in the US may be a payment); an article or a discount outside the items of which only words were
-read; a price inside a name (`Pan 0.90 Leche | 20.00`); a minus read as another character (`_Pan | 5.00`); a discount without
-its minus or a tip outside the total; and a tax and its base both misread so that the rate still fits.
+behind a label that starts its row or follows something recognised (`Orden | 120`, `14/03/2026 Mesa 450`; also `Check | 45`,
+which in the US may be a payment); a card payment with filler stars that lost its point (`Tarjeta | ****1250`); an article or
+a discount outside the items of which only words were read; a price inside a name (`Pan 0.90 Leche | 20.00`); a minus read as
+another character (`_Pan | 5.00`); a discount without its minus or a tip outside the total; and a tax and its base both
+misread so that the rate still fits.
 
 **Several photos of one receipt.** `level_spans()` numbers every picture as page 0. Set `page_index` of each photo's spans to
 its place in the order before joining them. Stitch overlapping photos first: repeated rows are all counted, because

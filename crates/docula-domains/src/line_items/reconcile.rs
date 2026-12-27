@@ -100,8 +100,10 @@ impl ParsedReceipt {
     /// - A line of the header taken for the name of an item whose price line (`2 x 15.50  31.00`) stands below it.
     /// - A lost price that is written like something harmless: `7:00` after a date, ten digits at the start of a row, a
     ///   postcode before a word at the top (`1250 Laptop`), or an address (`Queso 450 Centro`).
-    /// - A lost price behind a label that starts its row: an order, a table, a customer, a shop, a waiter, a server and
-    ///   the like (`Orden | 120`). `Check | 45` is one of them, although in the US a check is also a payment.
+    /// - A lost price behind a label that starts its row or follows something recognised (`14/03/2026  Mesa 450`): an
+    ///   order, a table, a customer, a shop, a waiter, a server and the like (`Orden | 120`). `Check | 45` is one of
+    ///   them, although in the US a check is also a payment.
+    /// - A card payment printed with filler stars that lost its point: `Tarjeta | ****1250` looks like a card ending.
     /// - An article or a discount outside the items of which only words were read.
     /// - A price inside a name: `Pan 0.90 Leche  20.00`.
     /// - A minus read as another character: `_Pan  5.00`.
