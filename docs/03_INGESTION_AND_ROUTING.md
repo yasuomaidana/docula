@@ -21,7 +21,7 @@ flowchart TD
     ParsePDF --> PageLoop[Iterate Pages]
     PageLoop --> Detect{Page Has Valid Digital Text Streams?}
     
-    Detect -->|"Yes (Born-Digital)"| FastPath[Fast Path: pdf_oxide Direct Layout]
+    Detect -->|"Yes (Born-Digital)"| FastPath[Fast Path: Text Layer Reader of docula-ingest]
     Detect -->|No / Scanned| RasterQueue["Queue for Rasterization via pdf_oxide [rendering]"]
     
     FastPath --> LayoutMerge[Spatial Layout Aggregator]
@@ -35,8 +35,8 @@ flowchart TD
 
 | Crate       | Version Target                 | Purpose                                                                                         |
 |:------------|:-------------------------------|:------------------------------------------------------------------------------------------------|
-| `pdf_oxide` | `^0.2` (features: `rendering`) | High-performance pure-Rust PDF parser, layout extractor, and `tiny-skia` based page rasterizer. |
-| `lopdf`     | `^0.33` (Optional/Internal)    | Low-level PDF dictionary inspection, cross-reference repair, and object graph analysis.         |
+| `pdf_oxide` | `^0.3` (features: `rendering`) | Page rasterizer based on `tiny-skia`, used by `docula-preprocess`. Its text extraction is not used, see 3.3. |
+| `lopdf`     | `^0.45`                        | PDF objects, streams and operators; the text layer reader of `docula-ingest` is built on it.    |
 | `image`     | `^0.25`                        | Native Rust decoding and representation of raster formats (PNG, JPEG, TIFF, BMP).               |
 | `rayon`     | `^1.10`                        | Parallel page inspection and processing across multi-core CPUs.                                 |
 
@@ -101,38 +101,82 @@ A page with invisible text (rendering mode `3 Tr`, or opacity 0) and a picture i
 A scan stays a scan when somebody writes on it. The area of the pictures comes from the current transformation matrix (`cm`,
 `q`, `Q`), also in form XObjects; strips and tiles add up, overlaps count once. Two limits in `RouterConfig` decide:
 
-- `min_picture_share` = 0.15 of the page. From there on pictures may hold the content of the page. A till receipt scanned on
-  an A4 page covers about a quarter of it; a logo stays below a tenth.
+- `min_picture_share` = 0.10 of the page. From there on pictures may hold the content of the page. A receipt of 80 by 100 mm
+  covers an eighth of an A4 page and a longer one a quarter; most logos stay below a tenth.
 - `min_chars_on_picture` = 250 visible characters without blanks. On such a page less text than this is taken for a stamp, a fax
   header or a signature, and the whole page is read by OCR. In the tests these have 17, 70 and 148, and an invoice of one item has 289. More text is an ordinary
   page with a background or a photo, and stays digital.
 
-A digital page with that much picture and that little text (a flyer, a very short invoice on a full-page background) is read by OCR too, which costs time
-but loses nothing. On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
-`is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode, such as a watermark, hides
+Both are estimates. What follows from them:
+
+- A digital page with that much picture and that little text (a flyer, a very short invoice on a full-page background or under a
+  wide banner) is read by OCR too. That costs time, and OCR can misread what the text layer had right; its confidence then says
+  so. Without an OCR engine such a page fails with `NotConfigured`, as a scan does.
+- A picture **below** the first limit is never read and never reported, however little text is beside it: a page with one line
+  of text and a receipt of 60 by 90 mm (9 % of A4) is digital.
+- A picture beside 250 or more characters is not read or reported either, see `docs/05`.
+- A picture painted with less than half opacity is a watermark and does not count.
+
+On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
+`is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode hides
 nothing. Clipping is not followed, so a clipped picture counts with its full area.
 
-The text layer is read by `docula-ingest` itself (`crates/docula-ingest/src/page/`), with the graphics state of the PDF:
+### 3.3 Reading the text layer
+
+`docula-ingest` reads the text layer itself (`crates/docula-ingest/src/page/`), on top of the object model of `lopdf`, with the
+text and graphics state of the PDF:
 
 - **Operators:** `Tj`, `TJ`, `'` and `"`, placed by `Tm`, `Td`, `TD`, `T*`, `TL`, `Tc`, `Tw`, `Tz`, `Ts` and `cm`, on the page and
   in the form XObjects it draws (`Do`), down to 16 levels. Boxes follow the crop box and `/Rotate`, as the rendered page does.
-- **Blanks:** in a `TJ` array a move of 0.18 of the font size or more is a blank between words (kerning stays below about
-  0.12), and one of 1.0 or more starts a new span, as in another column.
-  Ghostscript also makes a blank out of the character spacing of two characters, and takes the width of a blank away with
-  word spacing; both are followed.
-- **Characters:** a code is looked up in the `/ToUnicode` map of its font, then in its encoding and glyph names. Dingbats
-  become bullets.
-- **What cannot be read is marked:** a code without a known character (also one mapped to a private code point), an operand that
-  is no text, and a content stream or form that cannot be followed to its end give U+FFFD in a span with confidence 0. The
-  review gate then sends the document to a person, as with a region OCR could not read. When more than 15 % of the
-  characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
+- **What belongs together** is decided by the distance on the page between the end of a character and the start of the next one,
+  in parts of the font size, whichever operator made it. Chrome, for example, places both halves of "11" on their own.
+  - Below 0.18 the text goes on without a blank, also when the parts were not painted one after the other. So no two spans of a
+    line touch, and the layout step can put a blank between any two of them.
+  - From 0.18 on a blank stands there. A move by a `TJ` array adds it to the span, up to 1.0; after any other move, and from
+    1.0 on, a new span begins, as in another column.
+  - A blank that is written but takes less than 0.05 on the page is left out.
+  - The character spacing of a string of two characters is a blank, because Ghostscript writes it so.
+- **Characters:** a code is looked up in the `/ToUnicode` map of its font, then in its encoding and glyph names. Dingbats and the
+  bullet of the font Symbol, which Word uses for lists, become bullets. Widths come from the font, or from the metrics of the
+  standard fonts.
+- **What is in doubt is marked** with confidence 0, and the review gate sends the document to a person, as with a region OCR
+  could not read:
+  - U+FFFD stands for a code without a known character (also one mapped to a private code point), an operand that
+    is no text, and a content stream or form that cannot be followed to its end. When more than 15 % of the
+    characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
+  - Digits that can be one number or two: 0.1 to 0.2 apart, more than 0.15 over each other, spaced out like a headline
+    ("7 2 . 5 0"), in a pair with wide character spacing, or placed one by one in a font without widths.
+- **What nobody sees is left out:** text beside the page (outside the crop box), and text and forms in a layer (optional content)
+  that the default configuration of the document switches off. Layers with a visibility expression or a rule other than `AnyOn` are read.
+- **The work is limited** for the whole document, because a file of 2 KB can ask for hours of it: 4 million units and 16 for every byte
+  of its streams that are no pictures, where a unit is a byte to parse, an operator or an entry of a table and a character counts for four.
+  A content stream may have 300,000 words and four for every packed byte, because the parser needs much memory for each.
+  A page has at most 20,000 spans. What is beyond that is not read, and its page is marked.
 
-### 3.3 Fast-Path Spatial Extraction (`pdfsink-rs` / `pdf_oxide`)
+Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. A raised or lowered part of a number
+("12" with small "50" above the line) is a span of its own and comes out as "12 50". Form fields and annotations are not read.
 
-For born-digital pages:
-- Direct spatial extractors evaluate bounding boxes of individual glyph runs.
-- They merge bounding boxes into words, lines, and table cells (using segment snapping: `edges -> snap/merge -> intersections -> cells`).
-- This bypasses image rendering and OCR entirely, delivering instantaneous layout-preserved text blocks in sub-millisecond execution times.
+#### Why not `pdf_oxide`
+
+`docula-preprocess` renders pages with `pdf_oxide`, which can also extract text. It was considered for the text layer (version
+0.3.78, read and tried on the same files) and not used, because it does not say what it leaves out:
+
+- **It reads amounts well.** `extract_text` gave all 22 numbers of an invoice printed by Chrome in each of eight fonts, and those of
+  files from reportlab, fpdf2, cairo, WeasyPrint, matplotlib and PyMuPDF, except for letter-spaced text and an amount in two font sizes. Positions of characters and
+  areas of pictures are there too. One hand-written file with "110.00" in three parts gave "1 10.00", without a mark.
+- **Lost text is not reported.** A content stream cut off in the middle, a missing content stream, and text in a form 20 levels
+  down gave the text before it and `Ok`, with no U+FFFD. By its source it stops at 10 levels, 500 forms and 32,767 bytes of a string; the last
+  only writes to the log. A string of 1,000,000 characters came back with 32,767.
+- **Characters that are not known** are left out of `extract_text` and `extract_spans` unless a setting for the whole process is
+  changed: a line "Sum 1234 EUR" whose digits have no known character came back as "Sum EUR". `extract_chars` does give U+FFFD.
+  A glyph with the unknown name `g12` was given as "a", its code, without a mark.
+- **Hidden text looks like any other.** `TextChar` and `TextSpan` have neither the rendering mode nor the opacity, and nothing says
+  whether a picture was painted over a character. The check for scans with a text layer needs all three.
+- **The work is not limited enough.** A file of 19 KB with 100,000 pictures and short texts took 10 seconds of CPU time in a release build
+  (less than 0.1 here, and the page goes to OCR).
+
+If a later version reports what it leaves out and gives the rendering state of a character, this is worth another look: the reader
+here could then become a thin layer above it.
 
 ---
 
