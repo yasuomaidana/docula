@@ -293,6 +293,26 @@ fn test_adaptive_binarize_repeats_the_border() {
     assert_eq!(img.get_pixel(3, 0)[0], 0);
 }
 
+/// One dark column in ten. Averaging keeps its share of the ink at any size; skipping pixels would lose it or make
+/// it black.
+#[rstest]
+#[case::quarter(25, 25)]
+#[case::uneven(30, 20)]
+#[case::one_axis_grows(20, 150)]
+fn test_shrinking_keeps_thin_strokes(#[case] width: u32, #[case] height: u32) {
+    let mut img = RgbaImage::from_fn(100, 100, |x, _| {
+        let level = if x % 10 == 4 { 0 } else { 250 };
+        Rgba([level, level, level, 255])
+    });
+    SimdResizeFilter::exact(width, height)
+        .apply(&mut img)
+        .expect("resize");
+    assert_eq!(img.dimensions(), (width, height));
+    let row: Vec<f64> = (0..width).map(|x| img.get_pixel(x, 0)[0].into()).collect();
+    let mean = row.iter().sum::<f64>() / f64::from(width);
+    assert!((mean - 225.0).abs() < 1.0, "mean {mean}");
+}
+
 #[test]
 fn test_adaptive_binarize_empty_image_error() {
     let mut img = RgbaImage::new(0, 0);
