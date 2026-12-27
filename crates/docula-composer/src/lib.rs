@@ -1,5 +1,4 @@
 pub mod error;
-mod lines;
 pub mod reconstruct;
 mod regions;
 pub mod segment;

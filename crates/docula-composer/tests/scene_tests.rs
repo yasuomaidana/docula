@@ -127,13 +127,6 @@ fn a_table_belongs_to_its_invoice(
     scene.print((190, 172), 30);
     scene.print((190, 188), 30);
 })]
-#[case::panel_with_a_block_of_text(|scene: &mut Scene| {
-    scene.fill((150, 110, 340, 200), DARK);
-    scene.fill((170, 130, 300, 160), PAPER);
-    for line in 0..8 {
-        scene.print((190, 140 + 18 * line), 30);
-    }
-})]
 #[case::thick_lines_around_long_text(|scene: &mut Scene| for row in 0..5 {
     scene.rule((150, 130 + 40 * row, 340, 46), 6);
     scene.print((170, 148 + 40 * row), 40);

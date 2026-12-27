@@ -1,7 +1,6 @@
 //! Tells a page from a table. Both can be a bright region with others inside it: a page has boxes printed on it, and on
 //! a bright table can lie a dark mat with receipts.
 
-use crate::lines::{Bounds, are_text};
 use crate::regions::Region;
 use image::{GrayImage, Luma};
 use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
@@ -75,8 +74,8 @@ type Corners = (u32, u32, u32, u32);
 /// A bright region, and what lies within it.
 ///
 /// It is a table if there is a mat on it: a dark box without lines of ink along its edge, in which something with a block
-/// of text lies. Dark spots on the table do not matter, because the grain of wood and stone, a pattern and the noise of a
-/// photo in dim light look like print. But if there are lines of text above or below the box, it is a field on a page.
+/// of text lies. What else is dark on the table does not matter, because the grain of wood and stone, a pattern and the
+/// noise of a photo in dim light look like print.
 ///
 /// Without a mat it is a page if it has print of its own. If it has none, such as a blank form, all of its boxes must
 /// look printed: they have lines of ink along the edge, or hold nothing but flat rows without text.
@@ -108,15 +107,7 @@ impl Sheet {
         };
         let window = Window::new(region, paper, labels);
         let boxes = window.boxes(&within);
-        let mut mats = boxes
-            .iter()
-            .filter(|(_, found)| found.is_mat(labels))
-            .peekable();
-        let ink = mats.peek().map(|_| Window::with_ink(region, paper, labels));
-        // Not in a field with a block of text on a page.
-        let is_on_table =
-            |ink: &Window| mats.any(|(number, _)| !window.has_text_around(*number, &boxes, ink));
-        let has_mat = ink.as_ref().is_some_and(is_on_table);
+        let has_mat = boxes.values().any(|found| found.is_mat(labels));
         let is_page = !has_mat
             && (window.count_print(&boxes) >= MIN_PRINT
                 || (!boxes.is_empty() && boxes.values().all(Hole::is_printed)));
@@ -174,7 +165,7 @@ struct Window<'a> {
     /// Row by row, 0 for the paper, else the number of the hole. What is outside of the paper is one too.
     holes: Vec<u32>,
     /// `(x, y, width, height)` and area of the holes, from number 1 on.
-    sizes: Vec<(Bounds, u32)>,
+    sizes: Vec<((u32, u32, u32, u32), u32)>,
     /// Square root of the pixels of the picture.
     scale: f64,
 }
@@ -255,8 +246,11 @@ impl<'a> Window<'a> {
     }
 
     /// Letters, words and lines on the paper, outside of `boxes`. Notches in the edge of the paper are none.
-    fn print<'b>(&'b self, boxes: &'b HashMap<u32, Hole>) -> impl Iterator<Item = Bounds> + 'b {
-        let is_print = |&((x, y, width, height), area): &(Bounds, u32)| {
+    fn print<'b>(
+        &'b self,
+        boxes: &'b HashMap<u32, Hole>,
+    ) -> impl Iterator<Item = (u32, u32, u32, u32)> + 'b {
+        let is_print = |&((x, y, width, height), area): &((u32, u32, u32, u32), u32)| {
             let is_inside = x > 0 && y > 0 && x + width < self.width && y + height < self.height;
             let is_low = f64::from(width.min(height)) <= TEXT_SHARE * self.scale;
             is_inside && is_low && area >= MIN_INK
@@ -269,24 +263,6 @@ impl<'a> Window<'a> {
 
     fn count_print(&self, boxes: &HashMap<u32, Hole>) -> usize {
         self.print(boxes).count()
-    }
-
-    /// Whether the paper is a page with lines of text above and below a box. Next to the box they can be on a receipt that
-    /// lies beside the mat. `ink` is the same window with faint ink.
-    fn has_text_around(&self, number: u32, boxes: &HashMap<u32, Hole>, ink: &Window) -> bool {
-        let bounds = |number: u32| self.sizes[number as usize - 1].0;
-        let is_within = |spot: Bounds, (x, y, width, height): Bounds| {
-            let is_across = spot.0 >= x && spot.0 < x + width;
-            (is_across, spot.1 >= y && spot.1 < y + height)
-        };
-        let no_boxes = HashMap::new();
-        let print = ink.print(&no_boxes);
-        let is_on_paper = |spot: &Bounds| {
-            let mut boxes = boxes.keys().map(|number| bounds(*number));
-            !boxes.any(|found| is_within(*spot, found) == (true, true))
-        };
-        let is_above_or_below = |spot| is_within(spot, bounds(number)) == (true, false);
-        are_text(print.filter(is_on_paper), is_above_or_below)
     }
 
     fn has_block_of_text(&self) -> bool {

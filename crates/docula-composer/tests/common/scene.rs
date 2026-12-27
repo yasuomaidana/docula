@@ -78,8 +78,7 @@ impl Scene {
     /// A line of so many letters.
     pub fn print(&mut self, (x, y): (u32, u32), letters: u32) {
         for letter in 0..letters {
-            let width = [4, 3, 5][letter as usize % 3];
-            self.fill((x + 7 * letter, y, width, 7), self.ink);
+            self.fill((x + 7 * letter, y, 4, 7), self.ink);
         }
     }
 

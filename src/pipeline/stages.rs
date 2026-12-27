@@ -132,9 +132,8 @@ impl DoculaPipeline {
     ///   as documents without text.
     /// - Boxes and tables printed on a page belong to it. An exception is a field with a block of text, higher than 9 % of
     ///   the picture (four or five lines), in a dark band wider than 1 %: it looks like a receipt on a mat, and is read
-    ///   twice, unless the page has five clear lines of text above or below it. If the page has hardly any print outside
-    ///   of its boxes, boxes with such wide lines are documents too, except for flat rows without text. So is a bright
-    ///   field in a dark band that runs up to the edge of the page.
+    ///   twice. If the page has hardly any print outside of its boxes, boxes with such wide lines are documents too, except
+    ///   for flat rows without text. So is a bright field in a dark band that runs up to the edge of the page.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,

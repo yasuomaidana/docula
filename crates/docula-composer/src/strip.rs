@@ -15,7 +15,7 @@ const MIN_SPREADS: f64 = 3.0;
 const PIECE_LENGTH: u32 = 2;
 /// What is left out at each end of a line, where the light and the shadow of the table are.
 const EDGE_SHARE: u32 = 8;
-/// A line of text is longer than a quarter of the way over the strip, and lower than a third of the strip's width.
+/// A line of text is longer than a sixth of the way over the strip, and lower than a third of the strip's width.
 const MIN_LENGTH_SHARE: u32 = 6;
 const MAX_HEIGHT_SHARE: u32 = 3;
 
