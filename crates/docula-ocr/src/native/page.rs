@@ -63,8 +63,12 @@ impl OcrLine {
     }
 }
 
+/// The lowest score. NaN counts as 0.0; `f32::min` alone would skip it.
 fn weakest(glyphs: &[Glyph]) -> f32 {
-    glyphs.iter().map(|glyph| glyph.score).fold(1.0, f32::min)
+    let scores = glyphs.iter().map(|glyph| glyph.score);
+    scores
+        .map(|score| if score.is_nan() { 0.0 } else { score })
+        .fold(1.0, f32::min)
 }
 
 pub(super) fn mean(glyphs: &[Glyph]) -> f32 {
@@ -187,6 +191,11 @@ mod tests {
                 at: (i as f32 + 0.5) / count,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_character_without_a_score_makes_the_line_doubtful() {
+        assert_eq!(weakest(&glyphs("7.5", &[0.9, f32::NAN, 0.8])), 0.0);
     }
 
     /// A line of text `width` wide centred at `(x, y)`, on a page tilted by `slope`.

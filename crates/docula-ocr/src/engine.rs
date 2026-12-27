@@ -3,6 +3,11 @@ use docula_core::SpatialSpan;
 use image::RgbaImage;
 
 /// Strategy trait for optical character recognition engines.
+///
+/// The confidence of each span decides whether a person checks the document, so it must be the engine's own
+/// doubt about that text, from 0.0 to 1.0. An engine without scores reports 0.0, not 1.0: then everything is
+/// checked. Text that could hardly be read is returned with a low confidence, not left out. In a pipeline, spans
+/// without visible text are ignored, and a confidence that is NaN or outside 0.0 to 1.0 counts as 0.0.
 pub trait OcrEngine: Send + Sync {
     /// Extracts spatial text spans and normalized coordinates from an image.
     ///

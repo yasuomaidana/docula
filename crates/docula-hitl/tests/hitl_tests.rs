@@ -116,6 +116,29 @@ fn doubtful_lines_name_the_row_and_the_part_in_doubt() {
     assert!(TriageGate::new(0.4).doubtful_lines(&layout).is_empty());
 }
 
+/// `f32` comparisons with NaN are false, so a gate that asks "is it too low?" would let it pass.
+#[test]
+fn a_confidence_that_is_not_a_number_never_passes() {
+    let bbox = |y: f32| BoundingBox::from_coords_clamped(0.1, y, 0.3, y + 0.03);
+    let nan = SpatialSpan {
+        text: "7.00".to_string(),
+        bbox: bbox(0.1),
+        page_index: 0,
+        confidence: f32::NAN,
+    };
+    let low = SpatialSpan::with_clamped_confidence("Milk", bbox(0.5), 0, 0.5);
+    let layout = SpatialLayoutMap::from_spans(vec![low, nan], (100, 100));
+    let gate = TriageGate::new(0.85);
+    let reasons = gate.doubtful_lines(&layout);
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].contains("7.00"), "the weakest comes first");
+    assert_eq!(layout.weakest_confidence(), Some(0.0));
+    assert!(matches!(
+        gate.evaluate(f32::NAN, &[]),
+        TriageDecision::NeedsReview { .. }
+    ));
+}
+
 #[test]
 fn test_triage_queue_fifo() {
     let queue = TriageQueue::new();

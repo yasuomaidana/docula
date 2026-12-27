@@ -61,7 +61,7 @@ impl TextLine {
     pub fn weakest_span(&self) -> Option<&SpatialSpan> {
         self.spans
             .iter()
-            .min_by(|a, b| a.confidence.total_cmp(&b.confidence))
+            .min_by(|a, b| a.known_confidence().total_cmp(&b.known_confidence()))
     }
 
     /// Returns the baseline vertical center of the text line.
@@ -198,7 +198,7 @@ impl SpatialLayoutMap {
         self.lines
             .iter()
             .filter_map(TextLine::weakest_span)
-            .map(|span| span.confidence)
+            .map(SpatialSpan::known_confidence)
             .min_by(f32::total_cmp)
     }
 

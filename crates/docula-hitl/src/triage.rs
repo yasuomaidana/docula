@@ -44,6 +44,12 @@ impl TriageGate {
         }
     }
 
+    /// Whether a confidence reaches the threshold. NaN never does.
+    #[must_use]
+    pub fn accepts(&self, confidence: f32) -> bool {
+        confidence >= self.min_token_confidence
+    }
+
     /// Evaluates extraction results against confidence and domain consistency gates.
     #[must_use]
     pub fn evaluate(
@@ -53,7 +59,7 @@ impl TriageGate {
     ) -> TriageDecision {
         let mut reasons = Vec::new();
 
-        if token_confidence < self.min_token_confidence {
+        if !self.accepts(token_confidence) {
             reasons.push(format!(
                 "Token confidence ({token_confidence:.2}) below required threshold ({:.2})",
                 self.min_token_confidence
@@ -92,19 +98,20 @@ impl TriageGate {
             .lines
             .iter()
             .filter_map(|line| Some((line, line.weakest_span()?)))
-            .filter(|(_, span)| span.confidence < self.min_token_confidence)
+            .map(|(line, span)| (line, span, span.known_confidence()))
+            .filter(|(.., confidence)| !self.accepts(*confidence))
             .collect();
-        doubtful.sort_by(|(_, a), (_, b)| a.confidence.total_cmp(&b.confidence));
+        doubtful.sort_by(|(.., a), (.., b)| a.total_cmp(b));
         let mut reasons: Vec<String> = doubtful
             .iter()
             .take(Self::MAX_NAMED_LINES)
-            .map(|(line, span)| {
+            .map(|(line, span, confidence)| {
                 let row: Vec<&str> = line.text.split_whitespace().collect();
                 format!(
                     "Low OCR confidence on line \"{}\": \"{}\" read at {:.2}, required {:.2}",
                     row.join(" "),
                     span.text.trim(),
-                    span.confidence,
+                    confidence,
                     self.min_token_confidence
                 )
             })
