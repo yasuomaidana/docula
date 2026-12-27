@@ -65,6 +65,18 @@ fn its_items_make_the_total(#[case] file: &str) {
     assert_eq!(last, Some("Original 77.10"));
 }
 
+/// The price is a little smaller than the quantity one blank before it. "212.50" would look certain.
+#[tokio::test]
+async fn a_quantity_and_a_smaller_price_stay_two_numbers() {
+    let source = DocumentSource::from_pdf_bytes(fixture("quantities.pdf"));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    let text = &result.formatted_text;
+    for row in ["2 12.50", "4 12.50", "3 1,250.00"] {
+        assert!(text.contains(row), "{text}");
+    }
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+}
+
 /// "Total", "7" and a small raised "49", without anything that shows a price.
 #[rstest]
 #[tokio::test]

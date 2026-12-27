@@ -1,6 +1,7 @@
 """Writes the files of this directory: `python generate.py path/to/DejaVuSans.ttf path/to/chrome`.
 
-Needs reportlab, fpdf2 and Pillow. Every PDF holds one receipt with raised cents and sideways text beside it.
+Needs reportlab, fpdf2 and Pillow. The PDFs named after a program hold one receipt with raised cents and sideways text
+beside it. The files named quantities have a quantity and a smaller price one blank apart, each word placed by itself.
 """
 
 import base64
@@ -19,6 +20,7 @@ HERE = pathlib.Path(__file__).parent
 TITLE = "TIENDA LA ESQUINA"
 ROWS = [("Coffee", "3", "50"), ("Bread", "12", "25"), ("Butter", "4", "99"), ("Total", "20", "74")]
 SIDE = "Original 77.10"
+QUANTITIES = [("Milk", "2", "12.50"), ("Table", "4", "12.50"), ("No.", "3", "1,250.00")]
 # Size and rise of the cents, in parts of the size of the amount.
 SMALL, RISE = 0.55, 0.32
 
@@ -92,5 +94,28 @@ def picture():
     image.save(HERE / "raised-cents.png", optimize=True)
 
 
-for write in (reportlab, fpdf, chrome, picture):
+def quantities():
+    page = canvas.Canvas(str(HERE / "quantities.pdf"), pagesize=(300, 260), invariant=1)
+    page.setFont("Helvetica", 14)
+    page.drawString(40, 220, TITLE)
+    image = Image.new("L", (700, 350), 255)
+    draw = ImageDraw.Draw(image)
+    large, small = (ImageFont.truetype(FONT, size) for size in (34, 27))
+    draw.text((60, 60), TITLE, font=large, anchor="ls")
+    for i, (name, quantity, price) in enumerate(QUANTITIES):
+        y = 180 - 26 * i
+        page.setFont("Helvetica", 14)
+        page.drawString(40, y, name)
+        page.drawString(160, y, quantity)
+        page.setFont("Helvetica", 11)
+        page.drawString(160 + page.stringWidth(quantity + " ", "Helvetica", 14), y, price)
+        y = 130 + 70 * i
+        draw.text((60, y), name, font=large, anchor="ls")
+        draw.text((400, y), quantity, font=large, anchor="ls")
+        draw.text((400 + draw.textlength(quantity + " ", font=large), y), price, font=small, anchor="ls")
+    page.save()
+    image.save(HERE / "quantities.png", optimize=True)
+
+
+for write in (reportlab, fpdf, chrome, picture, quantities):
     write()

@@ -71,6 +71,20 @@ fn raised_cents_are_read_from_a_picture() {
     assert_eq!(receipt.reconcile(), Reconciliation::Balanced);
 }
 
+/// The network reads "2 12.50" with a smaller price as "212.50".
+#[test]
+#[ignore = "needs the OCR models"]
+fn a_quantity_is_no_part_of_the_price_beside_it() {
+    let receipt = receipt("two_sizes/quantities.png");
+    assert_eq!(receipt.items, []);
+    let rows: Vec<&str> = receipt
+        .unparsed
+        .iter()
+        .map(|row| row.printed.text.as_str())
+        .collect();
+    assert_eq!(rows, ["Milk 2 12.50", "Table 4 12.50", "No. 3 1,250.00"]);
+}
+
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 struct Doc {
     vendor: String,
