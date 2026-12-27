@@ -1,14 +1,17 @@
 [package]
 name = "docula-vision-codes"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Pure-Rust optical code detection, 1D/2D barcode mapping, and financial QR parsing for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["qrcode", "barcode", "document", "invoice"]
+categories = ["multimedia::images"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
+docula-core = { workspace = true }
 image = { version = "0.25", default-features = false }
 rxing = { version = "0.9.3", default-features = false, features = ["client_support", "encoding_rs", "decoders", "multi_barcode_readers", "full_barcode_format_support"] }
 thiserror = "2.0"

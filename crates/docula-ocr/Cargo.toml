@@ -1,11 +1,14 @@
 [package]
 name = "docula-ocr"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "OCR engine trait, native Rust PP-OCRv6 text detection and recognition, and spatial layout clustering for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["ocr", "text-recognition", "document", "layout"]
+categories = ["computer-vision", "multimedia::images", "text-processing"]
 
 [features]
 default = ["ocr-latin", "region-detector"]
@@ -22,8 +25,8 @@ lang-cyrillic = ["ocr-multilingual"]
 lang-devanagari = ["ocr-multilingual"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
-docula-preprocess = { path = "../docula-preprocess", optional = true }
+docula-core = { workspace = true }
+docula-preprocess = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false }
 thiserror = "2.0"
 memmap2 = "0.9"
