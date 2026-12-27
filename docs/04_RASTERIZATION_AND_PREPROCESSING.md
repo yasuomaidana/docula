@@ -18,7 +18,7 @@ flowchart LR
 
     subgraph Preprocessing["oxipix & oxipix Hardware Accelerated CV Pipeline"]
         RawImg[oxipix FrameBuffer] --> Deskew["Deskew: Hough Line Transform (oxipix / SIMD)"]
-        Deskew --> Binarize["Adaptive Binarization: Otsu & Bradley-Roth (oxipix)"]
+        Deskew --> Binarize["Adaptive Binarization: Otsu & Local Mean (oxipix)"]
         Binarize --> Morph["Morphological Cleaning & Shadow Suppression (oxipix)"]
         Morph --> Resample["Rescaling & Normalization (image)"]
         Resample --> ModelTensor["Normalized OCR-Ready Tensor Buffer"]
@@ -33,7 +33,7 @@ flowchart LR
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | `0.2.1` (git) | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
+| **`oxipix`** | after `0.2.1` (git, pinned commit) | **Sovereign hardware-accelerated pixmap & patent-clean codec engine.** 64-byte aligned `FrameBuffer<Rgba8, Shared>`, zero-allocation `SubPixView`, and pure-Rust ISO/IEC 10918-1 JPEG/PNG codecs. | **100% Pure Rust (`fail0 + Clippy0`)** |
 | **`pdf_oxide`** | `^0.3` (features: `rendering`) | Sovereign pure-Rust PDF parser and `tiny-skia` based high-fidelity rasterizer. | **100% Pure Rust** |
 
 ---
@@ -69,24 +69,79 @@ pub fn rasterize_pdf_page(pdf_bytes: &[u8], page_num: u32, target_dpi: f32) -> R
 }
 ```
 
+All kernels below are functions of [`oxipix`](https://github.com/yasuomaidana/oxipix), which are compared with OpenCV. A
+kernel that oxipix lacks is implemented there, not here; `scripts/check-oxipix-usage.py` checks that in CI, and
+`scripts/oxipix-allowlist.toml` lists the places that still wait for one.
+
 ### 3.2 Deskewing via Hough Line Detection (`oxipix`)
 
-Invoices with skewed text lines degrade character recognition and column bounding. The module estimates the dominant orientation angle using Hough line transformation on edge-detected text baselines and applies affine rotational correction directly via `oxipix::transform::warp_affine_image` and `oxipix` SIMD buffers.
+Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the tilt of a page to a
+tenth of a degree, up to 43.9 degrees to either side, and turns the page upright with `warp_affine`. White fills the corners.
 
-### 3.3 Pure-Rust Adaptive Binarization & Shadow Suppression (`oxipix`)
+1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first.
+2. For every direction in steps of 0.1 degrees, sort the edge pixels onto parallel lines and add up the squares of the
+   counts (`hough_sharpness`). The sum is large when the pixels gather on few lines.
+   The rows are counted in up to three upright strips of the page, each at least 250 pixels wide, and the sums added. On a
+   page with columns a slightly slanted line can join a row on the left with the next row on the right; it is longer than
+   both, but no strip holds much of it.
+3. Multiply the sum along a direction by the sum across it: a page shows its tilt in its rows and in its columns. The
+   best tilt has the largest product, and 2 degrees away on both sides the product must be smaller by the factor 1.2 (1.15
+   for a tilt above 2 degrees).
+4. Tilts up to 2 degrees are looked at first, and level counts as the best when it comes within 3 % of it. So a level chart
+   stays level although its curves may line up better than its axes.
+5. A tilt above 2 degrees is not believed when the product at level is larger by 2 % than 2 degrees away from it: then
+   something on the page is level, and the rest is a stamp or a drawing.
+6. The product must still fall by the factor 1.2 when the four longest lines of each direction count no more than the fifth.
+   The edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
 
-To handle uneven lighting (e.g. mobile photo receipts with shadows), `oxipix`'s pure-Rust computer vision algorithms execute local Otsu or Bradley-Roth adaptive thresholding across sliding windows:
-1. Calculates local mean pixel intensity and variance without any C++ OpenCV FFI.
-2. Applies morphological opening/closing to eliminate salt-and-pepper noise while preserving delicate invoice borders and decimals.
-3. Produces high-contrast binary pixel matrices that maximize OCR CRNN character recognition accuracy.
+A page that fails step 3, 5 or 6 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels,
+because turning softens every letter: that is 0.1 degrees on a letter page at 100 or 150 dpi, and 0.3 on a picture 400 pixels
+wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are not lost.
 
-### 3.4 Resampling (`image` & `oxipix`)
+| Page | What happens |
+|---|---|
+| Level text, table, form, receipt or chart, also in columns | Stays as it is |
+| Level page with columns at 50 to 72 dpi | Nearly always stays; 4 of 36 were turned by 0.4 or 0.5 degrees, because their strips are too wide to part the columns |
+| Level page with a slanted stamp or label | Stays when it has some lines of print. With one to three short lines it can be **turned to the label** (13 of 83 generated pages, by 9 to 37 degrees) |
+| Level handwriting, a few words | Nearly always stays; can be turned by up to 1 degree when its lines slope (2 of 115 pages of handwriting, 2 of 116 with a few words) |
+| Tilted full page of text, table, ledger, form, barcode label; also with noise, uneven light or on a dark table | Levelled to 0.1 degrees; a tilt of 0.2 can be taken for level |
+| Level page with four or five columns, each a step lower than the last | Can be turned by 0.3 to 1.3 degrees (4 of 34) |
+| Tilted page with a slanted stamp and up to a dozen short lines | Often **turned to the stamp** (62 of 145). An invoice with a stamp is levelled |
+| Tilted page with a few words or short lines | Often stays; a tilt below a degree can be taken for level |
+| Tilted page with faint print | Stays when print and paper are less than about 100 grey levels apart; see below |
+| Print of 5 pt at 150 dpi, soft or noisy | Can stay |
+| Photograph of crumpled paper (`receipt-v2.png`, `receipt-v3.png`) | Stays |
+| Photograph or drawing without text | Nearly always stays. All of 60 wallpapers used to choose the limits did, and 122 of 123 others; one was **turned** by 10 degrees |
+| Tilted chart without text | Levelled, or stays, or is **turned to its curves** when many of them run parallel |
 
-OCR detection models (such as DBNet) operate best at normalized input dimensions where text height is typically 16 to 48 pixels. SIMD instructions (AVX2/AVX-512 on x86_64, NEON on ARM64/Apple Silicon) rescale multi-megapixel images in milliseconds with zero CPU bottlenecks.
+Near 45 degrees rows and columns cannot be told apart. Except for the fixtures and the photographs these pages were
+generated, not scanned; noise, blur and uneven light were added by calculation.
+
+**Faint print** gives no edges at the fixed thresholds of the edge detector (50 and 150). Of pages with print 50 grey levels
+from the paper none is levelled, at 80 levels 6 of 46 are. Thresholds taken from the range of grey levels in the picture
+levelled 43 of 48 and 39 of 46, and turned no level page; but they also turned 4 of 60 wallpapers without text by 10 degrees,
+whose range is as small as that of faded print. So the thresholds stay fixed. `ContrastFilter` before this filter helps a
+little with print that is 80 to 100 levels from the paper.
+
+### 3.3 Binarization (`oxipix`)
+
+`AdaptiveBinarizeFilter` gives black and white:
+
+- `adaptive(radius)` compares each pixel with the mean of the window around it (`adaptive_threshold`, equal to OpenCV's
+  `adaptiveThreshold` with `C = 2`), which removes shadows and lighting gradients. The radius is 1 to 1023; anything else is an
+  error. Beyond the border the window repeats the edge pixels.
+- `otsu()` uses one level for the whole page (`otsu_level`). A page of one single grey level comes out white.
+
+The native OCR engine reads the colour picture better than a binarized one, so binarization is for other uses.
+
+### 3.4 Resampling (`oxipix`)
+
+`SimdResizeFilter` equals OpenCV: an axis that shrinks averages the area under each new pixel (`resize_area`,
+`INTER_AREA`), so thin strokes fade evenly instead of vanishing, and an axis that grows is bilinear (`resize`, `INTER_LINEAR`).
 
 ### 3.5 Pixel buffers and `oxipix`
 
-`PageRasterBuffer` keeps wrapping `image::RgbaImage`. The planned migration to `oxipix::FrameBuffer` and an in-tree JPEG encoder was cancelled (DOC-1101..1104, see [DEV_STATUS.md](../DEV_STATUS.md)); JPEG crops use the `image` crate. `oxipix` is used for `mosaic`, `vectorize` and, with DOCULA-53, the image-processing kernels.
+`PageRasterBuffer` keeps wrapping `image::RgbaImage`. The planned migration to `oxipix::FrameBuffer` and an in-tree JPEG encoder was cancelled (DOC-1101..1104, see [DEV_STATUS.md](../DEV_STATUS.md)); JPEG crops use the `image` crate. `oxipix` is used for `mosaic`, `vectorize` and the image-processing kernels.
 
 ---
 

@@ -3,11 +3,12 @@
 use super::geometry::Quad;
 use super::inference_error;
 use crate::error::OcrError;
-use image::{RgbImage, imageops};
+use image::{GrayImage, Luma, RgbImage};
+use oxipix::imgproc::contours::{Retrieval, find_contours};
+use oxipix::imgproc::resize::{ResizeCompat, resize, resize_area};
 use rten::Model;
 use rten_imageproc::{
-    BoundingRect, IMAGENET_MEAN, IMAGENET_STD_DEV, Point, RetrievalMode, RotatedRect,
-    find_contours, min_area_rect,
+    BoundingRect, IMAGENET_MEAN, IMAGENET_STD_DEV, Point, RotatedRect, min_area_rect,
 };
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
@@ -43,6 +44,16 @@ impl SideLimits {
     }
 }
 
+/// Scales each axis by itself, like `SimdResizeFilter`: one that shrinks averages the pixels it replaces, one that
+/// grows is bilinear. A thin strip grows across while it shrinks along.
+fn scale_to(image: &RgbImage, width: u32, height: u32) -> RgbImage {
+    let small = resize_area(image, width.min(image.width()), height.min(image.height()));
+    if small.dimensions() == (width, height) {
+        return small;
+    }
+    resize(&small, width, height, ResizeCompat::Portable)
+}
+
 /// Finds the text regions of an image.
 pub(super) fn detect(
     model: &Model,
@@ -51,7 +62,7 @@ pub(super) fn detect(
 ) -> Result<Vec<Quad>, OcrError> {
     let (width, height) = image.dimensions();
     let (in_width, in_height) = limits.input_size(width, height);
-    let resized = imageops::resize(image, in_width, in_height, imageops::FilterType::Triangle);
+    let resized = scale_to(image, in_width, in_height);
     let shape = [1, 3, in_height as usize, in_width as usize];
     let input = NdTensor::<f32, 4>::from_fn(shape, |[_, c, y, x]| {
         // The network was trained on BGR images normalised with the RGB constants in this order.
@@ -72,12 +83,19 @@ pub(super) fn detect(
 
 /// Turns the probability map into quads in the coordinates of the original image.
 fn regions(probability: NdTensorView<f32, 2>, scale: (f32, f32)) -> Vec<Quad> {
-    let mask =
-        NdTensor::<bool, 2>::from_fn(probability.shape(), |at| probability[at] > PIXEL_THRESHOLD);
-    find_contours(mask.view(), RetrievalMode::External)
+    let [height, width] = probability.shape();
+    let mask = GrayImage::from_fn(width as u32, height as u32, |x, y| {
+        let is_text = probability[[y as usize, x as usize]] > PIXEL_THRESHOLD;
+        Luma([if is_text { u8::MAX } else { 0 }])
+    });
+    find_contours(&mask, Retrieval::External)
         .iter()
         .filter_map(|contour| {
-            let points: Vec<_> = contour.iter().map(|p| p.to_f32()).collect();
+            let points: Vec<_> = contour
+                .points
+                .iter()
+                .map(|&(x, y)| Point::from_yx(y as f32, x as f32))
+                .collect();
             let core = min_area_rect(&points)?;
             // Contour points are pixel centres, so the region is one pixel larger than their hull.
             let (w, h) = (core.width() + 1.0, core.height() + 1.0);
@@ -127,6 +145,30 @@ mod tests {
             max_long: 2560,
         };
         assert_eq!(limits.input_size(image.0, image.1), expected);
+    }
+
+    #[rstest]
+    #[case::long_strip((20, 400), (32, 100))]
+    #[case::wide_strip((400, 20), (100, 32))]
+    fn the_axis_that_shrinks_is_averaged(#[case] size: (u32, u32), #[case] target: (u32, u32)) {
+        // One dark line in four across the long side: every pixel of the result covers exactly one.
+        let image = RgbImage::from_fn(size.0, size.1, |x, y| {
+            let along = if size.0 > size.1 { x } else { y };
+            image::Rgb([if along % 4 == 0 { 0 } else { 200 }; 3])
+        });
+        let scaled = scale_to(&image, target.0, target.1);
+        assert_eq!(scaled.dimensions(), target);
+        assert!(scaled.pixels().all(|pixel| pixel.0 == [150; 3]));
+    }
+
+    #[test]
+    fn a_picture_that_grows_is_only_interpolated() {
+        let image = RgbImage::from_fn(30, 20, |x, y| image::Rgb([(x * 7 + y * 5) as u8; 3]));
+        assert_eq!(scale_to(&image, 30, 20), image);
+        assert_eq!(
+            scale_to(&image, 64, 32),
+            resize(&image, 64, 32, ResizeCompat::Portable)
+        );
     }
 
     /// A 40x100 probability map with one level bar of the given probability and thickness.

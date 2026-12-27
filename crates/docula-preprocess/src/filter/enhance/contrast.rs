@@ -3,8 +3,10 @@
 use crate::error::PreprocessError;
 use crate::filter::ImageFilter;
 use image::{GrayImage, RgbaImage};
+use oxipix::imgproc::arith::convert_scale;
 use oxipix::imgproc::sharpen::{laplacian_sharpen, unsharp_mask};
-use oxipix::mosaic::map_rgb_channels;
+use oxipix::imgproc::threshold::histogram;
+use oxipix::mosaic::{map_rgb_channels, rgba_to_luma_vec};
 
 use super::denoise::{MorphologyDenoiseConfig, apply_morphology};
 use super::denoise::{MorphologyOp, MorphologyShape};
@@ -49,6 +51,13 @@ pub(super) fn plane_op(
         Some(grey) => op(&grey).into_raw(),
         None => plane.to_vec(),
     }
+}
+
+/// Mean luminance of a picture, as a whole grey level.
+fn mean_luminance(img: &RgbaImage) -> f32 {
+    let levels = histogram(&rgba_to_luma_vec(img));
+    let total: u64 = (0u64..).zip(levels).map(|(l, n)| l * u64::from(n)).sum();
+    (total / (u64::from(img.width()) * u64::from(img.height())).max(1)) as f32
 }
 
 impl Default for ContrastFilter {
@@ -146,23 +155,13 @@ impl ImageFilter for ContrastFilter {
         }
 
         if (self.contrast_factor - 1.0).abs() > 1e-4 {
-            let mut total_lum = 0u64;
-            let count = (width as u64) * (height as u64);
-            for pixel in img.pixels() {
-                let lum = (0.299 * pixel[0] as f32
-                    + 0.587 * pixel[1] as f32
-                    + 0.114 * pixel[2] as f32) as u64;
-                total_lum += lum;
-            }
-            let mean_lum = (total_lum / count.max(1)) as f32;
-
-            for pixel in img.pixels_mut() {
-                for c in 0..3 {
-                    let val = pixel[c] as f32;
-                    let adjusted = mean_lum + (val - mean_lum) * self.contrast_factor;
-                    pixel[c] = adjusted.clamp(0.0, 255.0) as u8;
-                }
-            }
+            let mean = mean_luminance(img);
+            let shift = mean * (1.0 - self.contrast_factor);
+            map_rgb_channels(img, |_c, chan, w, h| {
+                plane_op(chan, w, h, |plane| {
+                    convert_scale(plane, self.contrast_factor, shift)
+                })
+            });
         }
 
         if let Some(unsharp_cfg) = self.unsharp_mask {

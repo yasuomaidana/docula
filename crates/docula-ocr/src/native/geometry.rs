@@ -1,7 +1,9 @@
 //! Four-cornered text regions in image pixels, and the crop that straightens one.
 
 use docula_core::BoundingBox;
-use image::{Rgb, RgbImage};
+use image::RgbImage;
+use oxipix::imgproc::resize::resize_area;
+use oxipix::imgproc::warp::remap;
 
 /// A point in image pixels, `(x, y)`.
 pub type PixelPoint = (f32, f32);
@@ -111,49 +113,32 @@ impl Quad {
         BoundingBox::from_coords_clamped(min.0 / w, min.1 / h, max.0 / w, max.1 / h)
     }
 
-    /// Resamples the quad into an upright strip. A target pixel averages up to 4x4 source samples, so
-    /// shrinking a large photograph does not alias thin strokes.
+    /// Resamples the quad into an upright strip. Up to 4x4 samples per target pixel are read and averaged, so
+    /// shrinking a large photograph does not alias thin strokes. Outside the image the nearest edge pixel counts.
     #[must_use]
     pub fn crop(&self, image: &RgbImage, width: u32, height: u32) -> RgbImage {
         let [tl, tr, br, bl] = self.0;
         let shrink = (self.height() / height as f32).max(self.width() / width as f32);
         let samples = (shrink.ceil() as u32).clamp(1, 4);
-        let offsets: Vec<f32> = (0..samples)
-            .map(|i| (i as f32 + 0.5) / samples as f32)
-            .collect();
-        RgbImage::from_fn(width, height, |x, y| {
-            let mut sum = [0.0f32; 3];
-            for dy in &offsets {
-                let v = (y as f32 + dy) / height as f32;
+        let (columns, rows) = (width * samples, height * samples);
+        let last = ((image.width() - 1) as f32, (image.height() - 1) as f32);
+        let positions: Vec<PixelPoint> = (0..rows)
+            .flat_map(|row| {
+                let v = (row as f32 + 0.5) / rows as f32;
                 let (left, right) = (between(tl, bl, v), between(tr, br, v));
-                for dx in &offsets {
-                    let p = between(left, right, (x as f32 + dx) / width as f32);
-                    let sample = bilinear(image, p.0 - 0.5, p.1 - 0.5);
-                    for (total, channel) in sum.iter_mut().zip(sample) {
-                        *total += channel;
-                    }
-                }
-            }
-            Rgb(sum.map(|total| (total / (samples * samples) as f32).round() as u8))
-        })
+                (0..columns).map(move |column| {
+                    let (x, y) = between(left, right, (column as f32 + 0.5) / columns as f32);
+                    ((x - 0.5).clamp(0.0, last.0), (y - 0.5).clamp(0.0, last.1))
+                })
+            })
+            .collect();
+        let strip = remap(image, &positions, (columns, rows));
+        if samples == 1 {
+            strip
+        } else {
+            resize_area(&strip, width, height)
+        }
     }
-}
-
-/// Colour at a fractional pixel position; positions outside the image take the nearest edge pixel.
-fn bilinear(image: &RgbImage, x: f32, y: f32) -> [f32; 3] {
-    let (width, height) = image.dimensions();
-    let x = x.clamp(0.0, (width - 1) as f32);
-    let y = y.clamp(0.0, (height - 1) as f32);
-    let (x0, y0) = (x as u32, y as u32);
-    let (x1, y1) = ((x0 + 1).min(width - 1), (y0 + 1).min(height - 1));
-    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let pixel = |x, y| image.get_pixel(x, y).0.map(f32::from);
-    let (a, b, c, d) = (pixel(x0, y0), pixel(x1, y0), pixel(x0, y1), pixel(x1, y1));
-    std::array::from_fn(|i| {
-        let top = a[i] + (b[i] - a[i]) * fx;
-        let bottom = c[i] + (d[i] - c[i]) * fx;
-        top + (bottom - top) * fy
-    })
 }
 
 #[cfg(test)]
@@ -212,12 +197,21 @@ mod tests {
         assert!((bbox.top_left.x - 0.3).abs() < 1e-6 && (bbox.bottom_right.y - 0.5).abs() < 1e-6);
     }
 
+    /// A region may reach over the edge of the page, where paper of the same shade is the best guess.
+    #[test]
+    fn crop_repeats_the_edge_of_the_image() {
+        let image = RgbImage::from_pixel(16, 16, image::Rgb([200, 190, 180]));
+        let quad = Quad([(-6.0, -4.0), (20.0, -4.0), (20.0, 20.0), (-6.0, 20.0)]);
+        let strip = quad.crop(&image, 13, 12);
+        assert!(strip.pixels().all(|p| p.0 == [200, 190, 180]));
+    }
+
     #[rstest]
     #[case::same_size(8, 8)]
     #[case::shrunk(4, 4)]
     fn crop_straightens_and_keeps_colours(#[case] width: u32, #[case] height: u32) {
         // Left half black, right half white, read through a quad covering the middle of the image.
-        let image = RgbImage::from_fn(16, 16, |x, _| Rgb([if x < 8 { 0 } else { 255 }; 3]));
+        let image = RgbImage::from_fn(16, 16, |x, _| image::Rgb([if x < 8 { 0 } else { 255 }; 3]));
         let quad = Quad([(4.0, 4.0), (12.0, 4.0), (12.0, 12.0), (4.0, 12.0)]);
         let strip = quad.crop(&image, width, height);
         assert_eq!(strip.dimensions(), (width, height));

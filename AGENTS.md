@@ -21,6 +21,7 @@ flowchart TD
         SM[Scrum Master Agent<br/>Goal & Test Alignment]
         Audit[AI Practices Auditor<br/>Meta-Skill Compliance]
         Arch[Design & Complexity Auditor<br/>Patterns & Cognitive Load]
+        Oxi[oxipix Enforcer<br/>Image Kernels Live in oxipix]
     end
 
     subgraph "Dependency & Evolution Management"
@@ -37,6 +38,7 @@ flowchart TD
     Orchestrator --> SM
     Orchestrator --> Audit
     Orchestrator --> Arch
+    Orchestrator --> Oxi
     Orchestrator --> CrateEng
     Orchestrator --> VersionEng
     Orchestrator --> Builder
@@ -48,6 +50,7 @@ flowchart TD
     Lifecycle -.-> SM
     Lifecycle -.-> Arch
     Builder -.-> Arch
+    Builder -.-> Oxi
     Tester -.-> SM
     CrateEng -.-> VersionEng
 ```
@@ -104,6 +107,11 @@ flowchart TD
 - **Role**: Authors, executes, and validates behavior-driven tests, property tests, and persistent layer integration tests.
 - **Persistent Layer Mandate**: For any storage, database, cold archive, or vector persistence component, integration tests **MUST** use [Testcontainers for Rust](https://rust.testcontainers.org) (`testcontainers`). Tests that mock persistent backends without real container verification are rejected.
 - **Primary Tools**: `cargo test`, `proptest`, `testcontainers` (https://rust.testcontainers.org).
+
+### 10. oxipix Enforcer (`oxipix-enforcer`)
+- **Role**: Keeps image processing out of `docula`. Every kernel (grey levels, thresholds, resizing, warps, filters, morphology, components, stitching) comes from [`oxipix`](https://github.com/yasuomaidana/oxipix). A kernel that is missing gets an oxipix issue and is implemented there, never substituted here.
+- **Governing Skill**: [oxipix-enforcer](.agents/skills/oxipix-enforcer/SKILL.md)
+- **Primary Tools**: `scripts/check-oxipix-usage.py` (run in CI), `scripts/oxipix-allowlist.toml`, the accuracy tests of `docula-ocr`.
 
 ---
 

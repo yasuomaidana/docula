@@ -1,11 +1,12 @@
 use docula_core::{BoundingBox, DocumentSource};
 use docula_preprocess::filter::{ClaheFilter, LensUndistortFilter};
-use docula_preprocess::{ImageFilter, PageRasterBuffer, PreprocessError};
+use docula_preprocess::{ImageFilter, PageRasterBuffer, PreprocessError, rgba_to_grayscale};
 use docula_vision_codes::OpticalCodeDetector;
-use image::{GrayImage, ImageFormat, Luma, RgbaImage};
+use image::{GrayImage, ImageFormat, RgbaImage};
 use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
 use oxipix::imgproc::contours::{Retrieval, bounding_rect, contour_area, find_contours};
 use oxipix::imgproc::hash::{dhash, phash};
+use oxipix::imgproc::threshold::threshold_binary;
 use oxipix::mosaic::unwarp_quad_rgba;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -278,24 +279,14 @@ impl MultiDocumentSegmenter {
 
     /// The picture as a mask: 255 where the luminance is above `luminance_threshold`.
     fn luminance_mask(&self, luma: &GrayImage) -> GrayImage {
-        let thresh = self.config.luminance_threshold;
-        GrayImage::from_fn(luma.width(), luma.height(), |x, y| {
-            Luma([if luma.get_pixel(x, y)[0] > thresh {
-                255
-            } else {
-                0
-            }])
-        })
+        threshold_binary(luma, self.config.luminance_threshold)
     }
 
     /// The bright regions of the picture without the specks, each with the share of its box that it fills as
     /// confidence. One of fewer than `min_area_px` pixels is too small. When all are, the outer contours of the
     /// mask are used instead: a bright frame has few pixels but encloses a document.
     fn detect_regions(&self, img: &RgbaImage, min_area_px: u32) -> (Vec<Region>, Labels) {
-        let luma = GrayImage::from_fn(img.width(), img.height(), |x, y| {
-            let p = img.get_pixel(x, y);
-            Luma([oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2])])
-        });
+        let luma = rgba_to_grayscale(img);
         let mask = self.luminance_mask(&luma);
         let (mut of_pixels, regions) = connected_components_with_stats(&mask, Connectivity::Eight);
         // Specks are no regions. On dark leather they must not look like something that lies there.

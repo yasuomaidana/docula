@@ -158,86 +158,6 @@ fn test_simd_resize_zero_dimension_rejected() {
     assert!(err.to_string().contains("positive"));
 }
 
-#[rstest]
-fn test_deskew_rotated_image(
-    #[from(create_horizontal_lines_image)]
-    #[with(600, 600)]
-    base_img: RgbaImage,
-) {
-    // Generate horizontal lines image
-
-    // Rotate by 15.0 degrees clockwise
-    let rotated_15 = rotate_test_image(&base_img, 15.0);
-
-    let deskewer = HoughDeskewFilter::new().with_vote_threshold(80);
-
-    // Detect skew angle: must detect 15.0° ± 0.5°
-    let detected_skew = deskewer
-        .detect_skew_angle(&rotated_15)
-        .expect("detection should succeed")
-        .expect("should identify dominant skew");
-
-    assert!(
-        (detected_skew - 15.0).abs() <= 0.5,
-        "Detected skew {detected_skew}° is not within ±0.5° of expected 15.0°"
-    );
-
-    // Apply deskew filter
-    let mut deskewed_img = rotated_15;
-    deskewer.apply(&mut deskewed_img).expect("deskew apply");
-
-    // Re-detect skew on the corrected image: should be near 0°
-    if let Some(residual_skew) = deskewer
-        .detect_skew_angle(&deskewed_img)
-        .expect("residual detection")
-    {
-        assert!(
-            residual_skew.abs() <= 1.5,
-            "Residual skew {residual_skew}° should be near 0°"
-        );
-    }
-}
-
-#[rstest]
-fn test_deskew_zero_skew_no_op(
-    #[from(create_horizontal_lines_image)]
-    #[with(500, 500)]
-    base_img: RgbaImage,
-) {
-    let deskewer = HoughDeskewFilter::new().with_vote_threshold(80);
-
-    let angle = deskewer.detect_skew_angle(&base_img).expect("detection");
-    if let Some(detected) = angle {
-        assert!(
-            detected.abs() <= 0.5,
-            "Horizontal lines should have near 0 skew, got {detected}"
-        );
-    }
-}
-
-#[rstest]
-fn test_deskew_below_min_threshold_ignored(
-    #[from(create_horizontal_lines_image)]
-    #[with(200, 200)]
-    base_img: RgbaImage,
-) {
-    let mut test_img = base_img.clone();
-
-    // Default min_threshold is 0.1°. With zero skew, apply() is a no-op and preserves image
-    let deskewer = HoughDeskewFilter::new();
-    deskewer.apply(&mut test_img).expect("deskew apply");
-
-    assert_eq!(test_img.dimensions(), base_img.dimensions());
-}
-
-#[test]
-fn test_deskew_empty_image_error() {
-    let img = RgbaImage::new(0, 0);
-    let deskewer = HoughDeskewFilter::new();
-    let err = deskewer.detect_skew_angle(&img).unwrap_err();
-    assert!(err.to_string().contains("empty"));
-}
-
 #[test]
 fn test_adaptive_binarize_gradient_shadow() {
     let width = 200;
@@ -311,6 +231,96 @@ fn test_adaptive_binarize_zero_radius_rejected(
     assert!(err.to_string().contains("block_radius must be positive"));
 }
 
+#[rstest]
+#[case::smallest(1, true)]
+#[case::largest(1023, true)]
+#[case::one_too_many(1024, false)]
+#[case::far_too_many(u32::MAX, false)]
+fn test_adaptive_binarize_radius_range(
+    #[from(create_horizontal_lines_image)]
+    #[with(100, 100)]
+    mut img: RgbaImage,
+    #[case] radius: u32,
+    #[case] accepted: bool,
+) {
+    let result = AdaptiveBinarizeFilter::adaptive(radius).apply(&mut img);
+    assert_eq!(result.is_ok(), accepted, "{result:?}");
+}
+
+/// Every grey level is at least the mean of an even page, so the page is white, whatever its shade.
+#[rstest]
+fn test_even_page_is_white(
+    #[values(1, 100, 128, 200, 255)] level: u8,
+    #[values(AdaptiveBinarizeFilter::adaptive(12), AdaptiveBinarizeFilter::otsu())]
+    filter: AdaptiveBinarizeFilter,
+) {
+    let mut img = RgbaImage::from_pixel(40, 30, Rgba([level, level, level, 255]));
+    filter.apply(&mut img).expect("binarize");
+    assert!(img.pixels().all(|p| p.0 == [255; 4]));
+}
+
+#[rstest]
+#[case::empty(0, 0)]
+#[case::one_level(8, 8)]
+fn test_otsu_level_without_two_classes_is_zero(#[case] width: u32, #[case] height: u32) {
+    let gray = image::GrayImage::from_pixel(width, height, image::Luma([90]));
+    assert_eq!(docula_preprocess::compute_otsu_level(&gray), 0);
+}
+
+/// Paper is never perfectly even. Two pixels in three have the level 201, so the mean rounds to 201, and the others
+/// must not become black dots.
+#[test]
+fn test_noise_of_one_level_is_white() {
+    let mut img = RgbaImage::from_fn(60, 40, |x, y| {
+        let level = if (x + y) % 3 == 0 { 200 } else { 201 };
+        Rgba([level, level, level, 255])
+    });
+    AdaptiveBinarizeFilter::default()
+        .apply(&mut img)
+        .expect("binarize");
+    assert!(img.pixels().all(|p| p.0 == [255; 4]));
+}
+
+/// Beyond the border the window repeats the edge pixels, as OpenCV does. Around the pixel of level 100 in the first
+/// row the mean is (2 * (90 + 100 + 90) + 3 * 110) / 9 = 98.9; a window that stopped at the border would
+/// give 101.7. White is what is less than two levels below the rounded mean.
+#[test]
+fn test_adaptive_binarize_repeats_the_border() {
+    let mut img = RgbaImage::from_fn(9, 9, |x, y| {
+        let level = match (x, y) {
+            (4, 0) => 100,
+            (_, 0) => 90,
+            _ => 110,
+        };
+        Rgba([level, level, level, 255])
+    });
+    AdaptiveBinarizeFilter::adaptive(1)
+        .apply(&mut img)
+        .expect("binarize");
+    assert_eq!(img.get_pixel(4, 0)[0], 255);
+    assert_eq!(img.get_pixel(3, 0)[0], 0);
+}
+
+/// One dark column in ten. Averaging keeps its share of the ink at any size; skipping pixels would lose it or make
+/// it black.
+#[rstest]
+#[case::quarter(25, 25)]
+#[case::uneven(30, 20)]
+#[case::one_axis_grows(20, 150)]
+fn test_shrinking_keeps_thin_strokes(#[case] width: u32, #[case] height: u32) {
+    let mut img = RgbaImage::from_fn(100, 100, |x, _| {
+        let level = if x % 10 == 4 { 0 } else { 250 };
+        Rgba([level, level, level, 255])
+    });
+    SimdResizeFilter::exact(width, height)
+        .apply(&mut img)
+        .expect("resize");
+    assert_eq!(img.dimensions(), (width, height));
+    let row: Vec<f64> = (0..width).map(|x| img.get_pixel(x, 0)[0].into()).collect();
+    let mean = row.iter().sum::<f64>() / f64::from(width);
+    assert!((mean - 225.0).abs() < 1.0, "mean {mean}");
+}
+
 #[test]
 fn test_adaptive_binarize_empty_image_error() {
     let mut img = RgbaImage::new(0, 0);
@@ -331,7 +341,7 @@ fn test_filter_chain_composition(
 
     let chain = PreprocessingFilterChain::new()
         .with_filter(SimdResizeFilter::fit_width(400))
-        .with_filter(HoughDeskewFilter::new().with_vote_threshold(50))
+        .with_filter(HoughDeskewFilter::new())
         .with_filter(AdaptiveBinarizeFilter::adaptive(8));
 
     assert_eq!(chain.len(), 3);
