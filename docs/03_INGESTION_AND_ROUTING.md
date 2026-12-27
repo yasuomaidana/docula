@@ -159,6 +159,9 @@ text and graphics state of the PDF:
   macOS and with crates need up to 11 KB. The pipeline checks a PDF this way before it renders it. `render_or_load_source`,
   `merge_document_source` and `segment_multi_document_source` only render, and `pdf_oxide` has no such limit: a file of 41 KB took
   2 GB there. Use the router first for files from strangers.
+  Two ways around the limit are left, both inside `lopdf`: it unpacks an object stream again for each stream whose `/Length` is in it
+  (a file of 13 KB took 5 seconds of CPU time and 2.3 GB), and it unpacks all object streams of an encrypted file before docula can add them up.
+  Limit the memory of the process where that matters.
 - **Bold text made by painting each character twice** is read once: the same character at most 0.08 of the font size from the one before it.
   Digits that lie further on top of each other, or are different, are marked.
 
