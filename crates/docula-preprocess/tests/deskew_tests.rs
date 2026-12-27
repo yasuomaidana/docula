@@ -273,6 +273,24 @@ fn tilted_columns_are_levelled(
     assert_levelled(&columns_page(columns, 3.0), degrees);
 }
 
+/// A till receipt is too narrow for columns, and a part of it holds only a few letters of each row.
+#[rstest]
+fn a_short_receipt_is_levelled(
+    #[values(4, 6, 10)] lines: u32,
+    #[values(1.5, -4.0, 12.0)] degrees: f32,
+) {
+    let mut page = RgbaImage::from_pixel(400, 150 + 30 * lines, WHITE);
+    write_lines(
+        &mut page,
+        150,
+        (24.0, 30.0),
+        lines,
+        16,
+        &mut random_numbers(),
+    );
+    assert_levelled(&page, degrees);
+}
+
 /// The stamp holds more print than the page and has a direction of its own.
 #[rstest]
 fn a_slanted_stamp_does_not_turn_a_level_page(

@@ -31,6 +31,9 @@ const LEVEL_SHARE: f64 = 0.97;
 /// The rows are looked for in this many upright strips of the page. On a page with columns a slightly slanted line can join
 /// a row of one column with the next row of another; it would count more than both, but no strip holds much of it.
 const STRIPS: u32 = 3;
+/// A page narrower than this many pixels per strip, such as a till receipt, gets fewer of them: a strip that holds only a
+/// few letters of each row shows no direction.
+const STRIP_WIDTH: u32 = 250;
 /// A tilt beyond [`NEAR_LEVEL`] is not believed when level itself stands out from the tilts around it by this factor.
 const LEVEL_SHOWS: f64 = 1.02;
 /// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
@@ -172,12 +175,13 @@ fn gathering(edges: &GrayImage, level: f64) -> Result<Vec<(f32, u64)>, LineError
     hough_sharpness(edges, &params)
 }
 
-/// [`gathering`] of the rows in each of [`STRIPS`] upright strips of the page, added up.
+/// [`gathering`] of the rows in each upright strip of the page, added up.
 fn gathering_in_strips(edges: &GrayImage) -> Result<Vec<u64>, LineError> {
     let (width, height) = edges.dimensions();
+    let strips = (width / STRIP_WIDTH).clamp(1, STRIPS);
     let mut sums = vec![0; 2 * LEVEL];
-    for strip in 0..STRIPS {
-        let (left, right) = (width * strip / STRIPS, width * (strip + 1) / STRIPS);
+    for strip in 0..strips {
+        let (left, right) = (width * strip / strips, width * (strip + 1) / strips);
         let part = crop_imm(edges, left, 0, right - left, height).to_image();
         for (sum, (_, more)) in sums.iter_mut().zip(gathering(&part, 90.0)?) {
             *sum += more;
