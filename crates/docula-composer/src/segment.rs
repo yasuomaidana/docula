@@ -80,6 +80,17 @@ impl Default for SegmentationConfig {
 }
 
 /// Engine for detecting, isolating, perspective-rectifying, and fingerprinting multiple sub-documents.
+///
+/// It looks for bright paper on a dark ground. What to expect:
+/// - **Dark table, or a dark mat, folder or tray on any table:** each receipt is a document. The table can be of wood or
+///   stone, have a patterned cloth or lie in dim light, if the dark ground is seen around the receipts and the text of one
+///   of them is legible.
+/// - **Straight on light or medium wood, stone or a bright cloth:** the receipts and the table are one document.
+/// - **A table with dark stripes, joints or deep shadows:** pieces of it can be returned as documents without text.
+/// - **Dim light:** paper has to be brighter than [`SegmentationConfig::luminance_threshold`]. What is darker is neither
+///   found nor counted.
+///
+/// A photo works best with the receipts flat and apart on something plain and dark, in good light.
 #[derive(Clone, Debug)]
 pub struct MultiDocumentSegmenter {
     config: SegmentationConfig,

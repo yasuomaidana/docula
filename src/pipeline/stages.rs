@@ -112,18 +112,26 @@ impl DoculaPipeline {
     /// Regions are dropped by size and shape (see [`SegmentationConfig`]), and only the 32 largest are kept.
     /// [`BatchExtraction::dropped`] says how many were dropped and why.
     ///
-    /// Documents are bright regions with something dark between them, so lay them apart on a dark ground:
+    /// **How to take a photo that works:** lay the receipts flat on something plain and dark, such as a black folder or a
+    /// dark table, with a finger's width of it around each one, and switch on the light. No receipt touches another one
+    /// or reaches over the edge of the folder.
+    ///
+    /// Documents are bright regions with something dark between them:
     /// - Receipts that touch or overlap are one document, unless a dark line, such as a shadow, separates them.
-    /// - Receipts on a bright table or sheet of paper are one document together with it. This is also so if each has a
-    ///   dark outline, because boxes printed on a form look the same.
-    /// - Receipts on a dark mat on a bright table are documents of their own, if the mat is seen around them by more than
-    ///   1 % of the picture (the square root of its pixels) and the table is bare. A table that fills the picture is
-    ///   counted in [`BatchExtraction::dropped`]. One that does not is a document too, and the receipts on it are read
-    ///   twice. A table with 20 or more small dark things on it, such as a dotted cloth, looks like a printed page and is
-    ///   one document with all that lies on it.
-    /// - Boxes and tables printed on a page belong to it. If the page has hardly any print outside of them, such as a
-    ///   blank form, this holds only for lines up to 1 % of the picture, on at least two sides of each table. With wider
-    ///   ones the cells are documents. So is a bright field in a dark band that runs up to the edge of the page.
+    /// - Receipts straight on a table of light or medium wood or stone, on a bright cloth or on a sheet of paper are one
+    ///   document together with it. This is also so if each has a dark outline, because boxes printed on a form look the
+    ///   same.
+    /// - Receipts on a dark mat, folder or tray are documents of their own, on a plain table as well as on wood, stone or a
+    ///   patterned cloth and in dim light. The mat has to be seen around them by more than 1 % of the picture (the square
+    ///   root of its pixels), and on a table that is not plain, one receipt on it needs a few lines of legible text. Else
+    ///   all is one document. A receipt that lies beside the mat, or half on it, is left out with the table.
+    /// - A table that fills the picture is counted in [`BatchExtraction::dropped`]. One that does not is a document too,
+    ///   and the receipts on it are read twice. Dark stripes, joints between boards, strong grain or a deep shadow can
+    ///   cut a table into pieces; the larger ones are returned as documents without text.
+    /// - Boxes and tables printed on a page belong to it. An exception is a field with a block of text, higher than 9 % of
+    ///   the picture (four or five lines), in a dark band wider than 1 %: it looks like a receipt on a mat, and is read
+    ///   twice. If the page has hardly any print outside of its boxes, boxes with such wide lines are documents too,
+    ///   except for flat rows without text. So is a bright field in a dark band that runs up to the edge of the page.
     pub async fn segment_and_extract_batch<T>(
         &self,
         source: &DocumentSource,
