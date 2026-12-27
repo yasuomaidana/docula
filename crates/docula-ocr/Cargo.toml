@@ -9,6 +9,8 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["ocr", "text-recognition", "document", "layout"]
 categories = ["computer-vision", "multimedia::images", "text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [features]
 default = ["ocr-latin", "region-detector"]

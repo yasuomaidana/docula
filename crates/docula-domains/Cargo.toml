@@ -9,6 +9,8 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["invoice", "receipt", "document", "schema", "validation"]
 categories = ["text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [dependencies]
 docula-core = { workspace = true, optional = true }

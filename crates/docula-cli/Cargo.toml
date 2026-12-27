@@ -9,6 +9,8 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["ocr", "document", "invoice", "receipt", "cli"]
 categories = ["command-line-utilities", "text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [[bin]]
 name = "docula"
