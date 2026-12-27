@@ -44,6 +44,16 @@ impl SideLimits {
     }
 }
 
+/// Scales each axis by itself, like `SimdResizeFilter`: one that shrinks averages the pixels it replaces, one that
+/// grows is bilinear. A thin strip grows across while it shrinks along.
+fn scale_to(image: &RgbImage, width: u32, height: u32) -> RgbImage {
+    let small = resize_area(image, width.min(image.width()), height.min(image.height()));
+    if small.dimensions() == (width, height) {
+        return small;
+    }
+    resize(&small, width, height, ResizeCompat::Portable)
+}
+
 /// Finds the text regions of an image.
 pub(super) fn detect(
     model: &Model,
@@ -52,11 +62,7 @@ pub(super) fn detect(
 ) -> Result<Vec<Quad>, OcrError> {
     let (width, height) = image.dimensions();
     let (in_width, in_height) = limits.input_size(width, height);
-    let resized = if in_width <= width && in_height <= height {
-        resize_area(image, in_width, in_height)
-    } else {
-        resize(image, in_width, in_height, ResizeCompat::Portable)
-    };
+    let resized = scale_to(image, in_width, in_height);
     let shape = [1, 3, in_height as usize, in_width as usize];
     let input = NdTensor::<f32, 4>::from_fn(shape, |[_, c, y, x]| {
         // The network was trained on BGR images normalised with the RGB constants in this order.
@@ -139,6 +145,30 @@ mod tests {
             max_long: 2560,
         };
         assert_eq!(limits.input_size(image.0, image.1), expected);
+    }
+
+    #[rstest]
+    #[case::long_strip((20, 400), (32, 100))]
+    #[case::wide_strip((400, 20), (100, 32))]
+    fn the_axis_that_shrinks_is_averaged(#[case] size: (u32, u32), #[case] target: (u32, u32)) {
+        // One dark line in four across the long side: every pixel of the result covers exactly one.
+        let image = RgbImage::from_fn(size.0, size.1, |x, y| {
+            let along = if size.0 > size.1 { x } else { y };
+            image::Rgb([if along % 4 == 0 { 0 } else { 200 }; 3])
+        });
+        let scaled = scale_to(&image, target.0, target.1);
+        assert_eq!(scaled.dimensions(), target);
+        assert!(scaled.pixels().all(|pixel| pixel.0 == [150; 3]));
+    }
+
+    #[test]
+    fn a_picture_that_grows_is_only_interpolated() {
+        let image = RgbImage::from_fn(30, 20, |x, y| image::Rgb([(x * 7 + y * 5) as u8; 3]));
+        assert_eq!(scale_to(&image, 30, 20), image);
+        assert_eq!(
+            scale_to(&image, 64, 32),
+            resize(&image, 64, 32, ResizeCompat::Portable)
+        );
     }
 
     /// A 40x100 probability map with one level bar of the given probability and thickness.
