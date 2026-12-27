@@ -138,6 +138,8 @@ impl OcrPage {
     /// middle axis. The boxes no longer point at the pixels of the image; use [`OcrPage::spans`] for those,
     /// which come in the same order.
     ///
+    /// The box of text on its side stays higher than wide, and such text says nothing about the tilt.
+    ///
     /// Crumpled or curled paper can still leave a column up to a row off, because its rows do not follow the
     /// tilt of the text.
     #[must_use]
@@ -148,7 +150,10 @@ impl OcrPage {
             .map(|line| {
                 let (x, y) = line.quad.center();
                 let level = y - self.tilt_around(line) * (x - width / 2.0);
-                let (half_w, half_h) = (line.quad.width() / 2.0, line.quad.height() / 2.0);
+                let (mut half_w, mut half_h) = (line.quad.width() / 2.0, line.quad.height() / 2.0);
+                if line.quad.is_sideways() {
+                    std::mem::swap(&mut half_w, &mut half_h);
+                }
                 let bbox = BoundingBox::from_coords_clamped(
                     (x - half_w) / width,
                     (level - half_h) / height,
@@ -164,7 +169,8 @@ impl OcrPage {
     /// better than a two-digit number.
     fn tilt_around(&self, line: &OcrLine) -> f32 {
         let y = line.quad.center().1;
-        let mut near: Vec<&Quad> = self.lines.iter().map(|other| &other.quad).collect();
+        let quads = self.lines.iter().map(|other| &other.quad);
+        let mut near: Vec<&Quad> = quads.filter(|quad| !quad.is_sideways()).collect();
         near.sort_by(|a, b| {
             (a.center().1 - y)
                 .abs()
@@ -220,6 +226,27 @@ mod tests {
             (x - dx, y - dy + 8.0),
         ]);
         OcrLine::from_glyphs(&glyphs(text, &vec![0.9; text.len()]), quad).expect("text")
+    }
+
+    #[test]
+    fn levelling_leaves_text_on_its_side_upright_in_its_box() {
+        let side = line("Original", 350.0, 200.0, 120.0, 0.0);
+        // Read upwards: 16 pixels wide and 120 high.
+        let corners = Quad([
+            (342.0, 140.0),
+            (358.0, 140.0),
+            (358.0, 260.0),
+            (342.0, 260.0),
+        ]);
+        let quad = corners.turned();
+        let side = OcrLine { quad, ..side };
+        let page = OcrPage::new(vec![line("milk", 50.0, 200.0, 40.0, 0.0), side], (400, 400));
+        let spans = page.level_spans();
+        let of_side = spans.iter().find(|span| span.text == "Original");
+        let bbox = of_side.expect("span").bbox;
+        assert!((bbox.width() * 400.0 - 16.0).abs() < 0.1);
+        assert!((bbox.height() * 400.0 - 120.0).abs() < 0.1);
+        assert!((bbox.centroid().y * 400.0 - 200.0).abs() < 0.1);
     }
 
     #[test]

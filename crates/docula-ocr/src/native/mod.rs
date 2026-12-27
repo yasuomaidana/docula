@@ -26,6 +26,7 @@ mod geometry;
 mod models;
 mod page;
 mod recognize;
+mod sizes;
 
 pub use geometry::{PixelPoint, Quad};
 pub use models::{ALPHABET, DETECTOR, MODEL_DIR_VARIABLE, ModelFile, ModelStore, RECOGNIZER};
@@ -38,9 +39,12 @@ use docula_core::SpatialSpan;
 use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use recognize::Glyph;
 use rten::Model;
+use sizes::Sizes;
 
 /// Regions this much taller than wide may hold a line on its side, so those readings are tried too.
 const UPRIGHT_RATIO: f32 = 1.5;
+/// Text read upside down has a lower mean score than this.
+const CLEAR: f32 = 0.9;
 
 fn inference_error(error: impl std::fmt::Display) -> OcrError {
     OcrError::InferenceFailure(error.to_string())
@@ -99,13 +103,42 @@ impl NativeOcrEngine {
         }
         let (mut lines, mut blanks) = (Vec::new(), Vec::new());
         for quad in detect::detect(&self.detector, image, self.limits)? {
-            let (glyphs, quad) = self.read_region(image, quad)?;
-            match OcrLine::from_glyphs(&glyphs, quad) {
-                Some(line) => lines.push(line),
-                None => blanks.push(quad),
+            for (glyphs, quad) in self.read_parts(image, quad)? {
+                match OcrLine::from_glyphs(&glyphs, quad) {
+                    Some(line) => lines.push(line),
+                    None => blanks.push(quad),
+                }
             }
         }
         Ok((OcrPage::new(lines, (width, height)), blanks))
+    }
+
+    /// Reads a region. If digits of two sizes touch in it, each part is read on its own, because the network does not
+    /// see that the "99" of "$1" and a raised "99" are cents. When that is not possible the line gets the score 0.
+    fn read_parts(
+        &self,
+        image: &RgbImage,
+        quad: Quad,
+    ) -> Result<Vec<(Vec<Glyph>, Quad)>, OcrError> {
+        let (mut glyphs, quad) = self.read_region(image, quad)?;
+        let mut parts = Vec::new();
+        match sizes::measure(image, &quad, &glyphs) {
+            Sizes::One => return Ok(vec![(glyphs, quad)]),
+            Sizes::Unclear => {}
+            Sizes::Several(quads) => {
+                for part in quads {
+                    let read = recognize::read(&self.recognizer, &self.alphabet, image, &part)?;
+                    parts.push((read, part));
+                }
+            }
+        }
+        if !parts.is_empty() && holds_all(&parts, &glyphs) {
+            return Ok(parts);
+        }
+        for glyph in &mut glyphs {
+            glyph.score = 0.0;
+        }
+        Ok(vec![(glyphs, quad)])
     }
 
     fn read_region(&self, image: &RgbImage, quad: Quad) -> Result<(Vec<Glyph>, Quad), OcrError> {
@@ -115,17 +148,44 @@ impl NativeOcrEngine {
             return Ok((glyphs, quad));
         }
         // A tall region is a narrow character, or a line on its side: usually one that runs upwards, so that
-        // is tried first. If the region leans the other way it can also be a line that goes down steeply to the
-        // right, so that is tried too.
+        // is tried first. If the region leans the other way, or that gives no clear text, it can also be a line that goes
+        // down, so that is tried too.
         let mut best = (glyphs, quad);
-        let down = (quad.slope() < 0.0).then(|| quad.turned_down());
-        for turned in std::iter::once(quad.turned()).chain(down) {
+        for turned in [quad.turned(), quad.turned_down()] {
+            let is_down = turned == quad.turned_down();
+            if is_down && quad.slope() >= 0.0 && page::mean(&best.0) >= CLEAR {
+                break;
+            }
             let other = read(&turned)?;
             if is_better_on_its_side(&other, &best.0) {
                 best = (other, turned);
             }
         }
         Ok(best)
+    }
+}
+
+/// Whether every part gave text and nothing is missing that was read of the whole line.
+fn holds_all(parts: &[(Vec<Glyph>, Quad)], line: &[Glyph]) -> bool {
+    let printed = |glyph: &&Glyph| !glyph.text.trim().is_empty();
+    let mut read = parts.iter().flat_map(|(glyphs, _)| glyphs).filter(printed);
+    let is_whole = line
+        .iter()
+        .filter(printed)
+        .all(|glyph| read.any(|other| other.text == upright_digit(&glyph.text)));
+    is_whole
+        && parts
+            .iter()
+            .all(|(glyphs, _)| glyphs.iter().any(|glyph| printed(&glyph)))
+}
+
+/// "2" for "²": the network can read a small raised digit either way.
+fn upright_digit(text: &str) -> &str {
+    match text {
+        "¹" => "1",
+        "²" => "2",
+        "³" => "3",
+        _ => text,
     }
 }
 
