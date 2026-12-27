@@ -15,8 +15,10 @@ pub struct PageInspection {
     pub has_valid_text: bool,
     /// Whether any font has a missing, corrupt, or unparsable `/ToUnicode` stream.
     pub is_tounicode_corrupted: bool,
-    /// Whether the page contains embedded raster image XObjects.
+    /// Whether the page contains embedded raster images.
     pub has_images: bool,
+    /// Whether the page has an image and invisible text: a scan with the text layer of some OCR software.
+    pub is_searchable_scan: bool,
     /// Extracted spatial text spans for born-digital routing.
     pub spatial_spans: Vec<SpatialSpan>,
 }
@@ -46,8 +48,12 @@ impl PdfInspector {
         // 1. Inspect Fonts and /ToUnicode mapping streams
         let is_tounicode_corrupted = Self::evaluate_page_fonts(doc, page_dict, page_id);
 
-        // 2. Inspect embedded XObject Images
-        let has_images = Self::inspect_embedded_images(doc, page_dict);
+        // 2. Inspect embedded images, and text that is there but not shown
+        let content = Content::decode(&doc.get_page_content(page_id))
+            .unwrap_or_else(|_| Content { operations: vec![] });
+        let has_images = Self::inspect_embedded_images(doc, page_id)
+            || content.operations.iter().any(|op| op.operator == "BI");
+        let is_searchable_scan = has_images && Self::has_invisible_text(&content);
 
         // 3. Extract digital text and check text quality
         let (has_valid_text, extracted_text) =
@@ -66,6 +72,7 @@ impl PdfInspector {
             has_valid_text,
             is_tounicode_corrupted,
             has_images,
+            is_searchable_scan,
             spatial_spans,
         })
     }
@@ -146,25 +153,56 @@ impl PdfInspector {
         doc.dereference(entry).ok()?.1.as_dict().ok()
     }
 
-    /// Inspects whether the page references any `/XObject` with subtype `/Image`.
-    fn inspect_embedded_images(doc: &Document, page_dict: &lopdf::Dictionary) -> bool {
-        let Some(resources_dict) = Self::dictionary_entry(doc, page_dict, b"Resources") else {
+    /// Whether the resources of the page, its own or inherited ones, hold an `/XObject` of subtype `/Image`.
+    fn inspect_embedded_images(doc: &Document, page_id: ObjectId) -> bool {
+        let Ok((own, inherited)) = doc.get_page_resources(page_id) else {
             return false;
         };
-        let Some(xobject_dict) = Self::dictionary_entry(doc, resources_dict, b"XObject") else {
-            return false;
-        };
+        let inherited = inherited
+            .into_iter()
+            .filter_map(|id| doc.get_dictionary(id).ok());
+        own.into_iter()
+            .chain(inherited)
+            .any(|resources| Self::resources_hold_image(doc, resources, 4))
+    }
 
-        for (_key, val) in xobject_dict.iter() {
-            if let Ok((_, obj)) = doc.dereference(val)
-                && let Ok(dict) = obj.as_dict()
-                && let Ok(subtype) = dict.get(b"Subtype").and_then(Object::as_name)
-                && subtype == b"Image"
-            {
-                return true;
+    /// Looks for an image in `resources` and in the forms they name, `depth` levels down.
+    fn resources_hold_image(doc: &Document, resources: &lopdf::Dictionary, depth: u8) -> bool {
+        let Some(xobjects) = Self::dictionary_entry(doc, resources, b"XObject") else {
+            return false;
+        };
+        xobjects.iter().any(|(_, value)| {
+            let Ok(Object::Stream(stream)) = doc.dereference(value).map(|(_, object)| object)
+            else {
+                return false;
+            };
+            match stream.dict.get(b"Subtype").and_then(Object::as_name) {
+                Ok(b"Image") => true,
+                Ok(b"Form") if depth > 0 => Self::dictionary_entry(doc, &stream.dict, b"Resources")
+                    .is_some_and(|inner| Self::resources_hold_image(doc, inner, depth - 1)),
+                _ => false,
+            }
+        })
+    }
+
+    /// Whether text is written in rendering mode 3, neither filled nor stroked. The mode is part of the
+    /// graphics state that `q` saves and `Q` restores.
+    fn has_invisible_text(content: &Content) -> bool {
+        const INVISIBLE: f32 = 3.0;
+        let mut mode = 0.0;
+        let mut saved = Vec::new();
+        for op in &content.operations {
+            match op.operator.as_str() {
+                "q" => saved.push(mode),
+                "Q" => mode = saved.pop().unwrap_or(0.0),
+                "Tr" => {
+                    let operand = op.operands.first();
+                    mode = operand.and_then(|o| o.as_float().ok()).unwrap_or(0.0);
+                }
+                "Tj" | "TJ" | "'" | "\"" if mode == INVISIBLE => return true,
+                _ => {}
             }
         }
-
         false
     }
 

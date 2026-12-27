@@ -128,6 +128,7 @@ impl DocumentRouter {
                 PageRoute::BornDigital {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,
+                    is_searchable_scan: inspection.is_searchable_scan,
                 }
             } else {
                 PageRoute::NeedsOcr {
