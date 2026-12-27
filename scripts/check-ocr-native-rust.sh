@@ -14,7 +14,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 if [ $# -eq 3 ]; then
   cp "$1" "$tmp/tree"; cp "$2" "$tmp/links"; cp "$3" "$tmp/dirs"
 else
-  cargo tree --locked -p "$package" --no-default-features --features "$feature" \
+  cargo tree --color never --locked -p "$package" --no-default-features --features "$feature" \
     --edges normal,build --target all --prefix none --format '{p}' > "$tmp/raw"
   sed 's/ (\*)$//' "$tmp/raw" | sort -u > "$tmp/tree"
   # Packages that declare `links`, i.e. a native library, and the directory of every package.
