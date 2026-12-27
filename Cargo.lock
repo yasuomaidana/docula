@@ -3927,7 +3927,7 @@ dependencies = [
 [[package]]
 name = "oxipix"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "image",
  "oxipix-gpu",
@@ -3939,7 +3939,7 @@ dependencies = [
 [[package]]
 name = "oxipix-core"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "image",
 ]
@@ -3947,7 +3947,7 @@ dependencies = [
 [[package]]
 name = "oxipix-gpu"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "bytemuck",
  "futures-channel",
@@ -3961,7 +3961,7 @@ dependencies = [
 [[package]]
 name = "oxipix-imgproc"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "image",
  "num-complex",
@@ -3973,7 +3973,7 @@ dependencies = [
 [[package]]
 name = "oxipix-mosaic"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "image",
  "oxipix-core",
@@ -3984,7 +3984,7 @@ dependencies = [
 [[package]]
 name = "oxipix-vectorize"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=f6eac6cf0eb80baeec009a2b13febad0cc000949#f6eac6cf0eb80baeec009a2b13febad0cc000949"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=0a2ee45101242eb65c57bdcbb9c88566ddf72d5d#0a2ee45101242eb65c57bdcbb9c88566ddf72d5d"
 dependencies = [
  "image",
  "oxipix-core",
