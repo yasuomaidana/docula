@@ -152,6 +152,15 @@ text and graphics state of the PDF:
   of its streams that are no pictures, where a unit is a byte to parse, an operator or an entry of a table and a character counts for four.
   A content stream may have 300,000 words and four for every packed byte, because the parser needs much memory for each.
   A page has at most 20,000 spans. What is beyond that is not read, and its page is marked.
+- **Object streams** hold packed fonts, pages and links and are unpacked when the file is loaded. Together they may unpack to 4 MB
+  (`RouterConfig::max_unpacked_objects`) and 16 bytes more for each packed byte, with a similar limit for words. A file with more is
+  refused with `IngestError::UnpacksTooLarge`, and one with a broken object stream with `ParseError`, because pages could be
+  missing. A generated file of 6000 pages with links needs 5.4 MB, 8 for each packed byte, and may use 15 MB; the PDFs that come with
+  macOS and with crates need up to 11 KB. The pipeline checks a PDF this way before it renders it. `render_or_load_source`,
+  `merge_document_source` and `segment_multi_document_source` only render, and `pdf_oxide` has no such limit: a file of 41 KB took
+  2 GB there. Use the router first for files from strangers.
+- **Bold text made by painting each character twice** is read once: the same character at most 0.08 of the font size from the one before it.
+  Digits that lie further on top of each other, or are different, are marked.
 
 Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. A raised or lowered part of a number
 ("12" with small "50" above the line) is a span of its own and comes out as "12 50". Form fields and annotations are not read.
