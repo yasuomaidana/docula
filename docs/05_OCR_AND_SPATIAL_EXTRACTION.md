@@ -168,12 +168,22 @@ could either read more or be wrong, it reads less:
   label is not understood (`$ 1 234.50`, `- 5.00`, `-EUR 5,00`, `-TOTAL | 5.00`). Amounts need exactly two decimals, and
   groups of digits are not joined. Labels of a total are known phrases (`TOTAL A PAGAR`, `IMPORTE TOTAL`, `TOTAL M.N.`).
 - **A row without a readable amount, outside the items,** is unparsed when it holds a digit, or a sign or a currency beside a
-  cell, unless each number is recognised: date, time (with a label, a date, seconds or "pm"), phone, the number of a receipt, shop,
-  till, table, pump, customer, waiter, server or authorisation or of guests behind its label, tax number, card ending, address, web or mail address, number of articles,
-  tax rate, a period of days, amount in words, bar code. There is no list of damaged forms. On a row
-  that names money (a total, payment, tip, service, discount, voucher or balance: `Propina mesero | 50`) such a label, an
-  address or a card mask explains nothing; only a count (`TOTAL ARTICULOS 3`) and the ending of a card beside the name of a
-  card do. The price is that unknown footers with a number (`Unidad 4`) go to a person.
+  cell, unless each number is recognised. There is no list of damaged forms. Recognised are:
+  - by their form: date, time (with a label, a date, seconds or "pm"), phone, tax number, web or mail address, tax rate, a
+    period of days, amount in words;
+  - behind a label: the number of a receipt, shop, till, table, pump, customer, waiter, server or authorisation, the
+    number of guests or articles; also a bar code. The label counts only at the start of the row, or directly behind
+    something recognised or a word such as "No." (`Ticket: 004512 Caja: 05`). In `Consumo mesa | 450` the number may be
+    the amount. Exceptions: a label with `#` in a column of its own (`BILL TO | INVOICE # | US-001`), and
+    `Bar | Tisch 7`;
+  - an address: a street, a postcode, or a quarter directly behind the number. Without "No." that number needs three digits
+    (`EDISON 1235 NTE`), so `Queso 45 Centro` goes to a person, but `Queso 450 Centro` cannot be told from an address;
+  - the ending of a card, beside the name of a card or in groups (`XXXX XXXX XXXX 1234`), when every other word of the
+    row belongs to a card payment.
+
+  On a row that names money (`Mesa 45 | Total`, `Flete 150 Centro`) neither a label nor an address explains a number; only
+  the count in `TOTAL ARTICULOS 3` does. The price is that unknown footers with a number (`Unidad 4`,
+  `Server: Dana | Table 12`) go to a person.
 - **A name that ends in a number** (`Refresco 600 | 18.00`) is an item only when the items make the total, whatever else
   is unknown on the receipt.
 - **Quantities** need a times sign (`2 x Pan`) or a unit price that multiplies to the amount within half a cent.
@@ -202,8 +212,8 @@ even be one of the header (`Tienda La Esquina` / `2 x 15.50  31.00`).
 Also unnoticed, because the numbers fit together: the same misreading in an item and the total (`10,000` cut to `10,00` in
 both); a wrong payment or change; a tax with a label damaged beyond recognition and no rate, which becomes an item; a line
 above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; a quantity
-without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless or behind such a label (`Orden | 120`,
-`7:00` after a date); an article or a discount outside the items of which only words were
+without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless (`7:00` after a date) or
+behind a label at the start of its row (`Orden | 120`; also `Check | 45`, which in the US may be a payment); an article or a discount outside the items of which only words were
 read; a price inside a name (`Pan 0.90 Leche | 20.00`); a minus read as another character (`_Pan | 5.00`); a discount without
 its minus or a tip outside the total; and a tax and its base both misread so that the rate still fits.
 

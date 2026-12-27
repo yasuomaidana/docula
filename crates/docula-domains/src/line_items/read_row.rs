@@ -82,7 +82,8 @@ impl<'a> ReadRow<'a> {
         !self.amounts.is_empty() && (!self.has_name() || self.is_header())
     }
 
-    /// A row that belongs above the items, so that a price beside it is that of another row: a table heading, or one with a date, a time or a receipt number.
+    /// A row that belongs above the items, so that a price beside it is that of another row: a table
+    /// heading, or one with a date, a time or a receipt number.
     pub fn is_header(&self) -> bool {
         let is_dated = |word: &Word| find_date(word.text).is_some() || is_time(word.text);
         is_heading(self.label.iter().map(|word| word.text))
