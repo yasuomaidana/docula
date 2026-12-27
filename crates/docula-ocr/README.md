@@ -4,7 +4,9 @@ Text recognition with boxes and confidences, language asset management and spati
 
 ## Features
 
-- `native-ocr`: `NativeOcrEngine`, PP-OCRv6 small on the `rten` runtime. No C or C++ in its dependency tree.
+- `native-ocr`: `NativeOcrEngine`, PP-OCRv6 small on the `rten` runtime. With `--no-default-features --features native-ocr`
+  no C or C++ is in the dependency tree. The default feature `region-detector` brings the crate `cc`, a build dependency for
+  the Haiku operating system only ([details](../../docs/05_OCR_AND_SPATIAL_EXTRACTION.md)).
 - `region-detector` (default): `DbNetDetector`, which finds dark regions with a threshold and reads no text.
 - `ocr-latin` (default), `ocr-multilingual`: language profiles of `LanguageAssetManager`.
 

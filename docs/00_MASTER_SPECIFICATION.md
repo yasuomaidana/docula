@@ -150,7 +150,7 @@ remote-openai    = ["rig-core/openai"]
 remote-ollama    = ["rig-core/ollama"]
 
 # OCR Engines
-native-ocr       = ["docula-ocr/native-ocr"]          # PP-OCRv6 small on rten, no C or C++
+native-ocr       = ["docula-ocr/native-ocr"]          # PP-OCRv6 small on rten (what is free of C and C++: docs/05 section 2)
 ```
 
 ---

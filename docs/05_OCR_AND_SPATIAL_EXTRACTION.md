@@ -28,8 +28,26 @@ flowchart TD
 
 The native engine (`docula-ocr`, feature `native-ocr`) runs the official PP-OCRv6 small ONNX models on
 [`rten`](https://github.com/robertknight/rten), a runtime written in Rust. The pipeline around the two networks
-is in `crates/docula-ocr/src/native`. Hard rule: the feature's normal and build dependencies contain no C or C++
-code, bindings, or prebuilt libraries; `scripts/check-ocr-native-rust.sh` enforces it in CI.
+is in `crates/docula-ocr/src/native`.
+
+**What is free of C and C++.** The normal and build dependencies of the engine alone, on every platform:
+
+```sh
+cargo tree -p docula-ocr --no-default-features --features native-ocr --edges normal,build --target all
+```
+
+They contain no C or C++ code, no bindings and no prebuilt libraries. `scripts/check-ocr-native-rust.sh` enforces exactly
+this in CI: by crate name, by the `links` key, and by searching the packages for foreign source and library files.
+It does not hold for anything larger. The same command without the feature flags, or for another crate, shows:
+
+| What is built | In the tree | Where it comes from |
+|---|---|---|
+| `docula-ocr` with default features | `cc` | `region-detector` -> `docula-preprocess` -> `pdf_oxide` -> `chrono` -> `iana-time-zone` -> `iana-time-zone-haiku`. Only a build for the Haiku operating system uses it |
+| `docula`, `docula-cli` | `cc`, on every platform | build dependency of `blake3`, through `embedag` and `docula-rag`. `embedag` sets blake3's feature `pure`, with which it compiles no C |
+| | `libsqlite3-sys`, `pq-sys` | bindings to the C libraries SQLite and libpq, through `diesel` and `docula-hitl` |
+| | `cc`, in WebAssembly builds | `sqlite-wasm-rs`, through `diesel` |
+
+Bindings to the operating system (`windows-sys`, `core-foundation-sys`, `linux-raw-sys`) are not counted here.
 
 `DbNetDetector` (Otsu threshold and connected components, feature `region-detector`) only finds regions and reads
 nothing. A pipeline without an engine fails with `OcrError::NotConfigured` on a page that needs OCR.
