@@ -5,7 +5,7 @@
 //! scanned PDF rendered by `pdf_oxide`, goes through the standard preprocessing and OCR. The layout and the
 //! JSON become a [`TemplatePair`].
 
-use super::reading::usable_spans;
+use super::reading::{SEARCHABLE_SCAN, usable_spans};
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::DocumentSource;
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
@@ -68,21 +68,31 @@ impl DoculaPipeline {
             DocumentSource::from_image_path(artifact.clone())
         };
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
+        let mut is_searchable_scan = false;
         let spans = match self.router.route_source(&source)?.routes.into_iter().next() {
             // Its boxes fit the page as it is, so the picture is not restored either.
-            Some(PageRoute::BornDigital { text_layer, .. }) => text_layer,
+            Some(PageRoute::BornDigital {
+                text_layer,
+                is_searchable_scan: is_scan,
+                ..
+            }) => {
+                is_searchable_scan = is_scan;
+                text_layer
+            }
             _ => {
                 self.preprocess_buffer(&mut buffer, None)?;
                 self.ocr_engine.extract_spans(&buffer.image)?
             }
         };
-        let layout = SpatialLayoutMap::from_spans(usable_spans(spans), buffer.dimensions());
-        if layout.is_empty() {
+        let spans = usable_spans(spans);
+        // U+FFFD stands for a region in which no character was read.
+        if spans.iter().all(|span| span.text.trim() == "\u{FFFD}") {
             return Err(DoculaPipelineError::ExecutionFailure(format!(
                 "no text was read from exemplar {}",
                 artifact.display()
             )));
         }
+        let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json
             .file_stem()
@@ -95,6 +105,7 @@ impl DoculaPipeline {
                 document_type: "example".to_string(),
                 layout_fingerprint: compute_layout_fingerprint(&layout),
                 created_at_unix: 0,
+                is_searchable_scan,
             },
             source_artifact_path: Some(artifact),
             spatial_layout: layout,
@@ -102,15 +113,18 @@ impl DoculaPipeline {
         })
     }
 
-    /// The lines of this pipeline's examples that were read with low confidence. The model is shown them next to
-    /// the right JSON, so a person should replace such an example, best by a PDF with a text layer.
+    /// The lines of this pipeline's examples that were read with low confidence, and the examples whose text is
+    /// the text layer of a scan. The model is shown them next to
+    /// the right JSON, so a person should replace such an example, best by a digital PDF.
     #[must_use]
     pub fn exemplar_doubts(&self) -> Vec<String> {
         let doubts = |pair: &TemplatePair| {
             let id = &pair.metadata.exemplar_id;
             let lines = self.triage_gate.doubtful_lines(&pair.spatial_layout);
+            let scan = pair.metadata.is_searchable_scan;
             lines
                 .into_iter()
+                .chain(scan.then(|| SEARCHABLE_SCAN.to_string()))
                 .map(|line| format!("Example {id}: {line}"))
                 .collect::<Vec<_>>()
         };

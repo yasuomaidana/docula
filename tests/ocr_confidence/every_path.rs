@@ -335,11 +335,13 @@ fn example(dir: &Path) {
     std::fs::write(dir.join("smudged.json"), r#"{"vendor":"Acme"}"#).expect("json");
 }
 
-#[test]
-fn an_example_without_text_is_refused() {
+#[rstest]
+#[case::blank(" ", 1.0)]
+#[case::a_region_without_a_character("\u{FFFD}", 0.0)]
+fn an_example_without_text_is_refused(#[case] text: &str, #[case] confidence: f32) {
     let dir = tempfile::tempdir().expect("tempdir");
     example(dir.path());
-    let blank = span(" ", (0.1, 0.1, 0.2, 0.2), 1.0);
+    let blank = span(text, (0.1, 0.1, 0.2, 0.2), confidence);
     let error = pipeline(MockOcrEngine::with_spans(vec![blank]))
         .load_exemplar_pool(dir.path())
         .expect_err("nothing to learn from");
@@ -360,6 +362,31 @@ fn a_doubtful_example_is_warned_about(#[case] confidence: f32, #[case] warnings:
         .exemplar_doubts();
     assert_eq!(doubts.len(), warnings, "{doubts:?}");
     assert!(doubts.iter().all(|d| d.starts_with("Example smudged: Low")));
+}
+
+#[rstest]
+#[case::searchable_scan(Page::SearchableScan("Acme invoice, total 72.50"), 1)]
+#[case::digital(Page::DigitalWithLogo("Acme invoice, total 72.50"), 0)]
+fn an_example_with_the_text_layer_of_a_scan_is_warned_about(
+    #[case] page: Page,
+    #[case] warnings: usize,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("old.pdf"), pdf(&[page])).expect("pdf");
+    std::fs::write(dir.path().join("old.json"), ANSWER).expect("json");
+    let pool = pipeline(NoOcrExpected)
+        .load_exemplar_pool(dir.path())
+        .expect("pool");
+    let doubts = DoculaPipeline::builder()
+        .with_exemplar_pool(pool)
+        .build()
+        .exemplar_doubts();
+    assert_eq!(doubts.len(), warnings, "{doubts:?}");
+    assert!(
+        doubts
+            .iter()
+            .all(|d| d.starts_with("Example old: Scanned page with an embedded text layer"))
+    );
 }
 
 /// A redactor with other patterns hides its text from the reasons too.

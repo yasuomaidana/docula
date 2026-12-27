@@ -105,6 +105,7 @@ fn exemplar_with_vendor(vendor: &str) -> TemplatePair {
             document_type: "invoice".to_string(),
             layout_fingerprint: 7,
             created_at_unix: 0,
+            is_searchable_scan: false,
         },
         source_artifact_path: None,
         spatial_layout: SpatialLayoutMap::from_spans(spans, (100, 100)),

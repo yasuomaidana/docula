@@ -17,6 +17,9 @@ pub struct ExemplarMetadata {
     pub layout_fingerprint: u64,
     /// Creation timestamp (Unix epoch seconds).
     pub created_at_unix: u64,
+    /// The layout is the text layer some OCR software gave a scan; nobody compared it with the picture.
+    #[serde(default)]
+    pub is_searchable_scan: bool,
 }
 
 /// A registered exemplar pairing a spatial OCR layout with its expected ground truth JSON payload.
