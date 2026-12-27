@@ -75,15 +75,33 @@ kernel that oxipix lacks is implemented there, not here; `scripts/check-oxipix-u
 
 ### 3.2 Deskewing via Hough Line Detection (`oxipix`)
 
-Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the edges of the page
-(`canny`), takes the 100 strongest straight lines through them (`hough_lines`), and looks for the direction that most of
-them share between -43 and +43 degrees. That direction is refined to a tenth of a degree and `warp_affine` turns the page
-upright. White fills the corners.
+Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the tilt of a page to a
+tenth of a degree, up to 43.9 degrees to either side, and turns the page upright with `warp_affine`. White fills the corners.
 
-The page stays as it is when fewer than one in five lines agree. That is the case for `receipt-v2.png` and `receipt-v3.png`,
-photographs of crumpled paper: a wrong guess would make them unreadable. Near 45 degrees lines and columns cannot be
-told apart. Very dense print that is tilted by a fraction of a degree can also stay as it is, because `hough_lines` counts
-whole degrees. The OCR engine reads tilted pages by itself (docs/05), so a page that is left alone is not lost.
+1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first.
+2. For every direction in steps of 0.1 degrees, sort the edge pixels onto parallel lines and add up the squares of the
+   counts (`hough_sharpness`). The sum is large when the pixels gather on few lines.
+3. Multiply the sum along a direction by the sum across it: a page shows its tilt in its rows and in its columns. The
+   best tilt has the largest product, and the product must fall by a sixth within 2 degrees on both sides.
+4. Tilts up to 2 degrees are looked at first, and level counts as the best when it comes within 3 % of it. So a level chart
+   stays level although its curves may line up better than its axes.
+5. The product must still fall by a sixth when the four longest lines of each direction count no more than the fifth. The
+   edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
+
+A page that fails step 3 or 5 stays as it is. The OCR engine reads tilted pages by itself (docs/05), so it is not lost.
+
+| Page | What happens |
+|---|---|
+| Level, of any kind | Stays as it is |
+| Full page of text, table, ledger, form, barcode label; also with noise, uneven light or on a dark table | Levelled to 0.1 degrees |
+| A few words or short lines | Often stays; a tilt below a degree can be taken for level |
+| Print of 5 pt at 150 dpi, soft or noisy | Can stay |
+| Photograph of crumpled paper (`receipt-v2.png`, `receipt-v3.png`) | Stays |
+| Photograph or drawing without text | Nearly always stays. All of 60 wallpapers used to choose the limits did, and 120 of 123 others; three were **turned** by 10 to 36 degrees |
+| Tilted chart without text | Levelled, or stays, or is **turned to its curves** when many of them run parallel |
+
+Near 45 degrees rows and columns cannot be told apart. Except for the fixtures and the photographs these pages were
+generated, not scanned; noise, blur and uneven light were added by calculation.
 
 ### 3.3 Binarization (`oxipix`)
 

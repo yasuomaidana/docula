@@ -44,10 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `ContrastFilter` and `VisualRegion::isolate_foreground` round to the nearest level instead of cutting off: at most one level of difference.
 
 ### Fixed
-- `HoughDeskewFilter` turned pages that were level: `invoice_example.png` by 14.8 degrees, `sample_qr_bill.png` by 12, and densely printed pages by 45. It counted all ink, and the longest lines through solid ink are diagonals; it now looks at edges, and leaves a page alone when its lines do not agree on a direction or lean by 44 degrees and more. Its precision on level pages is better too (at most 0.4 degrees off on the fixtures, before 2.3).
+- `HoughDeskewFilter` turned pages that were level: `invoice_example.png` by 14.8 degrees, `sample_qr_bill.png` by 12, densely printed pages by 45 and charts to the slope of their curves. It counted all ink, and the longest lines through solid ink are diagonals. It now looks at edges and picks the tilt at which they gather on the fewest lines, along the text and across it, in steps of 0.1 degrees up to 43.9. Ordinary pages of text are levelled to 0.1 degrees, also with noise, uneven light or on a dark table. Doubtful pages stay as they are: nearly all photographs, crumpled paper, a few words. A tilted page that holds only a chart with many parallel curves can still be turned to them. See `docs/04`, section 3.2.
 - `HoughDeskewFilter` found no direction on a purely black and white page, so a binarized page was never deskewed.
 
 ### Removed (breaking)
+- Removed `HoughDeskewFilter::{with_vote_threshold, with_suppression_radius}` and the fields `vote_threshold` and `suppression_radius`: the new way of finding the tilt has no use for them.
 - Removed `CrnnRecognizer` and `NeuralOcrEngine` from `docula-ocr`: they returned text registered beforehand, not text read from the image. Use `NativeOcrEngine`, or `MockOcrEngine` in tests.
 - A pipeline without an OCR engine now fails with `OcrError::NotConfigured` on a page without a text layer. It used to continue with no text. Pass an engine with `with_ocr_engine`.
 - `DbNetDetector` and the `docula-preprocess` dependency of `docula-ocr` are behind its default feature `region-detector`.
