@@ -151,6 +151,12 @@ fn found_skew(page: &RgbaImage) -> f32 {
     skew(page).expect("a page of text has a direction")
 }
 
+/// Nothing to correct: the page is level or has no clear direction. A page that was turned the wrong way has one.
+fn assert_level(page: &RgbaImage) {
+    let left = skew(page);
+    assert!(left.is_none_or(|tilt| tilt.abs() < 0.11), "{left:?} left");
+}
+
 /// The bar for ordinary pages: a tenth of a degree, and nothing left to correct afterwards.
 fn assert_levelled(page: &RgbaImage, degrees: f32) {
     let mut page = turned(page, degrees);
@@ -158,8 +164,7 @@ fn assert_levelled(page: &RgbaImage, degrees: f32) {
     assert!((found - degrees).abs() < 0.11, "found {found}");
 
     HoughDeskewFilter::new().apply(&mut page).expect("deskew");
-    let residual = found_skew(&page);
-    assert!(residual.abs() < 0.11, "{residual} left");
+    assert_level(&page);
 }
 
 #[rstest]
@@ -203,6 +208,16 @@ fn a_level_page_is_not_changed(#[case] page: RgbaImage) {
     assert!(same == page, "turned by {:?}", skew(&page));
 }
 
+/// The edges of the sheet are longer than any line of print on it.
+#[rstest]
+fn a_sheet_on_a_dark_table_is_levelled(#[values(0.7, -7.3)] degrees: f32) {
+    let sheet = fixture("invoice_example.png");
+    let (width, height) = (sheet.width() + 300, sheet.height() + 300);
+    let mut table = RgbaImage::from_pixel(width, height, Rgba([60, 55, 50, 255]));
+    image::imageops::replace(&mut table, &sheet, 150, 150);
+    assert_levelled(&table, degrees);
+}
+
 #[rstest]
 fn a_tilted_table_is_levelled(#[values(0.5, 3.0)] degrees: f32) {
     assert_levelled(&table_page(), degrees);
@@ -220,14 +235,14 @@ fn an_upright_document_stays_upright(
     )]
     name: &str,
 ) {
-    let found = found_skew(&fixture(name));
-    assert!(found.abs() <= 0.5, "found {found}");
+    assert_level(&fixture(name));
 }
 
 #[rstest]
 fn a_tilted_document_is_levelled(
     #[values(
         "invoice_example.png",
+        "receipt.png",
         "sample_document.jpg",
         "ocr/recibo-sintetico.png"
     )]
@@ -236,14 +251,11 @@ fn a_tilted_document_is_levelled(
 ) {
     let mut page = turned(&fixture(name), degrees);
     let found = found_skew(&page);
-    assert!((found - degrees).abs() <= 1.0, "found {found}");
+    // `receipt.png` leans by 0.3 degrees already.
+    assert!((found - degrees).abs() < 0.41, "found {found}");
 
     HoughDeskewFilter::new().apply(&mut page).expect("deskew");
-    let residual = found_skew(&page);
-    assert!(
-        residual.abs() <= 1.0,
-        "{residual} left after the correction"
-    );
+    assert_level(&page);
 }
 
 /// Otsu's level of a black and white page is 0, and no pixel is darker than that.
@@ -269,8 +281,7 @@ fn a_very_large_picture_is_levelled() {
 /// The lines of these photographs do not agree on a direction, and a wrong guess would make them unreadable. One slanted
 /// edge is no page.
 #[rstest]
-#[case::photograph(fixture("receipt.png"))]
-#[case::curled_photograph(fixture("receipt-v2.png"))]
+#[case::photograph(fixture("receipt-v2.png"))]
 #[case::crumpled_photograph(fixture("receipt-v3.png"))]
 #[case::one_slanted_edge(turned(&drawn(600, 600, |x, _| x < 300), 10.5))]
 #[case::one_pixel(RgbaImage::from_pixel(1, 1, BLACK))]

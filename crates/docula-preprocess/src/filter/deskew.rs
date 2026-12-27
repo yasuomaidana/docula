@@ -25,17 +25,17 @@ const REACH: usize = 2 * STEPS;
 const SHARPNESS: f64 = 1.2;
 /// A page that fits level this well, compared with the best tilt, is level.
 const LEVEL_SHARE: f64 = 0.97;
-/// The lines at the best tilt must weigh as much as this many lines of the longest one's length, along the text and across
-/// it.
-const MIN_LINES: u64 = 4;
+/// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
+/// photograph or a few slanted edges in it say little about the print.
+const LONG_LINES: usize = 4;
 
 /// Hough transform based image deskew filter.
 ///
 /// Finds the tilt of a page to a tenth of a degree, up to 43.9 degrees to either side, and turns the page upright.
 /// At the right tilt the edges of the letters and rulings gather on few lines along the text and on few across it.
 ///
-/// Whatever is doubtful stays as it is: most photographs, a drawing or a chart with few straight lines, a page with a
-/// few words. A tilted page that holds only a chart with many parallel sloping lines can be turned to those lines.
+/// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words. A tilted page
+/// that holds only a chart with many parallel sloping lines can be turned to those lines.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
@@ -137,10 +137,16 @@ fn tilt_of(edges: &GrayImage) -> Option<f32> {
 
     // Level first: the axes of a level chart may fit less well than its curves.
     let best = peak(&fit, NEAR_LEVEL).or_else(|| peak(&fit, MAX_TILT))?;
-    let many = [columns[best], rows[best]]
-        .into_iter()
-        .all(|direction| has_many_lines(edges, direction));
-    many.then_some((best as f32 - (RANGE * STEPS) as f32) / STEPS as f32)
+    let print = |at: usize| -> f64 {
+        [columns[at].0, rows[at].0]
+            .map(|theta| gathering_of_print(edges, theta))
+            .iter()
+            .product()
+    };
+    let foot = print(best.saturating_sub(REACH)).max(print((best + REACH).min(fit.len() - 1)));
+    let at_best = print(best);
+    (at_best > 0.0 && at_best >= SHARPNESS * foot)
+        .then_some((best as f32 - (RANGE * STEPS) as f32) / STEPS as f32)
 }
 
 /// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it.
@@ -158,9 +164,9 @@ fn peak(fit: &[f64], most: usize) -> Option<usize> {
     (highest && fit[best] >= SHARPNESS * foot).then_some(best)
 }
 
-/// Whether the squared line lengths of a direction add up to those of [`MIN_LINES`] lines as long as the longest. A few
-/// slanted edges in a photograph do not, nor do the two axes of a chart.
-fn has_many_lines(edges: &GrayImage, (theta, sum): (f32, u64)) -> bool {
+/// The squared lengths of the lines with the normal `theta`, added up, with the [`LONG_LINES`] longest ones cut to the
+/// length of the next.
+fn gathering_of_print(edges: &GrayImage, theta: f32) -> f64 {
     let theta = f64::from(theta);
     let params = LineParams {
         rho: 1.0,
@@ -169,10 +175,13 @@ fn has_many_lines(edges: &GrayImage, (theta, sum): (f32, u64)) -> bool {
         max_theta: theta,
         threshold: 0,
     };
+    // Longest first.
     let lines = hough_lines_with(edges, &params).unwrap_or_default();
+    let most = lines.get(LONG_LINES).map_or(0, |line| line.votes);
     lines
-        .first()
-        .is_some_and(|longest| sum >= MIN_LINES * u64::from(longest.votes).pow(2))
+        .iter()
+        .map(|line| f64::from(line.votes.min(most)).powi(2))
+        .sum()
 }
 
 impl ImageFilter for HoughDeskewFilter {
