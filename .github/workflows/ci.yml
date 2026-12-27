@@ -29,6 +29,21 @@ jobs:
       - name: Test the documentation-only scope
         run: sh scripts/tests/ci-scope.test.sh
 
+      - name: Test the oxipix gate
+        run: python3 -I scripts/tests/check_oxipix_usage_test.py
+
+      - name: Install Rust toolchain (cargo metadata)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Image kernels come from oxipix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # An issue that was closed is a warning, and an error for the entries this pull request adds or edits.
+        run: |
+          if [ -n "$BASE_SHA" ]; then git fetch --quiet --depth=1 origin "$BASE_SHA"; fi
+          python3 -I scripts/check-oxipix-usage.py --check-issues ${BASE_SHA:+--base "$BASE_SHA"}
+
   format:
     name: Code Formatting (rustfmt)
     runs-on: ubuntu-latest
