@@ -158,6 +158,12 @@ pub(super) fn is_measure(word: &str) -> bool {
     word.chars().count() == 1 || MEASURES.contains(&word.as_str())
 }
 
+/// True for a number with a unit that cannot be a misread digit, as the letter in `6O` or `6l` can.
+pub(super) fn is_size(word: &str) -> bool {
+    let unit = plain(word);
+    unit == "g" || MEASURES.contains(&unit.as_str())
+}
+
 /// True when some word can be the name of an article.
 pub(super) fn names_something<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
     words.any(|word| word.contains(char::is_alphabetic) && !is_measure(word))
@@ -188,6 +194,28 @@ fn is_damaged_summary(word: &str) -> bool {
     seen.len() > 1 && known.any(|summary| look(summary) == seen)
 }
 
+/// The lists that decide the meaning of a label; the first one with a word in it wins.
+const KINDS: [(&[&str], Label); 4] = [
+    (SUBTOTAL, Label::Subtotal),
+    (PAYMENT, Label::Payment),
+    (TOTAL, Label::Total),
+    (TAX, Label::Tax),
+];
+
+fn is_in(list: &[&str], words: &[String]) -> bool {
+    words.iter().any(|word| list.contains(&word.as_str()))
+}
+
+/// Whether the words name two sums at once. "Total IVA" is the sum of the taxes and "Subtotal IVA" may be either,
+/// but "Total incl. IVA" is the total.
+fn names_two_sums(words: &[String], label: Label) -> bool {
+    let tax_included = words
+        .windows(2)
+        .any(|pair| is_in(INCLUDING, &pair[..1]) && is_in(TAX, &pair[1..]));
+    let of_taxes = label != Label::Tax && !(label == Label::Total && tax_included);
+    of_taxes && is_in(TAX, words) || is_in(SUBTOTAL, words) && is_in(TOTAL, words)
+}
+
 pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
     let words: Vec<&str> = words.collect();
     let plain = words.iter().map(|word| plain(word));
@@ -195,14 +223,7 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
     if plain.len() >= 2 && plain[0] == "sub" && plain[1] == "total" {
         plain.splice(..2, ["subtotal".to_string()]);
     }
-    let has = |list: &[&str]| plain.iter().any(|word| list.contains(&word.as_str()));
-    let kinds = [
-        (SUBTOTAL, Label::Subtotal),
-        (PAYMENT, Label::Payment),
-        (TOTAL, Label::Total),
-        (TAX, Label::Tax),
-    ];
-    let Some((_, label)) = kinds.into_iter().find(|(list, _)| has(list)) else {
+    let Some((_, label)) = KINDS.into_iter().find(|(list, _)| is_in(list, &plain)) else {
         let damaged = words.iter().any(|word| is_damaged_summary(word));
         return if damaged {
             Label::Unclear
@@ -210,19 +231,16 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
             Label::Other
         };
     };
-    let known = |word: &String| {
-        let word = word.as_str();
-        kinds.iter().any(|(list, _)| list.contains(&word))
-            || FILLERS.contains(&word)
-            || INCLUDING.contains(&word)
+    let lists = || {
+        KINDS
+            .map(|(list, _)| list)
+            .into_iter()
+            .chain([FILLERS, INCLUDING])
     };
-    // "Total IVA" is the sum of the taxes, "Subtotal IVA" may be either.
-    let tax_included = plain
-        .windows(2)
-        .any(|pair| INCLUDING.contains(&pair[0].as_str()) && TAX.contains(&pair[1].as_str()));
-    let of_taxes = label != Label::Tax && has(TAX) && !(label == Label::Total && tax_included);
-    let two_sums = has(SUBTOTAL) && has(TOTAL);
-    if plain.iter().all(known) && !of_taxes && !two_sums {
+    let all_known = plain
+        .iter()
+        .all(|word| lists().any(|list| list.contains(&word.as_str())));
+    if all_known && !names_two_sums(&plain, label) {
         label
     } else {
         Label::Unclear

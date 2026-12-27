@@ -129,6 +129,13 @@ fn a_product_may_be_rounded_by_half_a_cent(#[case] row: &str, #[case] read: bool
     assert_eq!(receipt.unparsed.is_empty(), read);
 }
 
+/// The picture ends at the last digit, in the item and in the total alike.
+#[test]
+fn an_amount_without_all_its_cents_is_unclear() {
+    let receipt = parse("Laptop | 1,234.5 \n TOTAL | 1,234.5");
+    assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount; 2]);
+}
+
 /// A thousand read as a bit more than one, in the item and in the total alike.
 #[rstest]
 #[case::a_size("Still 0,75 \n Cable | 1,234 \n TOTAL | 1,234")]

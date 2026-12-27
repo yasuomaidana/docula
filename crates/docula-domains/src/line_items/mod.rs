@@ -1,8 +1,10 @@
 //! Line items and totals of a receipt or simple invoice, read from OCR spans by fixed rules.
 //!
-//! The parser never guesses: whatever does not fit a rule comes back in [`ParsedReceipt::unparsed`] with the
-//! reason, and every span given ends up in exactly one row of the result. Amounts are fixed-point integers
-//! ([`Money`]).
+//! Whatever does not fit a rule comes back in [`ParsedReceipt::unparsed`] with the reason, and every span given ends
+//! up in exactly one row of the result. Amounts are fixed-point integers ([`Money`]).
+//!
+//! One thing the parser has to assume: that a name and a price at the same height belong together. On curled or
+//! tilted paper they may not, see [`parse_receipt`].
 
 mod amount;
 mod labels;
@@ -67,13 +69,13 @@ pub enum UnparsedReason {
     /// Between the items or directly above the first, but without a readable amount: a line of a description
     /// printed on several, an item whose price was not read, or the last line of a header.
     NoAmount,
-    /// An amount with no name in front of it. A size such as `1.5 L` is no name.
+    /// An amount with no name in front of it. A size such as `1.5 L` or a table heading is no name.
     NoDescription,
     /// More amounts than an item or a summary row has. A tax may stand beside its base when the printed rate
     /// shows which is which.
     TooManyAmounts,
     /// Something that may be a part of an amount stands directly before it: a group of digits, a sign, or a times
-    /// sign that makes it a unit price. Also an amount printed with thousandths.
+    /// sign that makes it a unit price. Also an amount without exactly two decimals.
     UnclearAmount,
     /// The amounts do not multiply out, so which one is the price is unknown.
     AmountsDisagree,
@@ -97,6 +99,9 @@ pub struct UnparsedRow {
 }
 
 /// Result of [`parse_receipt`].
+///
+/// An item can carry the price of a neighbouring row when the paper was curled or tilted, even if the sums balance.
+/// [`parse_receipt`] says when that goes unnoticed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParsedReceipt {
     pub items: Vec<ParsedItem>,

@@ -21,6 +21,7 @@ use rstest::rstest;
 #[case::the_quantity_stands_with_the_price(
     "Coca Cola \n 2 x 15.50 | 31.00 \n Pan \n 3 x 5.00 | 15.00 \n | 4.00 \n TOTAL | 50.00"
 )]
+#[case::prices_one_row_up("DESCRIPCIÓN | 7.50 \n Fries | 12.50 \n Croque | 14.00 \n TOTAL | 34.00")]
 #[case::names_below_their_prices(
     "2 x 15.50 | 31.00 \n Coca Cola \n 3 x 5.00 | 15.00 \n Pan \n TOTAL | 46.00"
 )]
@@ -122,6 +123,7 @@ fn reads_items_printed_on_two_lines() {
 #[case::wrong_product("Coca Cola \n 2 x 15.50 | 30.00 \n TOTAL | 30.00")]
 #[case::no_times_sign("Coca Cola \n 2 | 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::unread_price_above("Coca Cola | 6,0I \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
+#[case::whole_price_above("Coca Cola | 6O \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::heading_above("DESCRIPCIÓN | IMPORTE \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::price_above("Coca Cola | 6.00 \n 2 x 15.50 | 31.00 \n TOTAL | 37.00")]
 fn two_lines_are_not_joined_without_proof(#[case] text: &str) {

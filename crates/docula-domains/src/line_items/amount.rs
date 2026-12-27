@@ -85,12 +85,13 @@ pub(super) fn is_leader(word: &str) -> bool {
     word != "." && word.chars().all(|c| ".:=_·…*".contains(c))
 }
 
-/// True for a number printed with more decimals than cents, such as a unit price or a misread thousand.
-pub(super) fn has_thousandths(word: &str) -> bool {
+/// True for a number printed with exactly two decimals. With more it is a unit price or a misread thousand, with
+/// fewer it may have lost its last digit.
+pub(super) fn has_cents(word: &str) -> bool {
     let number = strip_currency(word).trim_end_matches('-');
     number
         .rfind(['.', ','])
-        .is_some_and(|mark| number.len() - mark > 3)
+        .is_some_and(|mark| number.len() - mark == 3)
 }
 
 fn strip_currency(word: &str) -> &str {

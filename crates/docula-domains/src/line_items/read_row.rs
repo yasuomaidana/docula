@@ -1,10 +1,10 @@
 //! One printed row: its label, its amounts, and the item or summary value they make.
 
 use super::amount::{
-    DecimalMark, Money, has_thousandths, is_added_tax, is_currency, is_included_tax, is_leader,
+    DecimalMark, Money, has_cents, is_added_tax, is_currency, is_included_tax, is_leader,
     may_belong_to, multiplies, parse_amount, parse_quantity,
 };
-use super::labels::{Label, classify, is_heading, is_measure, names_something};
+use super::labels::{Label, classify, is_heading, is_measure, is_size, names_something};
 use super::printed_ids::{find_date, find_folio, is_time};
 use super::quantity::{Leading, confirms, leading, of_price_line};
 use super::rows::{Row, Word};
@@ -71,10 +71,10 @@ impl<'a> ReadRow<'a> {
     }
 
     pub fn is_price_alone(&self) -> bool {
-        !self.amounts.is_empty() && !self.has_name()
+        !self.amounts.is_empty() && (!self.has_name() || self.is_header())
     }
 
-    /// A row that belongs above the items: a table heading, or one with a date, a time or a receipt number.
+    /// A row that belongs above the items, so that a price beside it is that of another row: a table heading, or one with a date, a time or a receipt number.
     pub fn is_header(&self) -> bool {
         let is_dated = |word: &Word| find_date(word.text).is_some() || is_time(word.text);
         is_heading(self.label.iter().map(|word| word.text))
@@ -183,14 +183,11 @@ impl<'a> ReadRow<'a> {
 
     /// The item of the row, or why it is not one.
     pub fn item(&self, mark: Option<DecimalMark>) -> Result<ParsedItem, UnparsedReason> {
-        // Another cell after an amount: two articles side by side.
-        let goes_on = |pair: &[Word]| {
-            pair[0].span != pair[1].span
-                && !is_measure(pair[1].text)
-                && parse_amount(pair[0].text, mark).is_some()
-        };
-        if self.price_line.is_none() && self.label.windows(2).any(goes_on) {
+        if self.holds_two_articles(mark) {
             return Err(UnparsedReason::TooManyAmounts);
+        }
+        if self.is_price_alone() {
+            return Err(UnparsedReason::NoDescription);
         }
         let leading = leading(&self.label, mark);
         let counted = leading.as_ref().map(|leading| leading.value);
@@ -211,9 +208,8 @@ impl<'a> ReadRow<'a> {
                 let (quantity, name) = self.name_alone(leading);
                 (quantity, name, None, amount)
             }
-            [_, _] if self.has_name() => return Err(UnparsedReason::AmountsDisagree),
-            _ if self.has_name() => return Err(UnparsedReason::TooManyAmounts),
-            _ => return Err(UnparsedReason::NoDescription),
+            [_, _] => return Err(UnparsedReason::AmountsDisagree),
+            _ => return Err(UnparsedReason::TooManyAmounts),
         };
         if !names_something(words.iter().map(|word| word.text)) {
             return Err(UnparsedReason::NoDescription);
@@ -226,6 +222,16 @@ impl<'a> ReadRow<'a> {
             amount,
             printed: self.printed.clone(),
         })
+    }
+
+    /// Whether another cell follows an amount inside the label: two articles side by side.
+    fn holds_two_articles(&self, mark: Option<DecimalMark>) -> bool {
+        let goes_on = |pair: &[Word]| {
+            pair[0].span != pair[1].span
+                && !is_measure(pair[1].text)
+                && parse_amount(pair[0].text, mark).is_some()
+        };
+        self.price_line.is_none() && self.label.windows(2).any(goes_on)
     }
 
     /// A number in the same span as the name, with the price in another column, belongs to the name: "Still 0,75".
@@ -251,7 +257,7 @@ fn is_damaged_price(word: &str) -> bool {
 
 /// A number, also one with letters read among its digits, but not a size such as `600ml`.
 fn is_number(word: &str) -> bool {
-    word.contains(|c: char| c.is_ascii_digit()) && !is_measure(word)
+    word.contains(|c: char| c.is_ascii_digit()) && !is_size(word)
 }
 
 /// Words between a quantity and a unit price.
@@ -260,7 +266,7 @@ fn is_times(word: &str) -> bool {
 }
 
 /// Whether a part of the amounts may have been left in the label, or the last amount is not one of the row:
-/// a unit price alone, or a number with thousandths.
+/// a unit price alone, or a number without exactly two decimals.
 fn is_unclear(label: &[Word], amounts: &[(Money, Word)], after_times: bool) -> bool {
     let (Some((_, first)), Some((_, last))) = (amounts.first(), amounts.last()) else {
         return false;
@@ -271,7 +277,7 @@ fn is_unclear(label: &[Word], amounts: &[(Money, Word)], after_times: bool) -> b
         .is_some_and(|before| !after_times && may_belong_to(first.text, before.text));
     let sign_left = label.iter().any(|word| word.text.contains(['$', '€', '£']));
     let unit_price_alone = after_times && amounts.len() == 1;
-    part_left || sign_left || unit_price_alone || has_thousandths(last.text)
+    part_left || sign_left || unit_price_alone || !has_cents(last.text)
 }
 
 /// The word of a row where its amount would stand.

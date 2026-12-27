@@ -18,7 +18,10 @@ pub enum Reconciliation {
 }
 
 impl ParsedReceipt {
-    /// Checks the arithmetic without any tolerance.
+    /// Checks the arithmetic. The sums allow no tolerance; a tax compared with its printed rate allows half a cent.
+    ///
+    /// [`Reconciliation::Balanced`] says that the amounts are right together, not that each stands beside its own name:
+    /// on curled or tilted paper a name can have the price of a neighbouring row ([`parse_receipt`](super::parse_receipt)).
     ///
     /// A tax counts as added when the items and the taxes make the total. It counts as included when the items alone
     /// make the total, and either the subtotal and the taxes make it too or the printed rate gives the tax. An
@@ -66,6 +69,10 @@ impl ParsedReceipt {
 
     /// True when a person should look: rows were not understood, the amounts do not add up, or an amount was
     /// read with less than `min_confidence`.
+    ///
+    /// `false` does not rule out that names and prices are off by a row on curled or tilted paper
+    /// ([`parse_receipt`](super::parse_receipt)), nor that a payment, which no sum checks, was read wrongly with a high
+    /// confidence.
     #[must_use]
     pub fn needs_review(&self, min_confidence: f32) -> bool {
         let stated = self.subtotal.iter().chain(&self.taxes).chain(&self.total);
