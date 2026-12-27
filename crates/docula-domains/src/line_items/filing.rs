@@ -3,7 +3,7 @@
 use super::amount::DecimalMark;
 use super::clarity::Clarity;
 use super::harmless::printed_ids::{find_date, find_folio};
-use super::labels::Label;
+use super::labels::{Label, tax_name};
 use super::read_row::ReadRow;
 use super::{
     ParsedItem, ParsedReceipt, Printed, Reconciliation, StatedAmount, StatedText, UnparsedReason,
@@ -67,8 +67,11 @@ impl Draft {
 
     /// Decides about the doubtful rows.
     pub fn finish(mut self) -> ParsedReceipt {
-        let balanced = self.receipt.reconcile() == Reconciliation::Balanced;
-        if !balanced {
+        self.join_repeated_taxes();
+        let sums = self.receipt.reconcile();
+        let balanced = sums == Reconciliation::Balanced;
+        // A tax that is not proven leaves the items equal to the total.
+        if !balanced && sums != Reconciliation::TaxNotProven {
             for Waiting {
                 what: item,
                 unparsed_before,
@@ -132,26 +135,37 @@ impl Draft {
         self.receipt.items.push(item);
     }
 
-    /// Files a tax. The table of taxes at the end of a receipt repeats the one above it, with its base.
-    fn take_tax(&mut self, tax: StatedAmount) {
-        let repeats = |known: &&mut StatedAmount| {
-            known.amount == tax.amount
-                && known.rate == tax.rate
-                && known.base.is_some() != tax.base.is_some()
-        };
-        match self.receipt.taxes.iter_mut().find(repeats) {
-            Some(known) => {
-                known.base = known.base.or(tax.base);
-                self.receipt.other.push(tax.printed);
+    /// Joins each row of a tax table with the tax it repeats, `IVA 16% | 0.69` and `16% | 4.31 | 0.69`. Only one
+    /// other tax may have its rate and amount, and the table has to name the same tax or none.
+    fn join_repeated_taxes(&mut self) {
+        let taxes = &mut self.receipt.taxes;
+        let mut at = 0;
+        while let Some(row) = taxes.get(at) {
+            let name = tax_name(&row.printed.text);
+            let is_same = |known: &StatedAmount| {
+                let its_name = tax_name(&known.printed.text);
+                known.amount == row.amount
+                    && known.rate == row.rate
+                    && (name.is_empty() || its_name == name)
+            };
+            let others = taxes.iter().enumerate();
+            let mut same = others.filter(|(i, known)| *i != at && is_same(known));
+            let only = same.next().filter(|_| same.next().is_none());
+            let base = row.base;
+            match only.map(|(i, known)| (i, known.base)) {
+                Some((repeated, None)) if base.is_some() => {
+                    taxes[repeated].base = base;
+                    self.receipt.other.push(taxes.remove(at).printed);
+                }
+                _ => at += 1,
             }
-            None => self.receipt.taxes.push(tax),
         }
     }
 
     /// Files the amount of a summary row.
     fn take_stated(&mut self, kind: Label, stated: StatedAmount) {
         let slot = match kind {
-            Label::Tax => return self.take_tax(stated),
+            Label::Tax => return self.receipt.taxes.push(stated),
             Label::Payment => return self.receipt.payments.push(stated),
             Label::Total => &mut self.receipt.total,
             _ => &mut self.receipt.subtotal,
