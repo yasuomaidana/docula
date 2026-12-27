@@ -168,11 +168,14 @@ could either read more or be wrong, it reads less:
   label is not understood (`$ 1 234.50`, `- 5.00`, `-EUR 5,00`, `-TOTAL | 5.00`). Amounts need exactly two decimals, and
   groups of digits are not joined. Labels of a total are known phrases (`TOTAL A PAGAR`, `IMPORTE TOTAL`, `TOTAL M.N.`).
 - **A row without a readable amount, outside the items,** is unparsed when it holds a digit, or a sign or a currency beside a
-  cell, unless each number is recognised: date, time (with a label, a date, seconds or "pm"), phone, receipt, till, table
-  or authorisation number behind its label, tax number, card ending, address, web or mail address, number of articles,
-  tax rate, a period of days, amount in words, bar code. There is no list of damaged forms. The price is that unknown
-  footers with a number (`Bomba 4`, `Personas: 2`) go to a person.
-- **A name that ends in a number** (`Refresco 600 | 18.00`) is an item only when the items make the total exactly.
+  cell, unless each number is recognised: date, time (with a label, a date, seconds or "pm"), phone, the number of a receipt, shop,
+  till, table, pump, customer, waiter, server or authorisation or of guests behind its label, tax number, card ending, address, web or mail address, number of articles,
+  tax rate, a period of days, amount in words, bar code. There is no list of damaged forms. On a row
+  that names money (a total, payment, tip, service, discount, voucher or balance: `Propina mesero | 50`) such a label, an
+  address or a card mask explains nothing; only a count (`TOTAL ARTICULOS 3`) and the ending of a card beside the name of a
+  card do. The price is that unknown footers with a number (`Unidad 4`) go to a person.
+- **A name that ends in a number** (`Refresco 600 | 18.00`) is an item only when the items make the total, whatever else
+  is unknown on the receipt.
 - **Quantities** need a times sign (`2 x Pan`) or a unit price that multiplies to the amount within half a cent.
   Otherwise the number stays in the description ("7 Up", "2X4 Madera"). A name above its price line
   (`Coca Cola` / `2 x 15.50  31.00`) is joined when a quantity other than one proves the product.
@@ -200,7 +203,9 @@ Also unnoticed, because the numbers fit together: the same misreading in an item
 both); a wrong payment or change; a tax with a label damaged beyond recognition and no rate, which becomes an item; a line
 above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; a quantity
 without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless or behind such a label (`Orden | 120`,
-`7:00` after a date); and an article or a discount outside the items of which only words were read.
+`7:00` after a date); an article or a discount outside the items of which only words were
+read; a price inside a name (`Pan 0.90 Leche | 20.00`); a minus read as another character (`_Pan | 5.00`); a discount without
+its minus or a tip outside the total; and a tax and its base both misread so that the rate still fits.
 
 **Several photos of one receipt.** `level_spans()` numbers every picture as page 0. Set `page_index` of each photo's spans to
 its place in the order before joining them. Stitch overlapping photos first: repeated rows are all counted, because
