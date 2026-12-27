@@ -8,11 +8,18 @@ use docula::ocr::MockOcrEngine;
 use image::{Rgba, RgbaImage, imageops};
 use rstest::rstest;
 
-/// Bright sheets `(x, y, width, height)` on a dark table of 1000 x 1000 pixels.
+/// Bright sheets `(x, y, width, height)` with lines of text on a dark table of 1000 x 1000 pixels.
 fn photo(sheets: &[(i64, i64, u32, u32)]) -> RgbaImage {
     let mut photo = RgbaImage::from_pixel(1000, 1000, Rgba([30, 30, 35, 255]));
     for &(x, y, width, height) in sheets {
-        let sheet = RgbaImage::from_pixel(width, height, Rgba([240, 240, 240, 255]));
+        let sheet = RgbaImage::from_fn(width, height, |x, y| {
+            let is_ink = y % 20 < 5 && (width / 10..width - width / 10).contains(&x);
+            Rgba(if is_ink {
+                [40, 40, 40, 255]
+            } else {
+                [240, 240, 240, 255]
+            })
+        });
         imageops::replace(&mut photo, &sheet, x, y);
     }
     photo
