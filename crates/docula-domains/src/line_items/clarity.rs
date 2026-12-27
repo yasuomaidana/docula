@@ -2,7 +2,9 @@
 
 use super::amount::{DecimalMark, Money, has_cents, parse_amount};
 use super::labels::{Label, names_something};
-use super::leftovers::{Neighbour, has_unknown, is_leader, is_misread_number, judge};
+use super::leftovers::{
+    Neighbour, SIGNS, has_unknown, is_leader, is_misread_number, judge, sign_beside_cell,
+};
 use super::rows::Word;
 
 /// How far the amounts of a row can be trusted.
@@ -48,7 +50,7 @@ pub(super) fn clarity(
 }
 
 fn clarity_of_item(label: &[Word], amounts: &[(Money, Word)], after_times: bool) -> Clarity {
-    if label.iter().any(|word| word.text.contains(['$', '€', '£'])) {
+    if sign_beside_cell(label) || label.iter().any(|word| word.text.contains(SIGNS)) {
         return Clarity::Unclear;
     }
     let Some(closing) = label.iter().rfind(|word| !is_leader(word.text)) else {

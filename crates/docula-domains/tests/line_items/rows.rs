@@ -99,6 +99,11 @@ fn a_line_that_may_belong_to_an_item_is_shown(#[case] text: &str) {
 #[case::own_cell("Bar | Tisch 7/01 \n 2 | Latte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
 #[case::quantity_behind("Pechuga \n sin hueso 2 x 4.50 | 9.00 \n TOTAL | 9.00", false)]
 #[case::sum_off("Fries \n 2 Latte | 4.50 | 9.00 \n TOTAL | 12.00", false)]
+#[case::table("Mesa 5 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", true)]
+#[case::split_price("Fries | 7. 00 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
+#[case::whole_price("Fries 7 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
+#[case::whole_discount("Descuento | -5 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
+#[case::dash_for_point("Fries | 7-00 \n 2xLatte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
 #[case::unread_price("Fries | 7.O0 \n 2 Latte | 4.50 | 9.00 \n TOTAL | 9.00", false)]
 fn a_quantity_clears_the_line_above_the_first_item(#[case] text: &str, #[case] cleared: bool) {
     let receipt = parse(text);
@@ -106,7 +111,18 @@ fn a_quantity_clears_the_line_above_the_first_item(#[case] text: &str, #[case] c
     assert_eq!(is_silent(&receipt), cleared);
 }
 
+/// A date or a folio makes a line a header, but not the number beside it harmless.
 #[rstest]
+#[case::time("Menu 12:30")]
+#[case::date("Fecha 14/03/2026 | Fries 7")]
+#[case::folio("Folio 123 | Fries | 7. 00")]
+fn an_unknown_number_in_a_header_is_shown(#[case] header: &str) {
+    let receipt = parse(&format!("{header} \n Pan | 5.00 \n TOTAL | 5.00"));
+    assert!(!is_silent(&receipt), "{receipt:?}");
+}
+
+#[rstest]
+#[case::currency("EUR")]
 #[case::heading("CANT DESCRIPCIÓN | P.UNIT | IMPORTE")]
 #[case::english_heading("QTY | DESCRIPTION | UNIT PRICE | AMOUNT")]
 #[case::date("Fecha: 14/03/2026 | Hora: 18:42")]
@@ -141,6 +157,9 @@ fn reads_items_printed_on_two_lines() {
 #[case::no_times_sign("Coca Cola \n 2 | 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::unread_price_above("Coca Cola | 6,0I \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::whole_price_above("Coca Cola | 6O \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
+#[case::split_price_above("Coca Cola 7. 00 \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
+#[case::price_with_letters_above("Coca Cola | 7 OO \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
+#[case::currency_above("Coca Cola | MXN \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::heading_above("DESCRIPCIÓN | IMPORTE \n 2 x 15.50 | 31.00 \n TOTAL | 31.00")]
 #[case::price_above("Coca Cola | 6.00 \n 2 x 15.50 | 31.00 \n TOTAL | 37.00")]
 fn two_lines_are_not_joined_without_proof(#[case] text: &str) {

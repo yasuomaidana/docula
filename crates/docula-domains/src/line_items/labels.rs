@@ -1,5 +1,8 @@
 //! What the words in front of an amount say it is.
 
+use super::amount::is_currency;
+use super::harmless::is_masked_card;
+
 /// Meaning of a label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Label {
@@ -16,14 +19,14 @@ pub(super) enum Label {
 
 /// Words in lower case without accents, separated by spaces.
 #[derive(Clone, Copy)]
-struct Words(&'static str);
+pub(super) struct Words(pub &'static str);
 
 impl Words {
-    fn iter(self) -> impl Iterator<Item = &'static str> {
+    pub fn iter(self) -> impl Iterator<Item = &'static str> {
         self.0.split_whitespace()
     }
 
-    fn contains(self, word: &str) -> bool {
+    pub fn contains(self, word: &str) -> bool {
         self.iter().any(|known| known == word)
     }
 }
@@ -38,16 +41,16 @@ const INCLUDING: Words = Words("incl inkl including incluye");
 const TOTAL: Words = Words("total totaal gesamt gesamtbetrag summe");
 const PAYMENT: Words = Words(
     "efectivo cash cambio change tarjeta card visa mastercard credito debito pago balance \
-    aanbetaald openstaand entspricht bar rueckgeld propina tip",
+    aanbetaald openstaand entspricht bar geg gegeben ruckgeld rueckgeld propina tip",
 );
 /// Words that may accompany the above without changing the meaning.
 const FILLERS: Words = Words(
-    "a al amount betrag de del due en euro grand importe in neto pagar sales su trasladado zu \
+    "al amount betrag de del due en euro gran grand importe in neto pagar sales su trasladado zu \
     zahlen mxn usd eur chf mn",
 );
 
 /// Lower-case letters of a word without accents; anything else is dropped.
-fn plain(word: &str) -> String {
+pub(super) fn plain(word: &str) -> String {
     word.chars()
         .flat_map(char::to_lowercase)
         .filter_map(|c| match c {
@@ -75,19 +78,6 @@ const HEADINGS: Words = Words(
     codigo clave no",
 );
 
-/// Words of footer and header cells beside a number that is no price.
-const FIELDS: Words = Words(
-    "caja cajero turno mesa tel telefono fax llamenos articulos art items piezas puntos ticket \
-    folio factura nota sucursal tienda terminal aprobacion autorizacion aut ref referencia operacion \
-    transaccion cuenta cliente afiliacion lote rfc cp no nr num numero bon rech rechnung tisch tafel kasse \
-    register store order table invoice auth approval phone",
-);
-
-/// True when the words say that the number beside them is an identification or a count, as in `Caja | 3`.
-pub(super) fn is_field<'a>(mut words: impl Iterator<Item = &'a str>) -> bool {
-    words.any(|word| word.ends_with([':', '#']) || FIELDS.contains(&plain(word)))
-}
-
 /// True for a word such as `kg`, `1.5L` or a single letter.
 pub(super) fn is_measure(word: &str) -> bool {
     let word = plain(word);
@@ -105,10 +95,11 @@ pub(super) fn names_something<'a>(mut words: impl Iterator<Item = &'a str>) -> b
     words.any(|word| word.contains(char::is_alphabetic) && !is_measure(word))
 }
 
-/// True when all words are those of a table heading.
+/// True when all words are those of a table heading, or a currency above the prices.
 pub(super) fn is_heading<'a>(words: impl Iterator<Item = &'a str>) -> bool {
-    let mut plain = words.map(plain).filter(|word| !word.is_empty()).peekable();
-    plain.peek().is_some() && plain.all(|word| HEADINGS.contains(&word))
+    let has_letters = |word: &&str| word.contains(char::is_alphabetic);
+    let mut words = words.filter(has_letters).peekable();
+    words.peek().is_some() && words.all(|word| is_currency(word) || HEADINGS.contains(&plain(word)))
 }
 
 /// A word with its look-alike characters made equal: `IMPUEST0` and `lVA`.
@@ -152,8 +143,19 @@ fn names_two_sums(words: &[String], label: Label) -> bool {
     of_taxes && is_in(TAX, words) || is_in(SUBTOTAL, words) && is_in(TOTAL, words)
 }
 
+/// The names of taxes in a text: "iva" for `IVA 16%`, nothing for `16%`.
+pub(super) fn tax_name(text: &str) -> String {
+    let names = text.split_whitespace().filter(|word| names_tax(word));
+    names.map(plain).collect()
+}
+
+/// Whether a word is the name of a tax.
+pub(super) fn names_tax(word: &str) -> bool {
+    TAX.contains(&plain(word))
+}
+
 pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
-    let words: Vec<&str> = words.collect();
+    let words: Vec<&str> = words.filter(|word| !is_masked_card(word)).collect();
     let plain = words.iter().map(|word| plain(word));
     let mut plain: Vec<String> = plain.filter(|word| !word.is_empty()).collect();
     if plain.len() >= 2 && plain[0] == "sub" && plain[1] == "total" {
@@ -173,9 +175,11 @@ pub(super) fn classify<'a>(words: impl Iterator<Item = &'a str>) -> Label {
             .into_iter()
             .chain([FILLERS, INCLUDING])
     };
-    let all_known = plain
-        .iter()
-        .all(|word| lists().any(|list| list.contains(word)));
+    // Alone, the "a" of "a pagar" may be a digit.
+    let in_phrase =
+        |i: usize| plain[i] == "a" && plain.get(i + 1).is_some_and(|next| next == "pagar");
+    let all_known =
+        (0..plain.len()).all(|i| in_phrase(i) || lists().any(|list| list.contains(&plain[i])));
     if all_known && !names_two_sums(&plain, label) {
         label
     } else {
@@ -194,9 +198,13 @@ mod tests {
     #[case("IVA 16%", Label::Tax)]
     #[case("Incl. 7.6% MwSt", Label::Tax)]
     #[case("TOTAL A PAGAR", Label::Total)]
+    #[case("TOTAL A", Label::Unclear)]
+    #[case("GRAN TOTAL", Label::Total)]
     #[case("Total incl. BTW:", Label::Total)]
     #[case("Tarjeta de Crédito", Label::Payment)]
     #[case("Balance Due", Label::Payment)]
+    #[case("VISA XXXXXXXX1234", Label::Payment)]
+    #[case("Rückgeld BAR EUR", Label::Payment)]
     #[case("T0TAL", Label::Unclear)]
     #[case("SUBT0TAL", Label::Unclear)]
     #[case("1VA 16%", Label::Unclear)]

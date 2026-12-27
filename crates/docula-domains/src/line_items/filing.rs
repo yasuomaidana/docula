@@ -2,8 +2,8 @@
 
 use super::amount::DecimalMark;
 use super::clarity::Clarity;
+use super::harmless::printed_ids::{find_date, find_folio};
 use super::labels::Label;
-use super::printed_ids::{find_date, find_folio};
 use super::read_row::ReadRow;
 use super::{
     ParsedItem, ParsedReceipt, Printed, Reconciliation, StatedAmount, StatedText, UnparsedReason,
@@ -165,7 +165,7 @@ impl Draft {
 
     /// Files a row without an amount.
     fn take_text(&mut self, row: ReadRow, place: Place) {
-        if row.lost_amount(place != Place::Elsewhere) {
+        if row.may_hide_amount(place == Place::Elsewhere) {
             return self.reject(UnparsedReason::UnclearAmount, row.printed);
         }
         if place == Place::AboveItems {

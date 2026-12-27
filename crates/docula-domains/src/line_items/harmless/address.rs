@@ -1,0 +1,70 @@
+//! Streets and towns with their numbers.
+
+use super::{first_cell, is_digits, may_be_number};
+use crate::line_items::labels::{Words, plain};
+use crate::line_items::rows::Word;
+
+/// Street words in front of the number, and behind it.
+const STREETS: Words = Words(
+    "av avenida avda calle calz calzada blvd boulevard carretera prol paseo local piso suite",
+);
+const STREETS_BEHIND: Words =
+    Words("street st road rd avenue ave lane ln drive dr square sq boulevard blvd court ct way");
+/// Endings of street names: `Hauptstraße 12`.
+const STREET_ENDINGS: Words = Words("strasse straße str straat gasse allee platz weg laan");
+
+/// `120`, `120,` or `12a`, not `07`.
+fn is_house_number(word: &str) -> bool {
+    let number = word.trim_end_matches(',');
+    let number = number
+        .strip_suffix(|c: char| c.is_ascii_alphabetic())
+        .unwrap_or(number);
+    is_digits(number, 1..=5) && !number.starts_with('0')
+}
+
+/// A street in front of its number, with what follows in the cell: `Av. Benito Juárez 120, Col. Centro`.
+pub(super) fn street(words: &[Word]) -> Option<usize> {
+    let name = plain(words.first()?.text);
+    if STREETS.contains(&name) {
+        // Words stand between two numbers, "Calle 5 de Mayo 12", or the second may be a price.
+        let cell = first_cell(words);
+        let belongs = |(i, word): &(usize, &Word)| {
+            let after_word = *i > 0 && cell[i - 1].text.contains(char::is_alphabetic);
+            !may_be_number(word.text) || after_word && is_house_number(word.text)
+        };
+        return Some(cell.iter().enumerate().take_while(belongs).count());
+    }
+    let is_street = STREET_ENDINGS.iter().any(|ending| name.ends_with(ending));
+    let number = first_cell(words).get(1)?;
+    (is_street && is_house_number(number.text)).then_some(2)
+}
+
+/// `1912 Harvest Lane`
+pub(super) fn street_with_number_first(words: &[Word]) -> Option<usize> {
+    let cell = first_cell(words);
+    let is_street = |word: &Word| STREETS_BEHIND.contains(&plain(word.text));
+    let end = cell.iter().skip(2).position(is_street)? + 3;
+    let ends_there = end == cell.len() || cell[end - 1].text.ends_with(',');
+    let is_name = !cell[1..end].iter().any(|word| may_be_number(word.text));
+    (is_house_number(cell[0].text) && is_name && ends_there).then_some(end)
+}
+
+/// `York, NY 12210`
+pub(super) fn town_with_state(words: &[Word]) -> Option<usize> {
+    let [town, state, code, ..] = first_cell(words) else {
+        return None;
+    };
+    let is_state = state.text.len() == 2 && state.text.bytes().all(|b| b.is_ascii_uppercase());
+    let has_comma = town.text.ends_with(',') && !may_be_number(town.text);
+    (has_comma && is_state && is_digits(code.text, 5..=5)).then_some(3)
+}
+
+/// `3818 Grindelwald`, alone on its row.
+pub(super) fn is_town(words: &[Word]) -> bool {
+    let [code, town, ..] = first_cell(words) else {
+        return false;
+    };
+    first_cell(words).len() == words.len()
+        && is_digits(code.text, 4..=5)
+        && town.text.starts_with(char::is_uppercase)
+}

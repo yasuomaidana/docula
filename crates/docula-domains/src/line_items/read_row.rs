@@ -5,9 +5,10 @@ use super::amount::{
     parse_number, parse_quantity,
 };
 use super::clarity::{Clarity, clarity, is_small_or_no_price};
-use super::labels::{Label, classify, is_field, is_heading, is_measure, is_size, names_something};
-use super::leftovers::{ends_in_whole_price, holds_amount, is_rate};
-use super::printed_ids::{find_date, find_folio, is_time};
+use super::harmless::printed_ids::{find_date, find_folio, is_time};
+use super::harmless::{has_trace_of_amount, is_harmless, is_masked_card, may_be_number};
+use super::labels::{Label, classify, is_heading, is_measure, is_size, names_something};
+use super::leftovers::is_rate;
 use super::quantity::{Leading, confirms, leading, of_price_line, trailing};
 use super::rows::{Row, Word};
 use super::{ParsedItem, Printed, StatedAmount, UnparsedReason};
@@ -97,19 +98,25 @@ impl<'a> ReadRow<'a> {
             && !text.contains(char::is_alphabetic)
     }
 
-    /// Whether an amount was printed on this row but not read. A number without decimals counts only when
-    /// `whole` is set, because such numbers are common in headers.
-    pub fn lost_amount(&self, whole: bool) -> bool {
-        let is_field = || is_field(self.label.iter().map(|word| word.text));
-        self.amounts.is_empty()
-            && (holds_amount(&self.label)
-                || whole && ends_in_whole_price(&self.label) && !is_field())
+    /// Whether this row has no readable amount but something on it may be one. See [`is_harmless`].
+    pub fn may_hide_amount(&self, in_header: bool) -> bool {
+        self.amounts.is_empty() && !is_harmless(&self.label, in_header)
     }
 
     /// Whether this is a payment that shows neither its amount nor the number of a card, `****1234`.
     pub fn lost_payment(&self) -> bool {
-        let is_card = |word: &Word| word.text.contains("**") || word.text.contains("XX");
-        self.kind == Label::Payment && !self.label.iter().any(is_card)
+        self.kind == Label::Payment && !self.label.iter().any(|word| is_masked_card(word.text))
+    }
+
+    /// Whether the only numbers of the label are sizes: `Coca Cola 600 ml`.
+    fn has_only_sizes(&self) -> bool {
+        self.label.iter().enumerate().all(|(i, word)| {
+            let unit = self.label.get(i + 1);
+            !may_be_number(word.text)
+                || is_size(word.text)
+                || word.text.bytes().all(|b| b.is_ascii_digit())
+                    && unit.is_some_and(|unit| unit.span == word.span && is_size(unit.text))
+        })
     }
 
     /// Whether this row may be the name, or a part of it, of an item whose price stands on a later row.
@@ -129,8 +136,8 @@ impl<'a> ReadRow<'a> {
     pub fn quantity_below(&self, below: &Self, mark: Option<DecimalMark>) -> Option<Money> {
         let is_name = self.kind == Label::Other
             && self.may_name_item()
-            && !self.label.iter().any(|word| is_damaged_price(word.text))
-            && !self.label.last().is_some_and(|word| is_number(word.text));
+            && self.has_only_sizes()
+            && !has_trace_of_amount(&self.label);
         if !is_name || below.clarity != Clarity::Clear {
             return None;
         }
@@ -231,6 +238,13 @@ impl<'a> ReadRow<'a> {
                 let name = leading.map_or_else(|| self.label.clone(), |leading| leading.name);
                 (counted, name, Some(unit), amount)
             }
+            // After a times sign a price below one has to multiply out as well.
+            [(_, inner), _]
+                if inner.text.starts_with('0')
+                    && leading.as_ref().is_some_and(|leading| leading.explicit) =>
+            {
+                return Err(UnparsedReason::AmountsDisagree);
+            }
             [(_, inner), (amount, column)] if self.belongs_to_name(inner, column) => {
                 let (quantity, mut name) = self.name_alone(leading);
                 name.push(inner);
@@ -293,17 +307,6 @@ impl<'a> ReadRow<'a> {
     }
 }
 
-/// A price that was not read, such as `6,0I` or `$l2`. A size such as `1.5` looks the same.
-fn is_damaged_price(word: &str) -> bool {
-    word.contains(['$', '€', '£'])
-        || word.contains(|c: char| c.is_ascii_digit()) && word.contains(['.', ','])
-}
-
-/// A number, also one with letters read among its digits, but not a size such as `600ml`.
-fn is_number(word: &str) -> bool {
-    word.contains(|c: char| c.is_ascii_digit()) && !is_size(word)
-}
-
 /// Words between a quantity and a unit price.
 fn is_times(word: &str) -> bool {
     matches!(word, "à" | "á" | "@" | "x" | "X" | "×")
@@ -314,7 +317,8 @@ fn is_tax_table_row(label: &[Word], amounts: &[(Money, Word)], mark: Option<Deci
     let [(base, _), (tax, _)] = *amounts else {
         return false;
     };
-    let is_class = |word: &Word| word.text.len() == 1 || is_rate(word.text);
+    let is_letter = |word: &str| word.len() == 1 && word.bytes().all(|b| b.is_ascii_alphabetic());
+    let is_class = |word: &Word| is_letter(word.text) || is_rate(word.text);
     let rate = find_rate(label, mark).filter(|_| label.iter().all(is_class));
     rate.is_some_and(|rate| is_added_tax(base, rate, tax))
 }

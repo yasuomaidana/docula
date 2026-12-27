@@ -62,6 +62,38 @@ fn the_label_of_a_total_holds_nothing_unknown(#[case] text: &str) {
 #[case::whole_with_sign("Queso $7")]
 #[case::whole_with_code("Queso 7 MXN")]
 #[case::joined("Queso7.00")]
+#[case::whole_minus("Descuento | -5")]
+#[case::whole_in_brackets("Descuento | (5)")]
+#[case::label_with_colon("Descuento: | 5")]
+#[case::five_digits("Laptop | 12345")]
+#[case::whole_in_one_cell("Queso 7")]
+#[case::no_whole_part("Queso .50")]
+#[case::split_at_the_point("Descuento | 5. 00")]
+#[case::split_in_one_cell("Queso 7. 00")]
+#[case::lost_point("Queso | 12 00")]
+#[case::letters_for_cents("Queso | 7 OO")]
+#[case::nothing_but_letters("Queso | S.OO")]
+#[case::whole_of_letters("Queso | lO")]
+#[case::letters_in_one_cell("Queso SOO")]
+#[case::beside_a_house_number("Av. Juárez 120 7")]
+#[case::behind_a_phone("Tel. 442 555 0100 5")]
+#[case::code_beside_a_count("Artículos 3 | MXN")]
+#[case::dash_for_point("Queso | 7-00")]
+#[case::semicolon_for_point("Queso | 7;00")]
+#[case::colon_for_point("Queso | 7:00")]
+#[case::joined_to_a_rate("Descuento | 10%5.00")]
+#[case::a_sign_alone("Queso | $")]
+#[case::a_minus_alone("Descuento | -")]
+#[case::a_code_alone("Queso | MXN")]
+#[case::damaged_total("T0TAL | 6")]
+#[case::total_in_two_parts("TOTAL | 7. 00")]
+#[case::payment_in_two_parts("Efectivo | 7. 00")]
+#[case::beside_a_folio("Folio: 123 | 7")]
+#[case::folio_in_two_parts("Folio | 12 00")]
+#[case::beside_a_phone("Tel. 442 555 0100 | 7. 00")]
+#[case::beside_a_date("14/03/2026 | Queso | 7:00")]
+#[case::beside_a_street("Av. Juárez | 120")]
+#[case::no_such_date("Queso | 45.67.89")]
 fn an_unread_amount_after_the_total_is_shown(#[case] row: &str) {
     let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
     assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
@@ -104,15 +136,80 @@ fn a_payment_without_an_amount_is_shown(#[case] row: &str) {
 #[case::tax_number("MwSt Nr.: 430 234")]
 #[case::amount_in_words("(SON CINCO PESOS 00/100 M.N.)")]
 #[case::terms("Payment is due within 15 days")]
+#[case::word_of_look_alikes("Mercado Sol")]
 #[case::thanks("¡Gracias por su compra!")]
 #[case::waiter("Es bediente Sie: Ursula")]
 #[case::tax_table("IVA% | BASE | IMPUESTO \n 16% | 4.31 | 0.69")]
 #[case::tax_table_with_class("A 16% | 4.31 | 0.69")]
+#[case::month_name("14 de marzo de 2026")]
+#[case::time_with_label("Hora: 18:42 hrs")]
+#[case::afternoon("Time: 12:37 pm")]
+#[case::american_phone("(401) 789-8383")]
+#[case::foreign_phone("+52 442 555 0100")]
+#[case::joined_folio("Folio:A-004512")]
+#[case::number_word("Ticket No. 4512")]
+#[case::bar_code("7501055300075")]
+#[case::european_tax_id("USt-IdNr. DE123456789")]
+#[case::swiss_tax_id("UID: CHE-123.456.789")]
+#[case::sold("ITEMS SOLD: 2")]
+#[case::joined_receipt_number("Bon-Nr.:4512")]
+#[case::masked_card("XXXX XXXX XXXX 1234")]
+#[case::street("Av. Benito Juárez 120, Col. Centro")]
+#[case::street_with_a_date("Calle 5 de Mayo 12")]
+#[case::american_street("1912 Harvest Lane")]
+#[case::american_town("New York, NY 12210")]
+#[case::german_street("Hauptstraße 12a")]
+#[case::mail("ventas24@tienda.mx")]
+#[case::count_in_front("3 artículos")]
+#[case::total_count("TOTAL ARTICULOS 3")]
+#[case::rate_in_words("IVA 16% incluido")]
+#[case::currency_named("Moneda: MXN")]
+#[case::rule("- - - - - - -")]
 #[case::tax_and_its_table("IVA 16% | 0.69 \n 16% | 4.31 | 0.69")]
 fn a_footer_is_no_lost_amount(#[case] footer: &str) {
     let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {footer}"));
     assert_eq!(reasons(&receipt), []);
     assert!(is_silent(&receipt), "{receipt:?}");
+}
+
+/// A postcode before a town is only known at the top, where no item can stand.
+#[rstest]
+#[case::header(
+    "3818 Grindelwald \n Fecha 14/03/2026 \n Pan | 5.00 \n TOTAL | 5.00",
+    true
+)]
+#[case::footer("Pan | 5.00 \n TOTAL | 5.00 \n 1250 Laptop", false)]
+#[case::unknown_header(
+    "Laptop | 1250 \n Fecha 14/03/2026 \n Pan | 5.00 \n TOTAL | 5.00",
+    false
+)]
+fn a_number_in_the_header_must_be_recognised(#[case] text: &str, #[case] silent: bool) {
+    let receipt = parse(text);
+    assert_eq!(is_silent(&receipt), silent, "{receipt:?}");
+}
+
+/// A dash or bracket at the edge of a label may be the minus of the amount.
+#[rstest]
+#[case::item("-Pan | 5.00 \n TOTAL | 5.00")]
+#[case::item_apart("- Pan | 5.00 \n TOTAL | 5.00")]
+#[case::item_in_brackets("Pan(-) | 5.00 \n TOTAL | 5.00")]
+#[case::item_colon("Pan-: | 5.00 \n TOTAL | 5.00")]
+#[case::total("Pan | 5.00 \n -TOTAL | 5.00")]
+#[case::total_in_brackets("Pan | 5.00 \n TOTAL(-) | 5.00")]
+#[case::total_colon("Pan | 5.00 \n TOTAL-: | 5.00")]
+#[case::code_in_brackets("Pan | 5.00 \n TOTAL (MXN) | 5.00")]
+#[case::payment("Pan | 5.00 \n TOTAL | 5.00 \n -Cambio | 5.00")]
+fn a_sign_at_the_edge_of_a_label_is_not_dropped(#[case] text: &str) {
+    assert_eq!(reasons(&parse(text)), [UnparsedReason::UnclearAmount]);
+}
+
+#[rstest]
+#[case::minus_before_the_base("16% | - 4.31 | 0.69")]
+#[case::minus_in_front("- 16% | 4.31 | 0.69")]
+#[case::digit("16% 1 | 4.31 | 0.69")]
+fn a_tax_table_row_holds_nothing_unknown(#[case] row: &str) {
+    let receipt = parse(&format!("Pan | 5.00 \n TOTAL | 5.00 \n {row}"));
+    assert!(!is_silent(&receipt), "{receipt:?}");
 }
 
 /// A name that ends in a number: only the sum with the total shows that the number is not a part of the price.
@@ -142,6 +239,7 @@ fn without_that_proof_the_row_is_unclear(#[case] text: &str) {
 #[case::quantity("3 x Pan 5.00 | 12.00")]
 #[case::no_quantity("Pan 5.00 | 12.00")]
 #[case::quantity_behind("Pan 3 x 5.00 | 12.00")]
+#[case::small_price("3 x Pan 0.50 | 12.00")]
 #[case::digits_before_the_quantity("Pan 1 234 x 1.00 | 234.00")]
 #[case::unit_price_only("Pan 3 x 5.00 | 5.00")]
 fn a_second_price_must_multiply_out(#[case] row: &str) {
