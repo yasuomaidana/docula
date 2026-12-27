@@ -37,7 +37,9 @@ cargo tree -p docula-ocr --no-default-features --features native-ocr --edges nor
 ```
 
 They contain no C or C++ code, no bindings and no prebuilt libraries. `scripts/check-ocr-native-rust.sh` enforces exactly
-this in CI: by crate name, by the `links` key, and by searching the packages for foreign source and library files.
+this in CI: by crate name, by the `links` key, and by searching the packages for foreign source and library files. In a
+package without a build script the search leaves out `tests`, `examples`, `benches` and packages nested inside it, which cargo
+does not compile for a dependency: the git checkout of `oxipix` has C++ programs there that make its reference data.
 It does not hold for anything larger. The same command without the feature flags, or for another crate, shows:
 
 | What is built | In the tree | Where it comes from |

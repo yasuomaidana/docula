@@ -3,8 +3,11 @@
 # code, a package that links a native library, or a package that ships foreign source or a prebuilt library.
 # Looks at normal and build dependencies on every platform. It covers exactly the command below, not docula-ocr
 # with its default features and not the whole docula crate, see docs/05 section 2.
+# In a package without a build script, the directories tests, examples and benches and packages nested inside it
+# (a git checkout holds the whole repository) are left out: cargo compiles none of them for a dependency.
 # Usage: sh scripts/check-ocr-native-rust.sh [tree-file links-file dirs-file]
-# (files replace cargo's output in tests; dirs-file has "name version directory" per line)
+# (files replace cargo's output in tests; dirs-file has "name version build|plain directory" per line, where
+# build stands for a package with a build script)
 set -eu
 package=docula-ocr
 feature=native-ocr
@@ -24,7 +27,9 @@ import json, os, sys
 with open(sys.argv[2], "w") as links, open(sys.argv[3], "w") as dirs:
     for package in json.load(open(sys.argv[1]))["packages"]:
         name = package["name"] + " v" + package["version"]
-        print(name, os.path.dirname(package["manifest_path"]), file=dirs)
+        kinds = [kind for target in package["targets"] for kind in target["kind"]]
+        script = "build" if "custom-build" in kinds else "plain"
+        print(name, script, os.path.dirname(package["manifest_path"]), file=dirs)
         if package["links"]:
             print(name, package["links"], file=links)
 ' "$tmp/metadata" "$tmp/links" "$tmp/dirs"
@@ -42,15 +47,23 @@ done < "$tmp/links"
 
 # Foreign source and prebuilt libraries inside the packages themselves, whatever their name or manifest says.
 searched=0
-while read -r name version dir; do
+while read -r name version script dir; do
   grep -q "^$name $version\( \|\$\)" "$tmp/tree" || continue
   [ -d "$dir" ] || { echo "error: the source of $name $version is not at $dir"; exit 2; }
   searched=$((searched + 1))
+  # What to skip; an empty list would skip nothing, so a build script gets one that matches no path.
+  echo "$dir/." > "$tmp/skip"
+  if [ "$script" = plain ]; then
+    printf '%s\n' "$dir/tests" "$dir/examples" "$dir/benches" >> "$tmp/skip"
+    find "$dir" -mindepth 2 -name Cargo.toml -exec dirname {} \; >> "$tmp/skip"
+  fi
   find "$dir" -type f \( \
     -iname '*.c' -o -iname '*.cc' -o -iname '*.cpp' -o -iname '*.cxx' -o -iname '*.h' -o -iname '*.hh' \
     -o -iname '*.hpp' -o -iname '*.hxx' -o -iname '*.m' -o -iname '*.mm' -o -iname '*.cu' -o -iname '*.s' \
     -o -iname '*.asm' -o -iname '*.a' -o -iname '*.lib' -o -iname '*.o' -o -iname '*.obj' -o -iname '*.so' \
-    -o -iname '*.so.*' -o -iname '*.dylib' -o -iname '*.dll' -o -iname '*.wasm' \) -print > "$tmp/files"
+    -o -iname '*.so.*' -o -iname '*.dylib' -o -iname '*.dll' -o -iname '*.wasm' \) -print > "$tmp/all"
+  awk 'NR == FNR { skip[$0]; next } { for (s in skip) if (index($0, s "/") == 1) next; print }' \
+    "$tmp/skip" "$tmp/all" > "$tmp/files"
   while read -r file; do echo "$name (contains ${file#"$dir"/})" >> "$tmp/found"; done < "$tmp/files"
 done < "$tmp/dirs"
 # Every package of the tree must have been searched.

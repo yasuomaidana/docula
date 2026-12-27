@@ -13,14 +13,16 @@ check() { # name expected-exit, with the tree, links and dirs files in place
 run_case() { # name expected-exit tree links
   printf '%b' "$3" > "$tmp/tree"; printf '%b' "$4" > "$tmp/links"
   mkdir -p "$tmp/clean"
-  while read -r package; do echo "$package $tmp/clean"; done < "$tmp/tree" > "$tmp/dirs"
+  while read -r package; do echo "$package plain $tmp/clean"; done < "$tmp/tree" > "$tmp/dirs"
   check "$1" "$2"
 }
 
-file_case() { # name expected-exit file-in-the-package
+file_case() { # name expected-exit file-in-the-package [build] [directory of a nested package]
   rm -rf "$tmp/package"; mkdir -p "$(dirname "$tmp/package/$3")"; : > "$tmp/package/$3"
+  : > "$tmp/package/Cargo.toml"
+  if [ -n "${5:-}" ]; then mkdir -p "$tmp/package/$5"; : > "$tmp/package/$5/Cargo.toml"; fi
   echo 'rten v0.28.0' > "$tmp/tree"; : > "$tmp/links"
-  echo "rten v0.28.0 $tmp/package" > "$tmp/dirs"
+  echo "rten v0.28.0 ${4:-plain} $tmp/package" > "$tmp/dirs"
   check "$1" "$2"
 }
 
@@ -40,10 +42,18 @@ file_case "a prebuilt library"          1 lib/libdot.a
 file_case "a versioned shared library"  1 lib/libdot.so.1
 file_case "a name with a space"         1 'src/old kernels.cc'
 file_case "a letter that is not C"      0 docs/notes.css
+file_case "C++ that makes test data"    0 tests/data/golden.cpp
+file_case "C++ in an example"           0 examples/dump.cpp
+file_case "tests with a build script"   1 tests/data/golden.cpp build
+file_case "a name that begins with tests" 1 tests-support/dot.c
+file_case "tests deeper in the source"  1 src/tests/dot.c
+file_case "C in a nested package"       0 tools/gate/main.cpp plain tools/gate
+file_case "nested, with a build script" 1 tools/gate/main.cpp build tools/gate
+file_case "C beside a nested package"   1 tools/dot.c plain tools/gate
 
 echo 'rten v0.28.0' > "$tmp/tree"; : > "$tmp/links"; : > "$tmp/dirs"
 check "a package that was not searched" 2
-echo "rten v0.28.0 $tmp/nowhere" > "$tmp/dirs"
+echo "rten v0.28.0 plain $tmp/nowhere" > "$tmp/dirs"
 check "a package without its source" 2
 
 [ "$fails" -eq 0 ] && echo "check-ocr-native-rust: all cases pass"
