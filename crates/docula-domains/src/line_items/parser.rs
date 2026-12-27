@@ -36,13 +36,13 @@ use std::ops::Range;
 /// twice, because two equal rows can also be two purchases.
 #[must_use]
 pub fn parse_receipt(spans: &[SpatialSpan]) -> ParsedReceipt {
+    let is_sideways = find_sideways(spans);
     let joined = join_split_amounts(spans.to_vec());
     let (spans, sources): (Vec<_>, Vec<_>) = joined
         .into_iter()
         .map(|part| (part.span, part.sources))
         .unzip();
-    let is_sideways = find_sideways(&spans);
-    let (sideways, upright) = (0..spans.len()).partition(|i| is_sideways[*i]);
+    let (sideways, upright) = (0..spans.len()).partition(|i| is_sideways[sources[*i][0]]);
     let mut receipt = parse_rows(&spans, upright);
     for span in sideways {
         file_sideways(&mut receipt, Row(vec![span]), &spans);

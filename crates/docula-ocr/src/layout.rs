@@ -1,4 +1,4 @@
-use docula_core::{BoundingBox, SpatialSpan, find_sideways, join_split_amounts};
+use docula_core::{BoundingBox, JoinedSpan, SpatialSpan, find_sideways, join_split_amounts};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -97,21 +97,23 @@ impl SpatialLayoutMap {
     /// they are one ([`join_split_amounts`]). Sideways text beside upright rows gets lines of its own
     /// ([`find_sideways`]).
     #[must_use]
-    pub fn from_spans(mut spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
-        spans = join_split_amounts(spans)
-            .into_iter()
-            .map(|joined| joined.span)
-            .collect();
-        let mut is_sideways = find_sideways(&spans).into_iter();
-        let (sideways, mut spans): (Vec<_>, Vec<_>) = spans
-            .into_iter()
-            .partition(|_| is_sideways.next().unwrap_or(false));
+    pub fn from_spans(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+        let is_sideways = find_sideways(&spans);
+        let (mut sideways, mut upright) = (Vec::new(), Vec::new());
+        for JoinedSpan { span, sources } in join_split_amounts(spans) {
+            let lines = if is_sideways[sources[0]] {
+                &mut sideways
+            } else {
+                &mut upright
+            };
+            lines.push(span);
+        }
 
         // Sort spans primarily by vertical Y, secondarily by horizontal X
-        spans.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
+        upright.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
 
         // Each line with the height at which it is read
-        let mut lines: Vec<(f32, TextLine)> = cluster(spans)
+        let mut lines: Vec<(f32, TextLine)> = cluster(upright)
             .into_iter()
             .filter_map(|mut line_spans| {
                 line_spans.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));

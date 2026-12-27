@@ -49,6 +49,28 @@ fn raised_cents_beside_a_currency_are_read() {
     assert_eq!(receipt.items[1].printed.text, "Bread $12.25");
 }
 
+/// Every word is placed by itself, and the price is a little smaller than the quantity one blank before it.
+#[test]
+fn a_quantity_beside_a_smaller_price_is_no_part_of_it() {
+    let rows = [
+        ("Milk", "2", "12.50"),
+        ("Bread", "3", "4.10"),
+        ("Butter", "1", "7.80"),
+    ];
+    let row = |((name, quantity, price), y): ((&str, &str, &str), f32)| {
+        let words = [(quantity, 1.0, 0.0), ("_", 0.23, 0.0), (price, 0.83, 0.0)];
+        [vec![text(name, 50.0, y, SIZE)], parts(300.0, y, &words)].concat()
+    };
+    let spans: Vec<_> = rows
+        .into_iter()
+        .zip([100.0, 130.0, 160.0])
+        .flat_map(row)
+        .collect();
+    let receipt = parse_receipt(&spans);
+    assert_eq!(items(&receipt), []);
+    assert_eq!(receipt.unparsed[0].printed.text, "Milk 2 12.50");
+}
+
 #[test]
 fn raised_digits_without_a_currency_go_to_a_person() {
     let receipt = parse_receipt(&raised(""));

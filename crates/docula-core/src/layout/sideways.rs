@@ -10,11 +10,17 @@ const MIN_LENGTH: f32 = 1.6;
 /// A box is turned if it is narrower than its height by this. The box of three digits is 1.4 times as wide as high,
 /// and 0.7 times when they are turned.
 const MAX_SHAPE: f32 = 0.9;
+/// And it is at most this much wider than the shape that turned text of its length has.
+const NEAR_TURNED: f32 = 1.25;
+/// The box of an upright word that holds a part of a rule is as high as that of turned text, but as wide as the word. A
+/// turned one is narrower than this part of it.
+const MAX_WIDTH: f32 = 0.75;
 
 /// For each span, whether its text stands on its side on a page whose text is upright.
 ///
 /// The boxes are compared with the other boxes of the page, so its size need not be known. A page that is turned as a
-/// whole has no sideways text. Not found are texts of one or two characters, whose box does not show it, and text at
+/// whole has no sideways text. Ask before [`join_split_amounts`](super::join_split_amounts): the box of an amount with small
+/// cents is as narrow as a turned one. Not found are texts of one or two characters, whose box does not show it, and text at
 /// another angle.
 #[must_use]
 pub fn find_sideways(spans: &[SpatialSpan]) -> Vec<bool> {
@@ -23,14 +29,19 @@ pub fn find_sideways(spans: &[SpatialSpan]) -> Vec<bool> {
         let shapes = pages.entry(span.page_index).or_default();
         shapes.extend(Shape::of(span).filter(|shape| shape.length >= MIN_LENGTH));
     }
-    let scales: HashMap<usize, f32> = pages
+    let scales: HashMap<usize, (f32, f32)> = pages
         .into_iter()
-        .filter_map(|(page, shapes)| Some((page, scale(&shapes)?)))
+        .filter_map(|(page, shapes)| {
+            let sizes = shapes.iter().map(|shape| shape.across / shape.length);
+            Some((page, (scale(&shapes)?, median(sizes.collect())?)))
+        })
         .collect();
     let is_sideways = |span: &SpatialSpan| {
         let shape = Shape::of(span)?;
-        let scale = scales.get(&span.page_index)?;
-        Some(shape.length >= MIN_LENGTH && shape.width < MAX_SHAPE * scale)
+        let (scale, size) = scales.get(&span.page_index)?;
+        let is_turned = shape.width < MAX_SHAPE * scale && shape.turned() < NEAR_TURNED * scale;
+        let is_narrow = shape.across < MAX_WIDTH * size * shape.length;
+        Some(shape.length >= MIN_LENGTH && is_turned && is_narrow)
     };
     spans
         .iter()
@@ -41,6 +52,8 @@ pub fn find_sideways(spans: &[SpatialSpan]) -> Vec<bool> {
 struct Shape {
     /// The width of the box in parts of its height.
     width: f32,
+    /// The width of the box on the page.
+    across: f32,
     /// About how long the text is, in parts of its font size.
     length: f32,
 }
@@ -49,6 +62,7 @@ impl Shape {
     fn of(span: &SpatialSpan) -> Option<Self> {
         let shape = Self {
             width: span.bbox.width() / span.bbox.height(),
+            across: span.bbox.width(),
             length: length(&span.text),
         };
         (shape.width.is_finite() && shape.width > 0.0 && shape.length > 0.0).then_some(shape)

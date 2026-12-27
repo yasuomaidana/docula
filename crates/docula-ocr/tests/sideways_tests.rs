@@ -88,6 +88,55 @@ fn upright_text_stays_in_its_row(rows: Vec<SpatialSpan>, #[case] note: &str) {
     assert_eq!(read(spans), expected);
 }
 
+/// Small raised cents make an amount as narrow as if it stood on its side.
+#[rstest]
+#[case::small(0.45)]
+#[case::half(0.5)]
+fn an_amount_with_small_cents_stays_in_its_row(rows: Vec<SpatialSpan>, #[case] size: f32) {
+    let mut spans = rows;
+    spans.push(text("Milk", 100.0, 200.0, SIZE));
+    let amount = [
+        ("1", 1.0, 0.0),
+        ("99", size, 0.7 * (1.0 - size)),
+        (" €", 1.0, 0.0),
+    ];
+    spans.extend(print::parts(380.0, 200.0, &amount));
+    assert_eq!(read(spans)[4], "Milk    1.99 €");
+}
+
+/// The boxes of words that touch a rule of a table are too high.
+#[test]
+fn a_word_with_a_part_of_a_rule_stays_in_its_row() {
+    let words = [
+        ("Front", [140.0, 386.0, 169.0, 396.0]),
+        ("and", [172.0, 386.0, 192.0, 396.0]),
+        ("rear", [197.0, 388.0, 219.0, 396.0]),
+        ("brake", [223.0, 386.0, 254.0, 396.0]),
+        ("100.00", [659.0, 386.0, 696.0, 396.0]),
+        ("New", [136.0, 408.0, 162.0, 439.0]),
+        ("pedal", [202.0, 418.0, 232.0, 431.0]),
+        ("15.00", [502.0, 408.0, 533.0, 439.0]),
+        ("30.00", [665.0, 418.0, 696.0, 429.0]),
+    ];
+    let span = |(text, [left, top, right, bottom]): (&str, [f32; 4])| {
+        let bbox = BoundingBox::from_coords_clamped(
+            left / 760.0,
+            top / 980.0,
+            right / 760.0,
+            bottom / 980.0,
+        );
+        SpatialSpan::new(text, bbox, 0, 1.0).expect("span")
+    };
+    let lines = read(words.map(span).to_vec());
+    assert_eq!(
+        lines,
+        [
+            "Front and rear brake    100.00",
+            "New    pedal    15.00    30.00"
+        ]
+    );
+}
+
 /// The boxes of a page that lies on its side say nothing about a single line.
 #[rstest]
 fn a_page_turned_as_a_whole_reads_as_before(rows: Vec<SpatialSpan>) {

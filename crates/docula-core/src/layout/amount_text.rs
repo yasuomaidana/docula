@@ -1,9 +1,12 @@
 //! Numbers and currencies at the edge of a span.
 
 /// Currency signs and codes that may stand next to an amount.
-pub const CURRENCIES: [&str; 12] = [
-    "$", "€", "£", "MXN", "USD", "EUR", "CHF", "GBP", "M.N.", "MN", "US$", "MX$",
+pub const CURRENCIES: [&str; 13] = [
+    "$", "€", "£", "¥", "MXN", "USD", "EUR", "CHF", "GBP", "M.N.", "MN", "US$", "MX$",
 ];
+
+/// Units that stand behind a price without a "/".
+const UNITS: [&str; 4] = ["ea", "each", "kg", "lb"];
 
 pub(super) const fn is_separator(c: char) -> bool {
     matches!(c, '.' | ',' | '\'' | '’')
@@ -33,13 +36,14 @@ pub(super) fn ends_in_price(text: &str) -> bool {
     CURRENCIES.iter().any(is_price)
 }
 
-/// The text without a currency at its start, if it has one there.
-pub(super) fn without_currency_before(text: &str) -> Option<&str> {
-    CURRENCIES.iter().find_map(|sign| {
+/// The currency at the start of a text, if there is one, and the rest.
+pub(super) fn split_currency(text: &str) -> Option<(&'static str, &str)> {
+    let text = text.trim_start();
+    CURRENCIES.into_iter().find_map(|sign| {
         let rest = text.strip_prefix(sign)?;
         let is_word =
             !sign.ends_with(char::is_alphabetic) || !rest.starts_with(char::is_alphabetic);
-        is_word.then_some(rest.trim_start())
+        is_word.then_some((sign, rest.trim_start()))
     })
 }
 
@@ -82,12 +86,19 @@ pub(super) fn printed_cents(number: &str) -> Option<char> {
     (is_amount && cents.len() == 2 && is_digits(cents)).then_some(separator)
 }
 
-/// Whether what stands behind an amount can stand there: nothing, a currency, a unit such as "/kg", a tax class.
+/// Whether a text starts as a number does and has a separator in it: "12.50" or "1,250", but not ".50".
+pub(super) fn is_whole_amount(number: &str) -> bool {
+    number.starts_with(|c: char| c.is_ascii_digit()) && number.contains(is_separator)
+}
+
+/// Whether what stands behind an amount can stand there: nothing, a currency, a unit such as "/kg" or "each", a tax
+/// class.
 pub(super) fn may_follow_amount(text: &str) -> bool {
     let text = text.trim();
-    let text = without_currency_before(text).unwrap_or(text);
+    let text = split_currency(text).map_or(text, |(_, rest)| rest);
     let mut characters = text.chars();
     match (characters.next(), characters.next()) {
+        _ if UNITS.contains(&text) => true,
         (None, _) => true,
         (Some('/'), Some(unit)) => unit.is_alphabetic(),
         (Some(class), None) => class.is_ascii_uppercase() || class == '*',
@@ -132,7 +143,8 @@ mod tests {
     #[case("*", true)]
     #[case("/16", false)]
     #[case("/", false)]
-    #[case(" each", false)]
+    #[case(" each", true)]
+    #[case(" million", false)]
     #[case("EURO", false)]
     #[case("5", false)]
     fn text_behind_an_amount(#[case] text: &str, #[case] expected: bool) {
