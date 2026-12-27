@@ -3,11 +3,11 @@
 use super::geometry::Quad;
 use super::inference_error;
 use crate::error::OcrError;
-use image::{RgbImage, imageops};
+use image::{GrayImage, Luma, RgbImage, imageops};
+use oxipix::imgproc::contours::{Retrieval, find_contours};
 use rten::Model;
 use rten_imageproc::{
-    BoundingRect, IMAGENET_MEAN, IMAGENET_STD_DEV, Point, RetrievalMode, RotatedRect,
-    find_contours, min_area_rect,
+    BoundingRect, IMAGENET_MEAN, IMAGENET_STD_DEV, Point, RotatedRect, min_area_rect,
 };
 use rten_tensor::prelude::*;
 use rten_tensor::{NdTensor, NdTensorView};
@@ -72,12 +72,19 @@ pub(super) fn detect(
 
 /// Turns the probability map into quads in the coordinates of the original image.
 fn regions(probability: NdTensorView<f32, 2>, scale: (f32, f32)) -> Vec<Quad> {
-    let mask =
-        NdTensor::<bool, 2>::from_fn(probability.shape(), |at| probability[at] > PIXEL_THRESHOLD);
-    find_contours(mask.view(), RetrievalMode::External)
+    let [height, width] = probability.shape();
+    let mask = GrayImage::from_fn(width as u32, height as u32, |x, y| {
+        let is_text = probability[[y as usize, x as usize]] > PIXEL_THRESHOLD;
+        Luma([if is_text { u8::MAX } else { 0 }])
+    });
+    find_contours(&mask, Retrieval::External)
         .iter()
         .filter_map(|contour| {
-            let points: Vec<_> = contour.iter().map(|p| p.to_f32()).collect();
+            let points: Vec<_> = contour
+                .points
+                .iter()
+                .map(|&(x, y)| Point::from_yx(y as f32, x as f32))
+                .collect();
             let core = min_area_rect(&points)?;
             // Contour points are pixel centres, so the region is one pixel larger than their hull.
             let (w, h) = (core.width() + 1.0, core.height() + 1.0);
