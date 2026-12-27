@@ -114,6 +114,28 @@ fn f(g: &GrayImage) -> GrayImage {
 fn f(g: &GrayImage) -> usize { g.pixels().filter(|p| (0..128).contains(&p[0])).count() }"""),
         ("a helper for each value", "fn f(g: &mut GrayImage) { for p in g.pixels_mut() { p[0] = half(p[0]); } }"),
         ("a closure for each channel", "fn f(g: &mut RgbImage) { for p in g.pixels_mut() { p.apply(|c| c / 2); } }"),
+        *[
+            (f"a loop over {pattern} of {pixels}", f"""
+fn f(g: &mut GrayImage, sums: &mut [u32]) {{ for {pattern} in g.{pixels} {{ if p[0] < 128 {{ sums[0] += 1; }} }} }}""")
+            for pattern, pixels in [
+                ("(x, _, p)", "enumerate_pixels()"),
+                ("(_, y, p)", "enumerate_pixels()"),
+                ("(_, _, p)", "enumerate_pixels()"),
+                ("(_x, y, p)", "enumerate_pixels()"),
+                ("(.., p)", "enumerate_pixels()"),
+                ("(x, .., p)", "enumerate_pixels()"),
+                ("(_, _, &Luma(p))", "enumerate_pixels()"),
+                ("(x, _, p)", "enumerate_pixels_mut()"),
+                ("(_, p)", "pixels().enumerate()"),
+                ("(_, (x, _, p))", "enumerate_pixels().enumerate()"),
+            ]
+        ],
+        ("a closure that ignores a coordinate", """
+fn dark(g: &GrayImage) -> usize { g.enumerate_pixels().filter(|(_, y, p)| *y > 9 && p[0] < 128).count() }"""),
+        ("a sum that ignores the coordinates", """
+fn sum(g: &GrayImage) -> u32 { g.enumerate_pixels().fold(0, |sum, (_, _, p)| sum + u32::from(p[0])) }"""),
+        ("a comparison of two pixels without their coordinates", """
+fn f(g: &GrayImage) -> bool { g.enumerate_pixels().is_sorted_by(|(_, _, p), (_, _, q)| p[0] < q[0]) }"""),
     ],
     "imageops": [
         ("a full path", "fn f(i: &RgbImage) -> RgbImage { image::imageops::resize(i, 9, 9, Filter::Nearest) }"),
@@ -206,6 +228,27 @@ fn box_of(img: &GrayImage) -> (u32, u32) {
 fn f(img: &GrayImage, w: usize) -> Vec<usize> {
     img.pixels().enumerate().filter(|(i, p)| i % w == 0 && p[0] == 255).map(|(i, _)| i / w).collect()
 }"""),
+    ("one coordinate of the pixels", """
+fn f(img: &GrayImage, n: u32) -> u32 {
+    let mut sum = 0;
+    for (x, _, p) in img.enumerate_pixels() { if p[0] == 0 { sum += x * 2; } }
+    for (_, y, _) in img.enumerate_pixels() { sum += y / n; }
+    for (_x, y, _p) in img.enumerate_pixels() { sum += y / n; }
+    for (x, ..) in img.enumerate_pixels() { sum += x / n; }
+    for (i, _) in img.pixels().enumerate() { sum += i as u32 % n; }
+    for (i, (_, y, _)) in img.enumerate_pixels().enumerate() { sum += i as u32 * y; }
+    sum
+}"""),
+    ("a coordinate in parallel", """
+fn f(img: &GrayImage) { img.par_enumerate_pixels().for_each(|(x, _, p)| if p[0] == 0 { mark(x * 2) }); }"""),
+    ("the lowest pixel", """
+fn low(img: &GrayImage) -> u32 { img.enumerate_pixels().fold(0, |low, (_, y, p)| if p[0] == 0 { low.max(y + 1) } else { low }) }"""),
+    ("the box around the pixels", """
+fn f(img: &GrayImage) -> (u32, u32, u32) {
+    img.enumerate_pixels().fold((9, 0, 0), |(left, low, n), (x, y, _)| (left.min(x), low.max(y), n + 1))
+}"""),
+    ("copies without a coordinate", """
+fn f(img: &GrayImage, out: &mut GrayImage) { for (_, y, p) in img.enumerate_pixels() { out.put_pixel(0, y, *p); } }"""),
     ("a share of equal pixels", """
 fn share(img: &RgbaImage) -> f64 {
     let clear = img.pixels().filter(|p| p[3] == 0).count();

@@ -247,6 +247,8 @@ MATH = set(
     "abs_diff clamp min max saturating_sub saturating_add saturating_mul wrapping_add wrapping_sub wrapping_mul "
     "mul_add sqrt powi powf pow round abs apply apply_without_alpha invert to_luma".split()
 )
+# Their closure gets what was collected so far as its first parameter.
+FOLDS = {"fold", "try_fold", "rfold", "try_rfold", "scan"}
 KEYWORDS = set("return in if else match while let mut ref move as break for loop unsafe where fn dyn impl".split())
 
 
@@ -320,9 +322,9 @@ class Pixels:
             i += 1
         return False
 
-    def _bind(self, first, last, drop):
-        """Marks the names of a pattern. `drop` is how many leading names are positions."""
-        names, depth, typed_at = [], 0, None
+    def _names(self, first, last):
+        """The names in every top-level part of a pattern, `_` and `..` included."""
+        parts, depth, typed_at = [[]], 0, None
         for i in range(first, last):
             text = self.text(i)
             depth += (text in ("<", "(", "[")) - (text in (">", ")", "]"))
@@ -330,15 +332,26 @@ class Pixels:
                 typed_at = depth
             elif text == "," and typed_at == depth:
                 typed_at = None
-            is_name = self.tokens[i].kind == "name" and text not in KEYWORDS and text[0].islower()
-            if is_name and typed_at is None and self.text(i + 1) not in ("(", "::"):
-                names.append(text)
-        self.names.update(name for name in names[drop:] if name != "_")
+            if text == "," and depth == 0:
+                parts.append([])
+            is_name = self.tokens[i].kind == "name" and text not in KEYWORDS and (text[0].islower() or text[0] == "_")
+            if typed_at is None and (text == ".." or (is_name and self.text(i + 1) not in ("(", "::"))):
+                parts[-1].append(text)
+        return parts
+
+    def _bind(self, first, last, drop):
+        """Marks the names of a pattern. `drop` is how many leading names are positions, in every part of it."""
+        for names in self._names(first, last):
+            if ".." in names:
+                # `(.., p)` leaves out what `(_, _, p)` counts.
+                at = names.index("..")
+                names[at : at + 1] = ["_"] * (drop + 2 - len(names))
+            self.names.update(name for name in names[drop:] if name not in ("_", ".."))
 
     def _positions(self, first, last):
         """How many leading names of the next pattern are positions, from the calls in `first..last`."""
         texts = [t.text for t in self.tokens[first:last]]
-        dropped = 2 if {"enumerate_pixels", "enumerate_pixels_mut"} & set(texts) else 0
+        dropped = 2 if any(text in READS and "enumerate" in text for text in texts) else 0
         return dropped + ("enumerate" in texts)
 
     def _spread(self):
@@ -391,7 +404,11 @@ class Pixels:
             return
         start = self._chain_start(call - 1)
         if self.text(call - 2) == "." and self.holds_pixels(start, call - 1):
-            self._bind(i + 1, close, self._positions(start, call - 1))
+            first = i + 1
+            if self.text(call - 1) in FOLDS:
+                # What is collected comes first, then the pixel.
+                first = min(self._skip_to(first, (",",), OPEN) + 1, close)
+            self._bind(first, close, self._positions(start, call - 1))
 
     def _chain_start(self, i):
         """Where the method chain that ends at `i` begins."""
