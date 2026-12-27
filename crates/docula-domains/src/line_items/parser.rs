@@ -1,11 +1,10 @@
 //! The rules that turn printed rows into items and totals.
 
-use super::amount::{DecimalMark, Money, is_currency, parse_amount, parse_quantity};
-use super::labels::{Label, classify};
-use super::rows::{self, Row, Word};
-use super::{
-    ParsedItem, ParsedReceipt, Printed, StatedAmount, StatedText, UnparsedReason, UnparsedRow,
-};
+use super::amount::DecimalMark;
+use super::labels::Label;
+use super::read_row::{ReadRow, last_word};
+use super::rows::{self, Word};
+use super::{ParsedItem, ParsedReceipt, StatedAmount, StatedText, UnparsedReason, UnparsedRow};
 use docula_core::SpatialSpan;
 
 /// Words that introduce the number of a receipt or invoice, compared in lower case.
@@ -19,9 +18,9 @@ const FOLIO_WORDS: [&str; 6] = [
 /// this function `OcrPage::level_spans()` of the native engine. Line and word spans both work.
 #[must_use]
 pub fn parse_receipt(spans: &[SpatialSpan]) -> ParsedReceipt {
-    let words = spans.iter().flat_map(|span| span.text.split_whitespace());
-    let mark = DecimalMark::agreed(words);
-    let rows: Vec<ReadRow> = rows::group(spans)
+    let grouped = rows::group(spans);
+    let mark = DecimalMark::agreed(grouped.iter().filter_map(|row| last_word(row, spans)));
+    let rows: Vec<ReadRow> = grouped
         .iter()
         .map(|row| ReadRow::new(row, spans, mark))
         .collect();
@@ -64,137 +63,6 @@ enum Place {
     Elsewhere,
 }
 
-/// A row split into the words of its label and the amounts at its right end.
-struct ReadRow<'a> {
-    label: Vec<Word<'a>>,
-    amounts: Vec<(Money, Word<'a>)>,
-    kind: Label,
-    printed: Printed,
-}
-
-impl<'a> ReadRow<'a> {
-    fn new(row: &Row, spans: &'a [SpatialSpan], mark: Option<DecimalMark>) -> Self {
-        let words = row.words(spans);
-        let mut label = words.clone();
-        let mut amounts = Vec::new();
-        while let Some(word) = label.last().copied() {
-            if let Some(amount) = parse_amount(word.text, mark) {
-                amounts.push((amount, word));
-            } else if !stands_by_amount(word.text, amounts.is_empty()) {
-                break;
-            }
-            label.pop();
-        }
-        if amounts.is_empty() {
-            label = words;
-        }
-        amounts.reverse();
-        Self {
-            kind: classify(label.iter().map(|word| word.text)),
-            label,
-            amounts,
-            printed: Printed {
-                text: row.text(spans),
-                confidence: row.confidence(spans),
-                spans: row.0.clone(),
-            },
-        }
-    }
-
-    fn is_price_alone(&self) -> bool {
-        let named = |word: &Word| word.text.contains(char::is_alphabetic);
-        !self.amounts.is_empty() && !self.label.iter().any(named)
-    }
-
-    /// The item of the row, or why it is not one.
-    fn item(&self, mark: Option<DecimalMark>) -> Result<ParsedItem, UnparsedReason> {
-        let (quantity, mut words) = split_quantity(&self.label, mark);
-        let mut amounts = self.amounts.as_slice();
-        // A number in the same span as the description, with the price in another column, belongs to the
-        // description ("Still 0,75") unless it multiplies out as a unit price.
-        if let [(inner, word), (amount, column)] = amounts
-            && word.span != column.span
-            && words.last().is_some_and(|last| last.span == word.span)
-            && !multiplies(quantity, *inner, *amount)
-        {
-            words.push(*word);
-            amounts = &amounts[1..];
-        }
-        let description: Vec<&str> = words.iter().map(|word| word.text).collect();
-        let description = description.join(" ");
-        if !description.chars().any(char::is_alphabetic) {
-            return Err(UnparsedReason::NoDescription);
-        }
-        let (unit_price, amount) = match *amounts {
-            [(amount, _)] => (None, amount),
-            [(unit, _), (amount, _)] if multiplies(quantity, unit, amount) => (Some(unit), amount),
-            [_, _] => return Err(UnparsedReason::AmountsDisagree),
-            _ => return Err(UnparsedReason::TooManyAmounts),
-        };
-        Ok(ParsedItem {
-            description,
-            quantity,
-            unit_price,
-            amount,
-            printed: self.printed.clone(),
-        })
-    }
-}
-
-/// Words between or after the amounts that say nothing: a currency, "at", a tax class letter after the price.
-fn stands_by_amount(word: &str, at_row_end: bool) -> bool {
-    let class_letter = word.len() == 1 && word.bytes().all(|b| b.is_ascii_uppercase() || b == b'*');
-    is_currency(word)
-        || if at_row_end {
-            class_letter
-        } else {
-            matches!(word, "à" | "á" | "@" | "x" | "X")
-        }
-}
-
-/// Takes the quantity off the start of a label: `2 Leche`, `2 x Leche` or `2xLeche`.
-fn split_quantity<'a>(
-    label: &[Word<'a>],
-    mark: Option<DecimalMark>,
-) -> (Option<Money>, Vec<Word<'a>>) {
-    let Some((first, rest)) = label.split_first() else {
-        return (None, Vec::new());
-    };
-    if rest
-        .iter()
-        .any(|word| word.text.chars().any(char::is_alphabetic))
-        && let Some(quantity) = parse_quantity(first.text, mark)
-    {
-        let times = |word: &Word| matches!(word.text, "x" | "X");
-        let skip = usize::from(rest.first().is_some_and(times));
-        return (Some(quantity), rest[skip..].to_vec());
-    }
-    if let Some((count, name)) = first.text.split_once(['x', 'X'])
-        && let Some(quantity) = parse_quantity(count, mark)
-    {
-        let name = Word {
-            text: name,
-            ..*first
-        };
-        let name = (!name.text.is_empty()).then_some(name);
-        return (
-            Some(quantity),
-            name.into_iter().chain(rest.iter().copied()).collect(),
-        );
-    }
-    (None, label.to_vec())
-}
-
-/// Whether a unit price fits the amount to the cent. Without a quantity only a single piece can be checked.
-fn multiplies(quantity: Option<Money>, unit: Money, amount: Money) -> bool {
-    let Some(quantity) = quantity else {
-        return unit == amount;
-    };
-    let cents = |value: Money| value.rescale::<100>().ok();
-    let product = unit.checked_mul(quantity).ok().and_then(cents);
-    product.is_some() && product == cents(amount)
-}
-
 impl ParsedReceipt {
     /// Keeps only the items whose quantity, printed with the name, multiplies out with the price column.
     fn withdraw_unconfirmed_items(&mut self) {
@@ -211,39 +79,17 @@ impl ParsedReceipt {
 
     /// Files a row where it belongs.
     fn take(&mut self, row: ReadRow, place: Place, mark: Option<DecimalMark>) {
-        let Some((amount, _)) = row.amounts.last().copied() else {
+        if row.amounts.is_empty() {
             self.take_text(row, place);
             return;
-        };
+        }
         let reason = match row.kind {
-            Label::Subtotal | Label::Total => {
-                let slot = if row.kind == Label::Total {
-                    &mut self.total
-                } else {
-                    &mut self.subtotal
-                };
-                match slot {
-                    Some(first) if first.amount != amount => UnparsedReason::Contradiction,
-                    Some(_) => return self.other.push(row.printed),
-                    None => {
-                        *slot = Some(StatedAmount {
-                            amount,
-                            printed: row.printed,
-                        });
-                        return;
-                    }
+            _ if row.unclear_amount => UnparsedReason::UnclearAmount,
+            Label::Subtotal | Label::Total | Label::Tax | Label::Payment => {
+                match row.stated(mark) {
+                    Ok(stated) => return self.take_stated(row.kind, stated),
+                    Err(reason) => reason,
                 }
-            }
-            Label::Tax | Label::Payment => {
-                let list = if row.kind == Label::Tax {
-                    &mut self.taxes
-                } else {
-                    &mut self.payments
-                };
-                return list.push(StatedAmount {
-                    amount,
-                    printed: row.printed,
-                });
             }
             Label::Unclear => UnparsedReason::UnclearLabel,
             Label::Other if place == Place::AfterItems => UnparsedReason::UnknownLabel,
@@ -256,6 +102,24 @@ impl ParsedReceipt {
             reason,
             printed: row.printed,
         });
+    }
+
+    /// Files the amount of a summary row.
+    fn take_stated(&mut self, kind: Label, stated: StatedAmount) {
+        let slot = match kind {
+            Label::Tax => return self.taxes.push(stated),
+            Label::Payment => return self.payments.push(stated),
+            Label::Total => &mut self.total,
+            _ => &mut self.subtotal,
+        };
+        match slot {
+            None => *slot = Some(stated),
+            Some(first) if first.amount == stated.amount => self.other.push(stated.printed),
+            Some(_) => self.unparsed.push(UnparsedRow {
+                reason: UnparsedReason::Contradiction,
+                printed: stated.printed,
+            }),
+        }
     }
 
     /// Files a row without an amount.

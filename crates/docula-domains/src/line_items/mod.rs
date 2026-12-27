@@ -7,6 +7,7 @@
 mod amount;
 mod labels;
 mod parser;
+mod read_row;
 mod rows;
 
 pub use amount::Money;
@@ -40,6 +41,8 @@ pub struct ParsedItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatedAmount {
     pub amount: Money,
+    /// The percentage printed with a tax: 16 for `IVA 16%`.
+    pub rate: Option<Money>,
     pub printed: Printed,
 }
 
@@ -57,8 +60,12 @@ pub enum UnparsedReason {
     NoAmount,
     /// An amount with nothing in front of it.
     NoDescription,
-    /// More amounts than an item has.
+    /// More amounts than an item or a summary row has. A tax may stand beside its base when the printed rate
+    /// shows which is which.
     TooManyAmounts,
+    /// Something that may be a part of an amount stands directly before it: a group of digits, a sign, or a times
+    /// sign that makes it a unit price. Also an amount printed with thousandths.
+    UnclearAmount,
     /// The amounts do not multiply out, so which one is the price is unknown.
     AmountsDisagree,
     /// A price without a name stands among the items, so names and prices may be off by a row, and no

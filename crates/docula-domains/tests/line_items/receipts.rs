@@ -1,55 +1,8 @@
-#![cfg(feature = "line-items")]
-//! Receipts laid out as cells on rows, as an OCR engine returns them.
+//! The layouts the parser has to read, and what it returns for the rest.
 
-use docula_core::{BoundingBox, SpatialSpan};
-use docula_domains::line_items::{ParsedReceipt, Reconciliation, UnparsedReason, parse_receipt};
+use crate::{items, parse, reasons, spans};
+use docula_domains::line_items::{Reconciliation, UnparsedReason, parse_receipt};
 use rstest::rstest;
-
-/// One span per `|`-separated cell; every line is a row, and the cells spread over the width.
-fn spans(receipt: &str) -> Vec<SpatialSpan> {
-    let lines: Vec<&str> = receipt
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let height = 1.0 / lines.len() as f32;
-    let mut spans = Vec::new();
-    for (row, line) in lines.iter().enumerate() {
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        let width = 1.0 / cells.len() as f32;
-        for (column, cell) in cells.iter().enumerate() {
-            let (x, y) = (column as f32 * width, row as f32 * height);
-            let bbox = BoundingBox::from_coords_clamped(x, y, x + width * 0.9, y + height * 0.8);
-            spans.push(SpatialSpan::with_clamped_confidence(*cell, bbox, 0, 0.95));
-        }
-    }
-    spans
-}
-
-fn parse(receipt: &str) -> ParsedReceipt {
-    parse_receipt(&spans(receipt))
-}
-
-/// `(description, quantity, unit price, amount)` in ten-thousandths, `-1` where the row shows none.
-fn items(receipt: &ParsedReceipt) -> Vec<(&str, i64, i64, i64)> {
-    let raw = |value: Option<docula_domains::Money>| value.map_or(-1, |v| v.value());
-    receipt
-        .items
-        .iter()
-        .map(|i| {
-            (
-                i.description.as_str(),
-                raw(i.quantity),
-                raw(i.unit_price),
-                i.amount.value(),
-            )
-        })
-        .collect()
-}
-
-fn reasons(receipt: &ParsedReceipt) -> Vec<UnparsedReason> {
-    receipt.unparsed.iter().map(|row| row.reason).collect()
-}
 
 const MEXICAN: &str = "
     ABARROTES LA ESPAÑOLA
@@ -170,8 +123,9 @@ fn a_rule_between_items_and_total_is_not_a_lost_item() {
 #[test]
 fn an_ambiguous_number_is_not_read() {
     assert_eq!(items(&parse("Cable | 1,234")), []);
-    let receipt = parse("Cable | 1,234 \n Pan | 5,00");
-    assert_eq!(items(&receipt)[0], ("Cable", -1, -1, 12_340));
+    // As a unit price it is read with the mark of the other prices, and the product confirms it.
+    let receipt = parse("2 Cable | 1,235 | 2,47 \n Pan | 5,00");
+    assert_eq!(items(&receipt)[0], ("Cable", 20_000, 12_350, 24_700));
 }
 
 #[rstest]

@@ -5,6 +5,10 @@ use fair_split::Scaled;
 /// An amount or a quantity in ten-thousandths, held in an `i64`.
 pub type Money = Scaled<10_000>;
 
+/// One, and half a cent, in ten-thousandths.
+const ONE: i128 = 10_000;
+const HALF_CENT: i128 = 50;
+
 /// The character that separates the decimals in a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecimalMark {
@@ -21,20 +25,25 @@ impl DecimalMark {
         }
     }
 
-    /// The mark every unmistakable number of the document agrees on, or `None` when they are absent or
-    /// disagree.
+    /// The mark every unmistakable number agrees on, or `None` when they are absent or disagree.
+    ///
+    /// Give it the words where amounts stand, at the right end of the rows. A number below one can object but
+    /// not decide, because `0,75` is as likely the size of a bottle.
     pub(super) fn agreed<'a>(words: impl Iterator<Item = &'a str>) -> Option<Self> {
-        let mut agreed = None;
+        let mut seen = None;
+        let mut decided = false;
         for word in words {
-            let Some(mark) = evident_mark(strip_currency(word)) else {
+            let number = strip_currency(word);
+            let Some(mark) = evident_mark(number) else {
                 continue;
             };
-            if agreed.is_some_and(|seen| seen != mark) {
+            if seen.is_some_and(|seen| seen != mark) {
                 return None;
             }
-            agreed = Some(mark);
+            seen = Some(mark);
+            decided |= !number.trim_start_matches('-').starts_with('0');
         }
-        agreed
+        seen.filter(|_| decided)
     }
 }
 
@@ -49,6 +58,32 @@ pub(super) fn is_currency(word: &str) -> bool {
     CURRENCIES
         .iter()
         .any(|known| word.eq_ignore_ascii_case(known))
+}
+
+/// Whether a word directly in front of an amount may be a part of it, so that the amount alone would be wrong:
+/// a group of digits (`1 234.50`), a minus or a currency sign.
+pub(super) fn may_belong_to(amount: &str, before: &str) -> bool {
+    if before.contains(['$', '€', '£']) || before.ends_with(['-', '–', '—', '−', '~']) {
+        return true;
+    }
+    if before.contains(char::is_alphabetic) {
+        // `TOTAL:1 234.50`: only a group of three digits can continue a number.
+        let digits = strip_currency(amount)
+            .bytes()
+            .take_while(u8::is_ascii_digit);
+        return before.ends_with(|c: char| c.is_ascii_digit()) && digits.count() == 3;
+    }
+    let leader = before != "." && before.chars().all(|c| ".:=_·…*".contains(c));
+    let rate = before.trim_end_matches([')', ':']).ends_with('%');
+    !leader && !rate
+}
+
+/// True for a number printed with more decimals than cents, such as a unit price or a misread thousand.
+pub(super) fn has_thousandths(word: &str) -> bool {
+    let number = strip_currency(word).trim_end_matches('-');
+    number
+        .rfind(['.', ','])
+        .is_some_and(|mark| number.len() - mark > 3)
 }
 
 fn strip_currency(word: &str) -> &str {
@@ -117,6 +152,28 @@ pub(super) fn parse_quantity(word: &str, mark: Option<DecimalMark>) -> Option<Mo
         parse_amount(word, mark)
     };
     value.filter(|quantity| quantity.value() > 0)
+}
+
+/// Whether a unit price fits the amount within half a cent, because some tills round 31.465 up and others down.
+/// Without a quantity only a single piece can be checked.
+pub(super) fn multiplies(quantity: Option<Money>, unit: Money, amount: Money) -> bool {
+    let Some(quantity) = quantity else {
+        return unit == amount;
+    };
+    let exact = i128::from(quantity.value()) * i128::from(unit.value());
+    let printed = i128::from(amount.value()) * ONE;
+    (exact - printed).abs() <= HALF_CENT * ONE
+}
+
+/// Whether `tax` is `percent` of `base`, added to it or included in it, within half a cent.
+pub(super) fn is_tax_of(base: Money, percent: Money, tax: Money) -> bool {
+    let hundred = 100 * ONE;
+    let share = i128::from(base.value()) * i128::from(percent.value());
+    let is_part_of = |whole: i128| {
+        let printed = i128::from(tax.value()) * whole;
+        (share - printed).abs() <= HALF_CENT * whole
+    };
+    is_part_of(hundred) || is_part_of(hundred + i128::from(percent.value()))
 }
 
 /// Removes thousands separators, which must split the number into groups of three.
@@ -196,7 +253,37 @@ mod tests {
     #[case(&["7,50", "14,00"], Some(Comma))]
     #[case(&["7,50", "0.00"], None)]
     #[case(&["1,234", "tel. 033"], None)]
+    #[case::a_size(&["0,75"], None)]
+    #[case::a_size_among_prices(&["0,75", "7,00"], Some(Comma))]
     fn finds_the_mark_of_a_document(#[case] words: &[&str], #[case] expected: Option<DecimalMark>) {
         assert_eq!(DecimalMark::agreed(words.iter().copied()), expected);
+    }
+
+    #[rstest]
+    #[case::group("234.50", "1", true)]
+    #[case::signed_group("234.50", "$1", true)]
+    #[case::apostrophe("234.50", "1'", true)]
+    #[case::group_joined_to_the_label("234.50", "TOTAL:1", true)]
+    #[case::name_with_a_number("34.50", "nr.2", false)]
+    #[case::minus("5.00", "-", true)]
+    #[case::rate("16.00", "(16%):", false)]
+    #[case::leader("5.00", "....", false)]
+    #[case::lone_point("50.00", ".", true)]
+    #[case::name("234.50", "Laptop", false)]
+    fn finds_parts_of_an_amount(
+        #[case] amount: &str,
+        #[case] before: &str,
+        #[case] expected: bool,
+    ) {
+        assert_eq!(may_belong_to(amount, before), expected);
+    }
+
+    #[rstest]
+    #[case::added(1_000_000, 160_000, 160_000, true)]
+    #[case::included(1_000_000, 160_000, 137_900, true)]
+    #[case::a_cent_off(1_000_000, 160_000, 138_000, false)]
+    fn checks_a_tax(#[case] base: i64, #[case] percent: i64, #[case] tax: i64, #[case] fits: bool) {
+        let [base, percent, tax] = [base, percent, tax].map(|v| Money::new(v).unwrap());
+        assert_eq!(is_tax_of(base, percent, tax), fits);
     }
 }
