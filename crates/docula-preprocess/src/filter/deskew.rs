@@ -54,8 +54,9 @@ const LEAST_DRIFT: f32 = 2.5;
 /// about 100 grey levels darker than the paper. A tilt that moves the end of a row by less than 2.5 pixels is found, but
 /// not corrected.
 ///
-/// Two kinds of page can be turned to the wrong angle: one with a slanted stamp or label and hardly any other print, and a
-/// tilted one that holds only a chart with many parallel sloping lines.
+/// Two kinds of tilted page are often turned to the wrong angle: one with a slanted stamp or label and up to about a dozen
+/// short lines, and one that holds only a chart with many parallel sloping lines. A level page with a slanted stamp is
+/// turned only when it has hardly any other print.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
@@ -153,6 +154,7 @@ fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
     let Some(best) = peak(&fit, NEAR_LEVEL, SHARPNESS).or_else(|| far_peak(&fit)) else {
         return Ok(None);
     };
+    // The last test looks at the whole page: it asks whether there is print, not where its rows are.
     let print = |at: usize| -> Result<f64, LineError> {
         let across = columns[at].0;
         let along = across + std::f32::consts::FRAC_PI_2;

@@ -105,7 +105,8 @@ wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are 
 | Level page with a slanted stamp or label | Stays when it has some lines of print. With one to three short lines it can be **turned to the label** (13 of 83 generated pages, by 9 to 37 degrees) |
 | Level handwriting, a few words | Nearly always stays; can be turned by up to 1 degree when its lines slope (2 of 115 pages of handwriting, 2 of 116 with a few words) |
 | Tilted full page of text, table, ledger, form, barcode label; also with noise, uneven light or on a dark table | Levelled to 0.1 degrees; a tilt of 0.2 can be taken for level |
-| Tilted page with a slanted stamp and little print | Stays, or is **turned to the stamp** |
+| Level page with four or five columns, each a step lower than the last | Can be turned by 0.3 to 1.3 degrees (4 of 34) |
+| Tilted page with a slanted stamp and up to a dozen short lines | Often **turned to the stamp** (62 of 145). An invoice with a stamp is levelled |
 | Tilted page with a few words or short lines | Often stays; a tilt below a degree can be taken for level |
 | Tilted page with faint print | Stays when print and paper are less than about 100 grey levels apart; see below |
 | Print of 5 pt at 150 dpi, soft or noisy | Can stay |
