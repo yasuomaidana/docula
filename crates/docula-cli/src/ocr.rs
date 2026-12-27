@@ -1,9 +1,9 @@
 //! `docula ocr-models` and the OCR engine of `docula extract`.
 
 use clap::{Args, Subcommand};
-use docula::SpatialSpan;
 use docula::ocr::native::ModelFile;
 use docula::ocr::{ModelStore, NativeOcrEngine, OcrEngine, OcrError};
+use docula::{DoculaConfig, SpatialSpan};
 use image::RgbaImage;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
@@ -13,9 +13,14 @@ pub struct ModelsArgs {
     #[command(subcommand)]
     command: ModelsCommand,
 
-    /// Model directory (default: $DOCULA_OCR_MODELS, or docula/ocr in the user's cache directory)
+    /// Model directory (default: `[ocr] model_dir` of --config, then $DOCULA_OCR_MODELS, then docula/ocr in
+    /// the user's cache directory)
     #[arg(long, global = true)]
     dir: Option<PathBuf>,
+
+    /// Configuration file (TOML)
+    #[arg(long, global = true, value_name = "FILE")]
+    config: Option<PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -26,12 +31,17 @@ enum ModelsCommand {
     Verify,
 }
 
-pub fn store(dir: Option<PathBuf>) -> Result<ModelStore, OcrError> {
-    dir.map_or_else(ModelStore::default_dir, |dir| Ok(ModelStore::new(dir)))
+/// The model directory named on the command line, else the one of the configuration, else the default.
+pub fn store(dir: Option<PathBuf>, config: &DoculaConfig) -> Result<ModelStore, OcrError> {
+    dir.map_or_else(
+        || ModelStore::from_config(config),
+        |dir| Ok(ModelStore::new(dir)),
+    )
 }
 
-pub fn handle_models(args: ModelsArgs) -> Result<(), OcrError> {
-    let store = store(args.dir)?;
+pub fn handle_models(args: ModelsArgs) -> Result<(), Box<dyn std::error::Error>> {
+    let config = args.config.map(DoculaConfig::from_file).transpose()?;
+    let store = store(args.dir, &config.unwrap_or_default())?;
     match args.command {
         ModelsCommand::Download => {
             println!("{}", ModelStore::ATTRIBUTION);

@@ -6,13 +6,19 @@ Terminal front end for the engine.
 
 ```bash
 cargo run -p docula-cli -- extract --input invoice.pdf --dpi 150
+cargo run -p docula-cli -- ocr-models download
 cargo run -p docula-cli -- inspect --input invoice.pdf
 cargo run -p docula-cli -- codes   --input invoice.png
 ```
 
-- `extract` runs the full pipeline (flags: `--dpi`, `--no-redaction`, `--no-codes`) and prints JSON.
+- `extract` runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON.
+- `ocr-models download` and `ocr-models verify` fetch and check the OCR models that `extract` needs for scanned pages.
 - `inspect` reports PDF structure and whether each page is born-digital or scanned.
 - `codes` lists the QR codes and barcodes found, including financial payloads.
+
+`--config <FILE>` takes a TOML file ([Module 15](../../docs/15_CONSUMER_CONFIGURATION_AND_TOML.md)). No file is looked for
+without it. The directory of the OCR models is that of `--ocr-models` (`extract`) or `--dir` (`ocr-models`), else
+`[ocr] model_dir` of the file, else `$DOCULA_OCR_MODELS`, else `docula/ocr` in the user's cache directory.
 
 ## Specification
 

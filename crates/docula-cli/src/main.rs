@@ -2,10 +2,11 @@ mod ocr;
 
 use clap::{Parser, Subcommand};
 use docula::ingest::DocumentRouter;
+use docula::ocr::ModelStore;
 use docula::pipeline::PipelineConfig;
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeDetector;
-use docula::{DoculaPipeline, DocumentSource};
+use docula::{DoculaConfig, DoculaPipeline, DocumentSource};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -28,9 +29,13 @@ enum Commands {
         #[arg(short, long)]
         input: PathBuf,
 
-        /// Resolution in DPI for rasterization
-        #[arg(long, default_value_t = 150)]
-        dpi: u32,
+        /// Configuration file (TOML); the other options win over it
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
+
+        /// Resolution in DPI for rasterization (default: `[ocr] dpi` of --config, or 150 without one)
+        #[arg(long)]
+        dpi: Option<u32>,
 
         /// Disables compliance redaction
         #[arg(long)]
@@ -40,7 +45,7 @@ enum Commands {
         #[arg(long)]
         no_codes: bool,
 
-        /// Directory of the OCR models used for scanned pages (see `ocr-models`)
+        /// Directory of the OCR models used for scanned pages (default: see `ocr-models --help`)
         #[arg(long)]
         ocr_models: Option<PathBuf>,
     },
@@ -91,20 +96,26 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
         Commands::Extract {
             input,
+            config,
             dpi,
             no_redaction,
             no_codes,
             ocr_models,
         } => {
+            let file = config.map(DoculaConfig::from_file).transpose()?;
+            let base = file
+                .as_ref()
+                .map_or_else(PipelineConfig::default, PipelineConfig::from_docula_config);
             let config = PipelineConfig {
-                dpi,
+                dpi: dpi.unwrap_or(base.dpi),
                 enable_redaction: !no_redaction,
                 enable_vision_codes: !no_codes,
-                ..Default::default()
+                ..base
             };
-            handle_extract(input, config, ocr_models).await
+            let models = ocr::store(ocr_models, &file.unwrap_or_default())?;
+            handle_extract(input, config, models).await
         }
-        Commands::OcrModels(args) => Ok(ocr::handle_models(args)?),
+        Commands::OcrModels(args) => ocr::handle_models(args),
         Commands::Inspect { input } => handle_inspect(input),
         Commands::Codes { input } => handle_codes(input),
     }
@@ -113,17 +124,18 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 async fn handle_extract(
     input: PathBuf,
     config: PipelineConfig,
-    ocr_models: Option<PathBuf>,
+    models: ModelStore,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !input.exists() {
         return Err(format!("Input file not found: {}", input.display()).into());
     }
 
-    let engine = ocr::LazyOcrEngine::new(ocr::store(ocr_models)?);
+    let engine = ocr::LazyOcrEngine::new(models);
     let pipeline = DoculaPipeline::builder()
         .with_config(config)
         .with_ocr_engine(Arc::new(engine))
-        .build();
+        .build()
+        .with_configured_exemplars()?;
     let source = DocumentSource::from(input);
     let result = pipeline.process::<GenericDocumentOutput>(&source).await?;
 
