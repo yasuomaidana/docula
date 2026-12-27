@@ -1,6 +1,6 @@
 //! Streets and towns with their numbers.
 
-use super::{first_cell, is_digits, may_be_number};
+use super::{NUMBERING, count_digits, first_cell, is_digits, is_id, labelled, may_be_number};
 use crate::line_items::labels::{Words, plain};
 use crate::line_items::rows::Word;
 
@@ -11,6 +11,7 @@ const STREETS_BEHIND: Words =
     Words("street st road rd avenue ave lane ln drive dr square sq boulevard blvd court ct way");
 /// Parts of a town, behind the number of the house.
 const QUARTERS: Words = Words("col nte sur pte ote centro");
+const POSTCODES: Words = Words("cp plz zip");
 /// Endings of street names: `Hauptstraße 12`.
 const STREET_ENDINGS: Words = Words("strasse straße str straat gasse allee platz weg laan");
 
@@ -42,18 +43,24 @@ pub(super) fn street(words: &[Word]) -> Option<usize> {
     (is_street && is_house_number(number.text)).then_some(2)
 }
 
-/// A street known by the quarter behind its number: `EDISON 1235 NTE COL TALLERES` or `Hidalgo No. 45 Centro`.
+/// A cell with a street known by the quarter directly behind its number: `EDISON 1235 NTE COL TALLERES` or
+/// `Hidalgo No. 45 Centro`. Without "No." the number needs three digits, because `Queso 45 Centro` may be an article.
+/// `Queso 450 Centro` cannot be told from an address.
 pub(super) fn street_in_quarter(words: &[Word]) -> Option<usize> {
     let cell = first_cell(words);
     let number = cell.iter().position(|word| may_be_number(word.text))?;
-    let behind = &cell[number + 1..];
-    let quarter = behind
-        .iter()
-        .position(|word| QUARTERS.contains(&plain(word.text)))?;
-    let is_name = !behind[..quarter]
-        .iter()
-        .any(|word| may_be_number(word.text));
-    (number > 0 && is_name && is_house_number(cell[number].text)).then_some(number + quarter + 2)
+    let before = cell[..number].last()?;
+    let is_number = is_house_number(cell[number].text)
+        && (count_digits(cell[number].text) > 2 || NUMBERING.contains(&plain(before.text)));
+    let quarter = plain(cell.get(number + 1)?.text);
+    (is_number && QUARTERS.contains(&quarter)).then_some(number + 2)
+}
+
+/// `C.P. 76000`. A town stands in front of it, so it counts anywhere on a row.
+pub(super) fn postcode(words: &[Word]) -> Option<usize> {
+    let at = labelled(words, POSTCODES)?;
+    let code = words[at].text;
+    (is_id(code) && count_digits(code) >= 4).then_some(at + 1)
 }
 
 /// `1912 Harvest Lane`, also with the number joined to the name.

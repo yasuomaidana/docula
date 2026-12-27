@@ -7,18 +7,22 @@ mod address;
 pub(super) mod printed_ids;
 
 use super::amount::is_currency;
-use super::labels::{Words, is_heading, names_card, names_money, names_tax, names_total, plain};
+use super::labels::{
+    Words, is_beside_card, is_heading, names_card, names_money, names_tax, names_total, plain,
+};
 use super::leftovers::{SIGNS, digit, is_misread_number, is_rate, sign_beside_cell};
 use super::rows::Word;
-use address::{is_town, street, street_in_quarter, street_with_number_first, town_with_state};
+use address::{
+    is_town, postcode, street, street_in_quarter, street_with_number_first, town_with_state,
+};
 use printed_ids::{date_in_words, find_date, is_time};
 
-/// Words before a number that identifies something: `Folio: A-004512`, `Caja | 3`, `C.P. 76000`.
+/// Words before a number that identifies something: `Orden: A-004512`, `Caja | 3`.
 const FIELDS: Words = Words(
     "caja cajero mesero turno mesa terminal sucursal suc tienda nota pedido orden order invoice \
     po receipt recibo aprobacion autorizacion aut auth approval referencia ref operacion transaccion transaction \
     trx afiliacion lote cliente serie rech rechnung rechnr rechnungsnr rechnungsnummer bonnr beleg belegnr kasse \
-    tisch tafel table register store clerk server aid tid cp plz zip \
+    tisch tafel table register store clerk server aid tid \
     tda check guests personas bomba",
 );
 /// Codes of Mexican supermarkets, `OP# 00004512 TE# 012`.
@@ -36,10 +40,10 @@ const COUNTED: Words = Words("articulos items piezas productos products artikel"
 const MONEY: Words = Words("pesos dolares euros francos");
 const CURRENCY: Words = Words("moneda currency waehrung wahrung");
 const DAYS: Words = Words("days dias tage tagen dagen jours");
-/// Words between the name of a field and its number: `Ticket No. 4512`.
-const LINKS: Words = Words(
-    "no nr num numero number nummer id de del code codigo fiscal venta ticket tasa sold vendidos",
-);
+/// Words that announce a number, in front of the name of a field or behind it: `No. de ticket 4512`, `Ticket No. 4512`.
+const NUMBERING: Words = Words("no nr num numero number nummer id de del code codigo");
+/// Other words between the name of a field and its number: `Folio venta 4512`.
+const LINKS: Words = Words("fiscal venta ticket tasa sold vendidos");
 
 /// Recognises something at the start of the words, and says how many of them it takes.
 type Recogniser = fn(&[Word]) -> Option<usize>;
@@ -57,19 +61,19 @@ const BY_FORM: [Recogniser; 9] = [
     town_with_state,
 ];
 
-/// What only a word beside the number shows.
-const BY_WORD: [Recogniser; 5] = [
-    field,
-    count,
-    street,
-    street_with_number_first,
-    street_in_quarter,
-];
+/// What a word beside the number shows, wherever it stands: a town or something else may be in front.
+const ADDRESSES: [Recogniser; 3] = [postcode, street, street_with_number_first];
+
+/// Labels that explain a number only where nothing unknown stands in front of them.
+const LABELS: [Recogniser; 2] = [field, count];
 
 /// Whether nothing on a row without a readable amount can be one that was misread. A postcode in front of its town is
 /// only recognised `in_header`, because an article can look the same.
 ///
-/// On a row that names money, `Propina mesero | 50`, an identifying word does not explain the number.
+/// The label of a number counts only at the start of the row, or directly behind something recognised or a word such as
+/// "No.". Behind any other word, `Consumo mesa | 450`, the number may belong to that word. The label of a second column
+/// needs the sign `#`: `BILL TO | INVOICE # | US-001`. On a row that names money neither a label nor an address
+/// explains a number.
 pub(super) fn is_harmless(words: &[Word], in_header: bool) -> bool {
     let tokens: Vec<Word> = words.iter().flat_map(split_label).collect();
     if has_trace_of_amount(words) {
@@ -77,23 +81,54 @@ pub(super) fn is_harmless(words: &[Word], in_header: bool) -> bool {
     }
     let is_of_money = tokens.iter().any(|word| names_money(word.text));
     let shows_card = shows_card(&tokens);
-    let recognise = |rest: &[Word]| {
-        let by_word = BY_WORD.iter().filter(|_| !is_of_money);
-        let mut recognisers = BY_FORM.iter().chain(by_word);
-        recognisers
+    let recognise = |at: usize, is_explained: bool| {
+        let starts_cell = at == 0 || tokens[at - 1].span != tokens[at].span;
+        let rest = &tokens[at..];
+        let is_label = is_explained || starts_cell && has_number_sign(rest);
+        let by_word = [
+            (true, &ADDRESSES[..]),
+            (starts_cell, &[street_in_quarter]),
+            (is_label, &LABELS),
+        ];
+        let by_word = by_word
+            .into_iter()
+            .filter(|(applies, _)| *applies && !is_of_money);
+        BY_FORM
+            .iter()
+            .chain(by_word.flat_map(|(_, recognisers)| recognisers))
             .find_map(|recognise| recognise(rest))
             .or_else(|| card(rest).filter(|_| shows_card))
             .or_else(|| total_count(rest))
     };
     let mut at = usize::from(in_header && is_town(&tokens));
+    // Whether nothing unknown stands directly in front.
+    let mut is_explained = true;
     while let Some(word) = tokens.get(at) {
-        at += match recognise(&tokens[at..]) {
-            Some(taken) => taken,
-            None if !may_be_number(word.text) => 1,
-            None => return false,
-        };
+        if let Some(taken) = recognise(at, is_explained) {
+            at += taken;
+            is_explained = true;
+        } else if may_be_number(word.text) {
+            return false;
+        } else {
+            at += 1;
+            is_explained &= leads_to_label(word, tokens.get(at));
+        }
     }
     true
+}
+
+/// Whether the first word is followed by `#`, which stands before no amount.
+fn has_number_sign(words: &[Word]) -> bool {
+    let next = words.get(1).is_some_and(|next| next.text == "#");
+    next || words.first().is_some_and(|word| word.text.ends_with('#'))
+}
+
+/// Whether a label may follow this word as if it stood at the start: a mark, a word such as "No.", or the place in
+/// `Bar | Tisch 7`. In `Bar Kasse | 50` the "Bar" is cash.
+fn leads_to_label(word: &Word, next: Option<&Word>) -> bool {
+    let name = plain(word.text);
+    let is_place = || name == "bar" && next.is_some_and(|next| next.span != word.span);
+    name.is_empty() || NUMBERING.contains(&name) || is_place()
 }
 
 /// Whether a word holds a digit or a currency sign, or letters where the cents would be: `S.OO`.
@@ -176,14 +211,20 @@ fn look_alike_ends_cell(words: &[Word]) -> bool {
     words.len() > 1 && cells.any(ends_so)
 }
 
+/// How many words such as "No." or a colon stand at the start.
+fn count_links(words: &[Word]) -> usize {
+    let is_link = |word: &&Word| {
+        let name = plain(word.text);
+        let is_known = NUMBERING.contains(&name) || LINKS.contains(&name);
+        is_known && count_digits(word.text) == 0 || matches!(word.text, ":" | "#")
+    };
+    words.iter().take_while(is_link).count()
+}
+
 /// Where the number after a label from `labels` stands: behind words such as "No." and a colon.
 fn labelled(words: &[Word], labels: Words) -> Option<usize> {
-    let is_link = |word: &&Word| {
-        let is_word = count_digits(word.text) == 0 && LINKS.contains(&plain(word.text));
-        is_word || matches!(word.text, ":" | "#")
-    };
     let (label, rest) = words.split_first()?;
-    let links = rest.iter().take_while(is_link).count();
+    let links = count_links(rest);
     (labels.contains(&plain(label.text)) && links < rest.len()).then_some(1 + links)
 }
 
@@ -257,26 +298,17 @@ fn card(words: &[Word]) -> Option<usize> {
     (is_digits(ending, 4..=4) || is_masked_card(ending)).then_some(masks + 1)
 }
 
-/// Whether a masked number on this row is that of a card: the row names a card and no other money, or it names no money
-/// and the number is as long as that of a card.
+/// Whether a masked number on this row is that of a card: every other word may stand beside one, and the row names a
+/// card or shows the number in groups, `XXXX XXXX XXXX 1234`.
 pub(super) fn shows_card(words: &[Word]) -> bool {
-    let is_other_money = |word: &Word| {
-        names_money(word.text) && !names_card(word.text) && plain(word.text) != "pago"
+    let is_masked = |word: &Word| is_mask(word.text) || is_masked_card(word.text);
+    let is_known = |word: &Word| {
+        is_masked(word) || !word.text.contains(char::is_alphabetic) || is_beside_card(word.text)
     };
-    let length = |word: &Word| {
-        let is_part =
-            is_mask(word.text) || is_masked_card(word.text) || count_digits(word.text) == 4;
-        if is_part {
-            word.text.chars().count()
-        } else {
-            0
-        }
-    };
-    if words.iter().any(|word| names_card(word.text)) {
-        return !words.iter().any(is_other_money);
-    }
-    !words.iter().any(|word| names_money(word.text))
-        && words.iter().map(length).sum::<usize>() >= 12
+    let groups = words.iter().filter(|word| is_masked(word));
+    let has_groups = groups.clone().count() > 1
+        && groups.map(|word| word.text.chars().count()).sum::<usize>() >= 8;
+    words.iter().all(is_known) && (has_groups || words.iter().any(|word| names_card(word.text)))
 }
 
 fn is_mask(word: &str) -> bool {
@@ -330,8 +362,8 @@ fn phone(words: &[Word]) -> Option<usize> {
 /// A tax number, `RFC: XAXX010101000` or `MwSt Nr.: 430 234`. The name of a tax needs a word such as "No." behind it.
 fn tax_id(words: &[Word]) -> Option<usize> {
     let after_tax = || {
-        let named = names_tax(words.first()?.text) && LINKS.contains(&plain(words.get(1)?.text));
-        named.then(|| labelled(&words[1..], LINKS).unwrap_or(1) + 1)
+        let links = count_links(&words[1..]);
+        (names_tax(words[0].text) && links > 0).then_some(1 + links)
     };
     let at = labelled(words, TAX_IDS).or_else(after_tax)?;
     let (first, more) = first_cell(words.get(at..)?).split_first()?;
@@ -424,7 +456,7 @@ fn tax_rate(words: &[Word]) -> Option<usize> {
         _ => None,
     };
     if names_tax(words.first()?.text) {
-        let links = labelled(&words[1..], LINKS).unwrap_or(0);
+        let links = count_links(&words[1..]);
         return Some(1 + links + rate(&words[1 + links..])?);
     }
     let taken = rate(words)?;

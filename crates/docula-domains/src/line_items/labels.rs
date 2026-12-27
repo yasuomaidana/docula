@@ -45,11 +45,16 @@ const PAYMENT: Words = Words(
 );
 const CARDS: Words =
     Words("tarjeta card visa mastercard amex credito credit debito debit maestro girocard");
-/// Words of rows that show money although they name no sum of the receipt.
+/// Words that may stand beside the ending of a card number: `Forma de pago: Tarjeta bancaria ****1234`.
+const BESIDE_CARDS: Words = Words(
+    "pago pagado paid payment forma metodo method type con with por su your bancaria no nr num numero number de \
+    euro mn",
+);
+/// Words of an amount that may stand beside an address or behind a label: `Flete 150 Centro`, `Mesa | 45 | Servicio`.
+/// In front of a label no such word is needed, see [`is_harmless`](super::harmless::is_harmless).
 const MONEY_ROWS: Words = Words(
-    "gratuity servicio service cubierto cover descuento discount rabatt vale voucher cupon coupon gutschein saldo \
-    ahorro ahorros savings redondeo envio delivery pfand deposito deposit anticipo abono recargo donativo importe \
-    amount betrag monto precio price preis",
+    "envio entrega flete delivery servicio service descuento discount rabatt recargo vale importe amount betrag monto \
+    precio price preis",
 );
 /// Words that may accompany the above without changing the meaning.
 const FILLERS: Words = Words(
@@ -160,10 +165,15 @@ pub(super) fn names_total(word: &str) -> bool {
     TOTAL.contains(&plain(word))
 }
 
-/// Whether a word says that the number beside it is money. "Bar" is as often the place as cash.
+/// Whether a word may stand on the row of a card number.
+pub(super) fn is_beside_card(word: &str) -> bool {
+    names_card(word) || is_currency(word) || BESIDE_CARDS.contains(&plain(word))
+}
+
+/// Whether a word says that a number on its row may be money. "Bar" is as often the place as cash.
 pub(super) fn names_money(word: &str) -> bool {
     let word = plain(word);
-    let mut lists = [SUBTOTAL, TOTAL, PAYMENT, CARDS, MONEY_ROWS].into_iter();
+    let mut lists = [SUBTOTAL, TAX, TOTAL, PAYMENT, CARDS, MONEY_ROWS].into_iter();
     word != "bar" && lists.any(|list| list.contains(&word))
 }
 
