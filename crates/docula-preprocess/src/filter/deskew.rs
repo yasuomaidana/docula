@@ -24,11 +24,15 @@ const NEAR_LEVEL: usize = 2 * STEPS;
 const REACH: usize = 2 * STEPS;
 /// ... and at this distance the page must fit worse by this factor.
 const SHARPNESS: f64 = 1.2;
+/// The same for tilts beyond [`NEAR_LEVEL`]: level pages are safe from them by [`LEVEL_SHOWS`].
+const FAR_SHARPNESS: f64 = 1.15;
 /// A page that fits level this well, compared with the best tilt, is level.
 const LEVEL_SHARE: f64 = 0.97;
 /// The rows are looked for in this many upright strips of the page. On a page with columns a slightly slanted line can join
 /// a row of one column with the next row of another; it would count more than both, but no strip holds much of it.
 const STRIPS: u32 = 3;
+/// A tilt beyond [`NEAR_LEVEL`] is not believed when level itself stands out from the tilts around it by this factor.
+const LEVEL_SHOWS: f64 = 1.02;
 /// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
 /// photograph or a few slanted edges in it say little about the print.
 const LONG_LINES: usize = 4;
@@ -139,7 +143,7 @@ fn tilt_of(edges: &GrayImage) -> Result<Option<f32>, LineError> {
         .collect();
 
     // Level first: the axes of a level chart may fit less well than its curves.
-    let Some(best) = peak(&fit, NEAR_LEVEL).or_else(|| peak(&fit, MAX_TILT)) else {
+    let Some(best) = peak(&fit, NEAR_LEVEL, SHARPNESS).or_else(|| far_peak(&fit)) else {
         return Ok(None);
     };
     let print = |at: usize| -> Result<f64, LineError> {
@@ -182,8 +186,9 @@ fn gathering_in_strips(edges: &GrayImage) -> Result<Vec<u64>, LineError> {
     Ok(sums)
 }
 
-/// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it.
-fn peak(fit: &[f64], most: usize) -> Option<usize> {
+/// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it by the
+/// factor `sharpness`.
+fn peak(fit: &[f64], most: usize, sharpness: f64) -> Option<usize> {
     let best = (LEVEL - most..=LEVEL + most).max_by(|a, b| fit[*a].total_cmp(&fit[*b]))?;
     let (best, share) = if fit[LEVEL] >= LEVEL_SHARE * fit[best] {
         (LEVEL, LEVEL_SHARE)
@@ -192,7 +197,14 @@ fn peak(fit: &[f64], most: usize) -> Option<usize> {
     };
     let around = &fit[best.saturating_sub(REACH)..=(best + REACH).min(fit.len() - 1)];
     let highest = around.iter().all(|other| share * other <= fit[best]);
-    (highest && standing_out(fit, best) >= SHARPNESS).then_some(best)
+    (highest && standing_out(fit, best) >= sharpness).then_some(best)
+}
+
+/// The best of all tilts, if it lies beyond [`NEAR_LEVEL`] and stands out, and level does not: a level page with a slanted
+/// stamp shows both.
+fn far_peak(fit: &[f64]) -> Option<usize> {
+    peak(fit, MAX_TILT, FAR_SHARPNESS)
+        .filter(|best| best.abs_diff(LEVEL) > NEAR_LEVEL && standing_out(fit, LEVEL) < LEVEL_SHOWS)
 }
 
 /// How many times better the tilt at `at` fits than those [`REACH`] steps away.

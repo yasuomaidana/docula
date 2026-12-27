@@ -124,6 +124,24 @@ fn columns_page(columns: u32, lower: f32) -> RgbaImage {
     page
 }
 
+/// A few lines of words at the foot of a page, and a stamp with a frame and two lines that leans by `degrees`.
+fn stamped_page(lines: u32, degrees: f32) -> RgbaImage {
+    let mut random = random_numbers();
+    let mut stamp = sheet(150);
+    for (left, top, right, bottom) in [(500, 400, 1000, 406), (500, 550, 1000, 556)]
+        .into_iter()
+        .chain([(500, 400, 506, 556), (994, 400, 1000, 556)])
+    {
+        for (x, y) in (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y))) {
+            stamp.put_pixel(x, y, BLACK);
+        }
+    }
+    write_lines(&mut stamp, 150, (250.0, 208.0), 3, 28, &mut random);
+    let mut page = turned(&stamp, degrees);
+    write_lines(&mut page, 150, (60.0, 470.0), lines, 30, &mut random);
+    page
+}
+
 /// A table with 26 columns and three rules, at 150 dpi.
 fn table_page() -> RgbaImage {
     drawn(1275, 1650, |x, y| {
@@ -253,6 +271,18 @@ fn tilted_columns_are_levelled(
     #[values(0.7, -1.6, 6.0)] degrees: f32,
 ) {
     assert_levelled(&columns_page(columns, 3.0), degrees);
+}
+
+/// The stamp holds more print than the page and has a direction of its own.
+#[rstest]
+fn a_slanted_stamp_does_not_turn_a_level_page(
+    #[values(1, 2, 4, 8)] lines: u32,
+    #[values(-12.0, 25.0)] degrees: f32,
+) {
+    let page = stamped_page(lines, degrees);
+    let mut same = page.clone();
+    HoughDeskewFilter::new().apply(&mut same).expect("deskew");
+    assert!(same == page, "turned by {:?}", skew(&page));
 }
 
 /// The edges of the sheet are longer than any line of print on it.
