@@ -264,12 +264,14 @@ impl MultiDocumentSegmenter {
     }
 
     /// The picture as a mask: 255 where the luminance is above `luminance_threshold`.
-    fn luminance_mask(&self, img: &RgbaImage) -> GrayImage {
+    fn luminance_mask(&self, luma: &GrayImage) -> GrayImage {
         let thresh = self.config.luminance_threshold;
-        GrayImage::from_fn(img.width(), img.height(), |x, y| {
-            let p = img.get_pixel(x, y);
-            let luma = oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2]);
-            Luma([if luma > thresh { 255 } else { 0 }])
+        GrayImage::from_fn(luma.width(), luma.height(), |x, y| {
+            Luma([if luma.get_pixel(x, y)[0] > thresh {
+                255
+            } else {
+                0
+            }])
         })
     }
 
@@ -277,7 +279,11 @@ impl MultiDocumentSegmenter {
     /// confidence. One of fewer than `min_area_px` pixels is too small. When all are, the outer contours of the
     /// mask are used instead: a bright frame has few pixels but encloses a document.
     fn detect_regions(&self, img: &RgbaImage, min_area_px: u32) -> (Vec<Region>, Labels) {
-        let mask = self.luminance_mask(img);
+        let luma = GrayImage::from_fn(img.width(), img.height(), |x, y| {
+            let p = img.get_pixel(x, y);
+            Luma([oxipix::mosaic::rgb_to_luma_u8(p[0], p[1], p[2])])
+        });
+        let mask = self.luminance_mask(&luma);
         let (mut of_pixels, regions) = connected_components_with_stats(&mask, Connectivity::Eight);
         // Specks are no regions. On dark leather they must not look like something that lies there.
         for label in &mut of_pixels {
@@ -289,6 +295,7 @@ impl MultiDocumentSegmenter {
         let labels = Labels {
             width: mask.width(),
             of_pixels,
+            luma: luma.into_raw(),
         };
         if regions.iter().all(|r| r.area < min_area_px) {
             return (Self::detect_regions_via_contours(&mask), labels);

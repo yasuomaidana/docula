@@ -17,8 +17,12 @@ pub struct Scene {
     canvas: RgbaImage,
     ground: u8,
     documents: Vec<Rect>,
+    /// How bright the letters are.
+    pub ink: u8,
     /// What has to be reported as left out.
     pub dropped: DroppedRegions,
+    /// The table falls apart into bright spots, and nobody can say how many are left out as too small.
+    pub has_spots: bool,
 }
 
 impl Scene {
@@ -27,7 +31,16 @@ impl Scene {
             canvas: RgbaImage::from_pixel(WIDTH, HEIGHT, grey(ground)),
             ground,
             documents: Vec::new(),
+            ink: DARK,
             dropped: DroppedRegions::default(),
+            has_spots: false,
+        }
+    }
+
+    /// Gives each pixel a new value from its place and its old one.
+    pub fn paint(&mut self, value: impl Fn(u32, u32, f64) -> f64) {
+        for (x, y, pixel) in self.canvas.enumerate_pixels_mut() {
+            *pixel = grey(value(x, y, f64::from(pixel[0])).clamp(0.0, 255.0) as u8);
         }
     }
 
@@ -62,7 +75,7 @@ impl Scene {
     /// A line of so many letters.
     pub fn print(&mut self, (x, y): (u32, u32), letters: u32) {
         for letter in 0..letters {
-            self.fill((x + 7 * letter, y, 4, 7), DARK);
+            self.fill((x + 7 * letter, y, 4, 7), self.ink);
         }
     }
 
@@ -126,6 +139,9 @@ impl Scene {
         let expected = &self.documents;
         assert!(are_same, "found {found:?}, not {expected:?}; {dropped:?}");
         let counts = |d: DroppedRegions| [d.too_small, d.too_large, d.wrong_shape, d.over_limit];
+        if self.has_spots {
+            self.dropped.too_small = dropped.too_small;
+        }
         assert_eq!(counts(dropped), counts(self.dropped));
     }
 }
@@ -145,6 +161,15 @@ fn segment(canvas: &RgbaImage) -> (Vec<Rect>, DroppedRegions) {
     };
     let documents = segmentation.documents.iter().map(rect).collect();
     (documents, segmentation.dropped)
+}
+
+/// A number from 0 to 1 that looks random and is the same for the same place in every run.
+pub fn random(x: u32, y: u32) -> f64 {
+    let mut bits = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    for factor in [0xC2B2_AE3D, 0x27D4_EB2F] {
+        bits = (bits ^ (bits >> 15)).wrapping_mul(factor);
+    }
+    f64::from((bits ^ (bits >> 16)) & 0xFFFF) / 65535.0
 }
 
 const fn grey(value: u8) -> Rgba<u8> {

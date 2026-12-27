@@ -5,7 +5,7 @@
 mod scene;
 
 use rstest::rstest;
-use scene::{DARK, PAPER, Rect, Scene};
+use scene::{DARK, PAPER, Rect, Scene, random};
 
 /// The table of an invoice, from (150, 130) on, 340 wide.
 #[derive(Clone, Copy)]
@@ -121,6 +121,16 @@ fn a_table_belongs_to_its_invoice(
     scene.fill((190, 160, 160, 60), PAPER);
 })]
 #[case::dark_head_side_and_foot(|scene: &mut Scene| Table { bars: [22, 0, 22], side: 60, ..CELLS }.draw(scene))]
+#[case::panel_with_two_lines(|scene: &mut Scene| {
+    scene.fill((150, 130, 340, 150), DARK);
+    scene.fill((170, 160, 300, 60), PAPER);
+    scene.print((190, 172), 30);
+    scene.print((190, 188), 30);
+})]
+#[case::thick_lines_around_long_text(|scene: &mut Scene| for row in 0..5 {
+    scene.rule((150, 130 + 40 * row, 340, 46), 6);
+    scene.print((170, 148 + 40 * row), 40);
+})]
 #[case::panel_beside_a_table(|scene: &mut Scene| {
     ROWS.draw(scene);
     scene.fill((150, 330, 340, 90), DARK);
@@ -131,6 +141,19 @@ fn a_dark_box_belongs_to_a_printed_page(
     #[values(Setting::Photo, Setting::Scan)] setting: Setting,
 ) {
     invoice(setting, true, 0.0, draw);
+}
+
+/// Nothing is printed here, but no mat has a stack of flat strips on it.
+#[rstest]
+#[case::boxes_with_thick_lines(|scene: &mut Scene| for row in 0..5 {
+    scene.rule((150, 60 + 70 * row, 340, 50), 7);
+})]
+#[case::rows_between_dark_bars(|scene: &mut Scene| Table { bars: [22, 0, 22], side: 40, ..ROWS }.draw(scene))]
+fn the_rows_of_a_blank_form_belong_to_it(
+    #[case] draw: fn(&mut Scene),
+    #[values(Setting::Photo, Setting::Scan)] setting: Setting,
+) {
+    invoice(setting, false, 0.0, draw);
 }
 
 const LEFT: Rect = (220, 130, 90, 220);
@@ -157,6 +180,127 @@ fn receipts_on_a_mat(mat: Rect, slope: f64) -> Scene {
 #[case::over_a_corner((60, 40, 580, 440), 0.0)]
 fn receipts_on_a_mat_are_documents(#[case] mat: Rect, #[case] slope: f64) {
     receipts_on_a_mat(mat, slope).check();
+}
+
+/// What a table looks like. The function for each says how bright it is at a place.
+#[derive(Clone, Copy, Debug)]
+enum Surface {
+    /// Long dark streaks.
+    Wood,
+    /// Dark spots of a few pixels.
+    Stone,
+    Dots,
+    Checks,
+    /// Plain, but so dark that the noise of the camera crosses the threshold.
+    Dim,
+    /// Plain, and the light comes from the left.
+    LitFromOneSide,
+}
+
+impl Surface {
+    fn at(self, x: u32, y: u32) -> f64 {
+        match self {
+            Self::Wood if random(x / 25, y / 2) < 0.08 => 40.0,
+            Self::Stone if random(x / 3, y / 3) < 0.06 => 40.0,
+            Self::Dots if (x % 20).abs_diff(10) + (y % 20).abs_diff(10) < 5 => 40.0,
+            Self::Checks if x / 12 % 2 == 1 && y / 12 % 2 == 1 => 40.0,
+            Self::Wood => 110.0 + 60.0 * random(x / 60, y / 3),
+            Self::Stone => 130.0 + 50.0 * random(x / 5, y / 5),
+            Self::Dots | Self::Checks => 215.0,
+            Self::Dim | Self::LitFromOneSide => 150.0,
+        }
+    }
+
+    /// What the light and the camera make of a value.
+    fn seen(self, x: u32, y: u32, value: f64) -> f64 {
+        let (light, noise) = match self {
+            Self::Dim => (0.5, 36.0),
+            Self::LitFromOneSide => (1.0 - 0.55 * f64::from(x) / f64::from(scene::WIDTH), 24.0),
+            _ => (1.0, 6.0),
+        };
+        value * light + noise * (random(x + 1000, y) - 0.5)
+    }
+
+    fn scene(self, draw: impl Fn(&mut Scene)) -> Scene {
+        let mut scene = Scene::new(0);
+        scene.paint(|x, y, _| self.at(x, y));
+        draw(&mut scene);
+        scene.paint(|x, y, value| self.seen(x, y, value));
+        scene.dropped.too_large = 1; // The table.
+        scene.has_spots = true;
+        scene
+    }
+}
+
+fn mat(scene: &mut Scene) {
+    scene.fill((60, 40, 520, 400), DARK);
+}
+
+fn folder(scene: &mut Scene) {
+    scene.fill_turned((120, 40, 400, 400), 0.05, DARK);
+}
+
+fn tray(scene: &mut Scene) {
+    scene.fill((90, 30, 460, 420), 150);
+    scene.fill((100, 40, 440, 400), DARK);
+}
+
+const TWO: [Rect; 2] = [LEFT, RIGHT];
+const FOUR: [Rect; 4] = [
+    (180, 80, 110, 140),
+    (340, 80, 110, 140),
+    (180, 250, 110, 140),
+    (340, 250, 110, 140),
+];
+
+/// The grain of a table is no print, and a table in dim light is no page.
+#[rstest]
+fn receipts_on_a_mat_on_a_textured_table(
+    #[values(
+        Surface::Wood,
+        Surface::Stone,
+        Surface::Dots,
+        Surface::Checks,
+        Surface::Dim,
+        Surface::LitFromOneSide
+    )]
+    surface: Surface,
+    #[values(mat, folder, tray)] ground: fn(&mut Scene),
+    #[values(&TWO[..1], &TWO, &FOUR)] receipts: &[Rect],
+) {
+    let scene = surface.scene(|scene| {
+        ground(scene);
+        for rect in receipts {
+            scene.receipt(*rect);
+        }
+    });
+    scene.check();
+}
+
+/// Thermal paper fades, and small letters are grey in a photo.
+#[rstest]
+fn receipts_with_faint_print_are_documents(
+    #[values(Surface::Wood, Surface::LitFromOneSide)] surface: Surface,
+    #[values(80, 120, 150)] ink: u8,
+) {
+    let scene = surface.scene(|scene| {
+        mat(scene);
+        scene.ink = ink;
+        for rect in TWO {
+            scene.receipt(rect);
+        }
+    });
+    scene.check();
+}
+
+#[test]
+fn a_receipt_at_the_edge_of_a_mat_on_a_wooden_table_is_kept() {
+    let scene = Surface::Wood.scene(|scene| {
+        scene.fill((100, 60, 440, 360), DARK);
+        scene.receipt((104, 120, 120, 220));
+        scene.receipt((300, 120, 120, 220));
+    });
+    scene.check();
 }
 
 fn grid(scene: &mut Scene, (columns, rows): (u32, u32), gap: u32) {
@@ -237,15 +381,13 @@ fn grid(scene: &mut Scene, (columns, rows): (u32, u32), gap: u32) {
         }
     }
 })]
-#[case::partly_on_the_bright_table(PAPER, 0, |scene: &mut Scene| {
-    // The print of the right one is on the table then, and the picture is one document.
-    scene.expect_whole();
+#[case::partly_on_the_bright_table(PAPER, 1, |scene: &mut Scene| {
     scene.fill((60, 40, 420, 400), DARK);
-    for x in [120, 400] {
-        scene.fill((x, 100, 140, 260), PAPER);
-        for line in 0..6 {
-            scene.print((x + 20, 120 + 30 * line), 10);
-        }
+    scene.receipt((120, 100, 140, 260));
+    // Nothing separates this one from the table, so it is left out with the table and counted.
+    scene.fill((400, 100, 140, 260), PAPER);
+    for line in 0..6 {
+        scene.print((420, 120 + 30 * line), 10);
     }
 })]
 #[case::on_a_mat_on_a_table_that_is_seen(DARK, 0, |scene: &mut Scene| {
