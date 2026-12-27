@@ -231,6 +231,68 @@ fn test_adaptive_binarize_zero_radius_rejected(
     assert!(err.to_string().contains("block_radius must be positive"));
 }
 
+#[rstest]
+#[case::smallest(1, true)]
+#[case::largest(1023, true)]
+#[case::one_too_many(1024, false)]
+#[case::far_too_many(u32::MAX, false)]
+fn test_adaptive_binarize_radius_range(
+    #[from(create_horizontal_lines_image)]
+    #[with(100, 100)]
+    mut img: RgbaImage,
+    #[case] radius: u32,
+    #[case] accepted: bool,
+) {
+    let result = AdaptiveBinarizeFilter::adaptive(radius).apply(&mut img);
+    assert_eq!(result.is_ok(), accepted, "{result:?}");
+}
+
+/// Every grey level is at least the mean of an even page, so the page is white, whatever its shade.
+#[rstest]
+fn test_even_page_is_white(
+    #[values(1, 100, 128, 200, 255)] level: u8,
+    #[values(AdaptiveBinarizeFilter::adaptive(12), AdaptiveBinarizeFilter::otsu())]
+    filter: AdaptiveBinarizeFilter,
+) {
+    let mut img = RgbaImage::from_pixel(40, 30, Rgba([level, level, level, 255]));
+    filter.apply(&mut img).expect("binarize");
+    assert!(img.pixels().all(|p| p.0 == [255; 4]));
+}
+
+/// Paper is never perfectly even. Two pixels in three have the level 201, so the mean rounds to 201, and the others
+/// must not become black dots.
+#[test]
+fn test_noise_of_one_level_is_white() {
+    let mut img = RgbaImage::from_fn(60, 40, |x, y| {
+        let level = if (x + y) % 3 == 0 { 200 } else { 201 };
+        Rgba([level, level, level, 255])
+    });
+    AdaptiveBinarizeFilter::default()
+        .apply(&mut img)
+        .expect("binarize");
+    assert!(img.pixels().all(|p| p.0 == [255; 4]));
+}
+
+/// Beyond the border the window repeats the edge pixels, as OpenCV does. Around the pixel of level 100 in the first
+/// row the mean is (2 * (90 + 100 + 90) + 3 * 110) / 9 = 98.9; a window that stopped at the border would
+/// give 101.7. White is what is less than two levels below the rounded mean.
+#[test]
+fn test_adaptive_binarize_repeats_the_border() {
+    let mut img = RgbaImage::from_fn(9, 9, |x, y| {
+        let level = match (x, y) {
+            (4, 0) => 100,
+            (_, 0) => 90,
+            _ => 110,
+        };
+        Rgba([level, level, level, 255])
+    });
+    AdaptiveBinarizeFilter::adaptive(1)
+        .apply(&mut img)
+        .expect("binarize");
+    assert_eq!(img.get_pixel(4, 0)[0], 255);
+    assert_eq!(img.get_pixel(3, 0)[0], 0);
+}
+
 #[test]
 fn test_adaptive_binarize_empty_image_error() {
     let mut img = RgbaImage::new(0, 0);
