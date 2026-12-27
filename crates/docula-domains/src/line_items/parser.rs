@@ -1,18 +1,23 @@
 //! The rules that turn printed rows into items and totals.
 
-use super::ParsedReceipt;
 use super::amount::{DecimalMark, Money};
 use super::filing::{Draft, Place};
+use super::harmless::may_be_number;
 use super::labels::Label;
 use super::read_row::{ReadRow, last_word};
-use super::rows;
-use docula_core::SpatialSpan;
+use super::rows::{self, Row};
+use super::{ParsedReceipt, UnparsedReason, UnparsedRow};
+use docula_core::{SpatialSpan, find_sideways, join_split_amounts};
 use std::ops::Range;
 
 /// Reads line items, taxes and totals from the spans of an OCR engine.
 ///
 /// Spans are grouped into rows by height, so a page photographed at an angle has to be levelled first: give
 /// this function `OcrPage::level_spans()` of the native engine. Line and word spans both work.
+///
+/// The parts of an amount printed in two sizes, such as "$1" with a small raised "99", are joined first, or their row
+/// gets confidence 0 when it is not certain that they are one amount ([`join_split_amounts`]). Sideways text beside the
+/// rows is a row of its own, in [`ParsedReceipt::unparsed`] if it holds a number and in [`ParsedReceipt::other`] if not.
 ///
 /// # Wrong pairs that go unnoticed
 ///
@@ -31,7 +36,39 @@ use std::ops::Range;
 /// twice, because two equal rows can also be two purchases.
 #[must_use]
 pub fn parse_receipt(spans: &[SpatialSpan]) -> ParsedReceipt {
-    let grouped = rows::group(spans);
+    let joined = join_split_amounts(spans.to_vec());
+    let (spans, sources): (Vec<_>, Vec<_>) = joined
+        .into_iter()
+        .map(|part| (part.span, part.sources))
+        .unzip();
+    let is_sideways = find_sideways(&spans);
+    let (sideways, upright) = (0..spans.len()).partition(|i| is_sideways[*i]);
+    let mut receipt = parse_rows(&spans, upright);
+    for span in sideways {
+        file_sideways(&mut receipt, Row(vec![span]), &spans);
+    }
+    for printed in receipt.printed_mut() {
+        let parts = printed.spans.iter().flat_map(|i| &sources[*i]);
+        printed.spans = parts.copied().collect();
+    }
+    receipt
+}
+
+/// Files a text that stands on its side. A number in it belongs to no row.
+fn file_sideways(receipt: &mut ParsedReceipt, row: Row, spans: &[SpatialSpan]) {
+    let printed = row.printed(spans);
+    if row.words(spans).iter().any(|word| may_be_number(word.text)) {
+        receipt.unparsed.push(UnparsedRow {
+            reason: UnparsedReason::UnclearAmount,
+            printed,
+        });
+    } else {
+        receipt.other.push(printed);
+    }
+}
+
+fn parse_rows(spans: &[SpatialSpan], upright: Vec<usize>) -> ParsedReceipt {
+    let grouped = rows::group(spans, upright);
     let mark = DecimalMark::agreed(grouped.iter().filter_map(|row| last_word(row, spans)));
     let rows = grouped.iter().map(|row| ReadRow::new(row, spans, mark));
     let rows = join_price_lines(rows, spans, mark);
