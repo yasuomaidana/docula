@@ -382,8 +382,14 @@ macro_rules! docula_invoice {
                 }
             }
 
+            /// Applies the total, issuer RFC and folio of a CFDI verification QR.
+            ///
+            /// The QR does not carry the currency, and a CFDI can be issued in any. A currency that is
+            /// already set is kept; an empty one is assumed to be `MXN`.
             pub fn apply_sat_cfdi(&mut self, cfdi: &$crate::docula_vision_codes::types::MexicanSatCfdiPayload) {
-                self.currency = "MXN".to_string();
+                if self.currency.is_empty() {
+                    self.currency = "MXN".to_string();
+                }
                 self.total_amount = cfdi.total;
                 if self.vendor_tax_id.is_none() {
                     self.vendor_tax_id = Some(cfdi.rfc_issuer.clone());
