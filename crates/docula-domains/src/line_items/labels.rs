@@ -40,7 +40,7 @@ const TAX: Words = Words(
 const INCLUDING: Words = Words("incl inkl including incluye");
 const TOTAL: Words = Words("total totaal gesamt gesamtbetrag summe");
 const PAYMENT: Words = Words(
-    "efectivo cash cambio change tarjeta card visa mastercard credito debito pago balance \
+    "efectivo cash cambio change tarjeta card visa mastercard credito debito debit pago balance \
     aanbetaald openstaand entspricht bar geg gegeben ruckgeld rueckgeld propina tip",
 );
 const CARDS: Words =

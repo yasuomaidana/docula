@@ -156,3 +156,16 @@ fn a_unit_price_alone_is_not_the_amount(#[case] row: &str) {
     let receipt = parse(&format!("{row} \n TOTAL | 5.00"));
     assert_eq!(reasons(&receipt), [UnparsedReason::UnclearAmount]);
 }
+
+#[rstest]
+#[case::card_with_its_number("DEBIT CARD ****9087 | 16.40")]
+#[case::one_word("DEBIT | 16.40")]
+fn a_debit_card_is_a_payment(#[case] row: &str) {
+    let receipt = parse(&format!("Pan | 16.40 \n TOTAL | 16.40 \n {row}"));
+    let paid = receipt
+        .payments
+        .iter()
+        .map(|payment| payment.amount.value());
+    assert_eq!(paid.collect::<Vec<_>>(), [164_000]);
+    assert!(is_silent(&receipt), "{receipt:?}");
+}
