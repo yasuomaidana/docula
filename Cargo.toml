@@ -85,3 +85,7 @@ harness = false
 # released version once that lands in a release.
 [patch.crates-io]
 diesel-cte-ext = { git = "https://github.com/yasuomaidana/diesel-cte-ext", branch = "sync-features-without-diesel-async" }
+
+# The image kernels run over millions of pixels; without optimisation the tests on whole pages take minutes.
+[profile.dev.package.oxipix-imgproc]
+opt-level = 3
