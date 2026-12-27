@@ -17,7 +17,12 @@ fn receipt(file: &str) -> ParsedReceipt {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let image = image::open(fixtures.join(file)).expect("fixture").to_rgb8();
     let receipt = parse_receipt(&ENGINE.read(&image).expect("read").level_spans());
-    println!("{file}: {:?}", receipt.reconcile());
+    let review = receipt.needs_review(0.85);
+    println!("{file}: {:?}, needs review: {review}", receipt.reconcile());
+    let stated = receipt.subtotal.iter().chain(&receipt.taxes);
+    for row in stated.chain(&receipt.total).chain(&receipt.payments) {
+        println!("    {:.2} {:?}", row.printed.confidence, row.printed.text);
+    }
     for item in &receipt.items {
         println!("    {:.2} {:?}", item.printed.confidence, item.printed.text);
     }
