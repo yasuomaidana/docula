@@ -69,24 +69,41 @@ pub fn rasterize_pdf_page(pdf_bytes: &[u8], page_num: u32, target_dpi: f32) -> R
 }
 ```
 
+All kernels below are functions of [`oxipix`](https://github.com/yasuomaidana/oxipix), which are compared with OpenCV. A
+kernel that oxipix lacks is implemented there, not here; `scripts/check-oxipix-usage.py` checks that in CI, and
+`scripts/oxipix-allowlist.toml` lists the places that still wait for one.
+
 ### 3.2 Deskewing via Hough Line Detection (`oxipix`)
 
-Invoices with skewed text lines degrade character recognition and column bounding. The module estimates the dominant orientation angle using Hough line transformation on edge-detected text baselines and applies affine rotational correction directly via `oxipix::transform::warp_affine_image` and `oxipix` SIMD buffers.
+Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the edges of the page
+(`canny`), takes the 100 strongest straight lines through them (`hough_lines`), and looks for the direction that most of
+them share between -43 and +43 degrees. That direction is refined to a tenth of a degree and `warp_affine` turns the page
+upright. White fills the corners.
 
-### 3.3 Pure-Rust Adaptive Binarization & Shadow Suppression (`oxipix`)
+The page stays as it is when fewer than one in five lines agree. That is the case for `receipt-v2.png` and `receipt-v3.png`,
+photographs of crumpled paper: a wrong guess would make them unreadable. Near 45 degrees lines and columns cannot be
+told apart. Very dense print that is tilted by a fraction of a degree can also stay as it is, because `hough_lines` counts
+whole degrees. The OCR engine reads tilted pages by itself (docs/05), so a page that is left alone is not lost.
 
-To handle uneven lighting (e.g. mobile photo receipts with shadows), `oxipix`'s pure-Rust computer vision algorithms execute local Otsu or Bradley-Roth adaptive thresholding across sliding windows:
-1. Calculates local mean pixel intensity and variance without any C++ OpenCV FFI.
-2. Applies morphological opening/closing to eliminate salt-and-pepper noise while preserving delicate invoice borders and decimals.
-3. Produces high-contrast binary pixel matrices that maximize OCR CRNN character recognition accuracy.
+### 3.3 Binarization (`oxipix`)
 
-### 3.4 Resampling (`image` & `oxipix`)
+`AdaptiveBinarizeFilter` gives black and white:
 
-OCR detection models (such as DBNet) operate best at normalized input dimensions where text height is typically 16 to 48 pixels. SIMD instructions (AVX2/AVX-512 on x86_64, NEON on ARM64/Apple Silicon) rescale multi-megapixel images in milliseconds with zero CPU bottlenecks.
+- `adaptive(radius)` compares each pixel with the mean of the window around it (`adaptive_threshold`, equal to OpenCV's
+  `adaptiveThreshold` with `C = 2`), which removes shadows and lighting gradients. The radius is 1 to 1023; anything else is an
+  error. Beyond the border the window repeats the edge pixels.
+- `otsu()` uses one level for the whole page (`otsu_level`). A page of one single grey level comes out white.
+
+The native OCR engine reads the colour picture better than a binarized one, so binarization is for other uses.
+
+### 3.4 Resampling (`oxipix`)
+
+`SimdResizeFilter` equals OpenCV: an axis that shrinks averages the area under each new pixel (`resize_area`,
+`INTER_AREA`), so thin strokes fade evenly instead of vanishing, and an axis that grows is bilinear (`resize`, `INTER_LINEAR`).
 
 ### 3.5 Pixel buffers and `oxipix`
 
-`PageRasterBuffer` keeps wrapping `image::RgbaImage`. The planned migration to `oxipix::FrameBuffer` and an in-tree JPEG encoder was cancelled (DOC-1101..1104, see [DEV_STATUS.md](../DEV_STATUS.md)); JPEG crops use the `image` crate. `oxipix` is used for `mosaic`, `vectorize` and, with DOCULA-53, the image-processing kernels.
+`PageRasterBuffer` keeps wrapping `image::RgbaImage`. The planned migration to `oxipix::FrameBuffer` and an in-tree JPEG encoder was cancelled (DOC-1101..1104, see [DEV_STATUS.md](../DEV_STATUS.md)); JPEG crops use the `image` crate. `oxipix` is used for `mosaic`, `vectorize` and the image-processing kernels.
 
 ---
 
