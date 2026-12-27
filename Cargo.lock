@@ -1676,6 +1676,7 @@ dependencies = [
  "docula-preprocess",
  "image",
  "memmap2",
+ "oxipix",
  "rstest",
  "rten",
  "rten-imageproc",
