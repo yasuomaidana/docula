@@ -59,6 +59,7 @@ Integration tests consuming **real PDF files** and **real raster images** (PNG, 
 
 ### Milestone 3: OCR, Spatial & Compliance
 - [x] DOC-301 / DOC-1202 Native OCR (`docula-ocr`, feature `native-ocr`) — PP-OCRv6 small on `rten`. No C or C++ in the tree of `docula-ocr --no-default-features --features native-ocr`; `docula-ocr` with default features, `docula` and `docula-cli` have some (`docs/05` §2). A pipeline reads the first page only; a document with more pages, no text or doubtful text goes to review (`docs/13` §3.1). Reads Latin script (tested) and CJK (untested). Accuracy per fixture and known limits are in `docs/05` §3.2; a CER below 5% on photographed Mexican receipts is not shown, because there are no such fixtures.
+- [x] DOC-1207 Receipt line items without a model (`docula-domains::parse_receipt`) — tested on typed layouts and on five pictures, of which the two crumpled ones go to a person; the 90% field accuracy on fixtures of 5 Mexican chains is not shown, because there are no such fixtures.
 - [x] DOC-302 Spatial Reading-Order Clustering (`docula-ocr`) — In-tree spatial statistics and tabular alignment algorithms.
 - [x] DOC-303 Compliance Action Tags & Redactor (`docula-compliance`) — `@censor` blackout, `@ignore`, and PII sanitization with strict cropping precedence.
 - [x] DOC-304 Multi-Lingual Mmap Asset Manager (`docula-ocr`) — Zero-copy `memmap2` weight caching with `ocr-latin` vs `ocr-multilingual` feature gates.

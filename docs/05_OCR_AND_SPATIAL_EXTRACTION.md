@@ -144,7 +144,7 @@ Known limits:
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.
 - On crumpled or curled paper `level_spans()` can leave a column up to a row off, so names and prices do not line up.
-- Faint print can be missed entirely, and then no confidence tells. Check that the amounts add up.
+- Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
 - A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
   TIFF with several pages and an animated PNG, GIF or WebP. The second picture inside a JPEG (MPO) is not looked for.
@@ -157,7 +157,73 @@ Known limits:
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
-### 3.3 Spatial Layout Reconstruction (`SpatialLayoutMap`)
+### 3.3 Line items without a model
+
+`docula_domains::parse_receipt` (feature `line-items`, DOC-1207) turns `level_spans()` into items (description,
+quantity, unit price, amount), subtotal, taxes, total, folio and date. Amounts are fixed-point integers
+(`fair_split::Scaled`), never floating point. A row that fits no rule comes back in `unparsed` with a reason. When a rule
+could either read more or be wrong, it reads less:
+
+- **A row with a readable amount** is unparsed when a digit, a sign or a bracket beside the amount or at the edge of its
+  label is not understood (`$ 1 234.50`, `- 5.00`, `-EUR 5,00`, `-TOTAL | 5.00`). Amounts need exactly two decimals, and
+  groups of digits are not joined. Labels of a total are known phrases (`TOTAL A PAGAR`, `IMPORTE TOTAL`, `TOTAL M.N.`).
+- **A row without a readable amount, outside the items,** is unparsed when it holds a digit, or a sign or a currency beside a
+  cell, unless each number is recognised. There is no list of damaged forms. Recognised are:
+  - by their form: date, time (with a label, a date, seconds or "pm"), phone, tax number, web or mail address, tax rate, a
+    period of days, amount in words;
+  - behind a label: the number of a receipt, shop, till, table, pump, customer, waiter, server or authorisation, the
+    number of guests or articles; also a bar code. The label counts only at the start of the row, or directly behind
+    something recognised or a word such as "No." (`Ticket: 004512 Caja: 05`). In `Consumo mesa | 450` the number may be
+    the amount. Exceptions: a label with `#` in a column of its own (`BILL TO | INVOICE # | US-001`), and
+    `Bar | Tisch 7`;
+  - an address: a street, a postcode, or a quarter directly behind the number. Without "No." that number needs three digits
+    (`EDISON 1235 NTE`), so `Queso 45 Centro` goes to a person, but `Queso 450 Centro` cannot be told from an address;
+  - the ending of a card, beside the name of a card or in groups (`XXXX XXXX XXXX 1234`), when every other word of the
+    row belongs to a card payment.
+
+  On a row that names money (`Mesa 45 | Total`, `Flete 150 Centro`) neither a label nor an address explains a number; only
+  the count in `TOTAL ARTICULOS 3` does. The price is that unknown footers with a number (`Unidad 4`,
+  `Server: Dana | Table 12`) go to a person.
+- **A name that ends in a number** (`Refresco 600 | 18.00`) is an item only when the items make the total, whatever else
+  is unknown on the receipt.
+- **Quantities** need a times sign (`2 x Pan`) or a unit price that multiplies to the amount within half a cent.
+  Otherwise the number stays in the description ("7 Up", "2X4 Madera"). A name above its price line
+  (`Coca Cola` / `2 x 15.50  31.00`) is joined when a quantity other than one proves the product.
+- **The line directly above the first item** is returned as unparsed, because it may be the start of a long name, unless it
+  is a table heading, has a date, a time or a receipt number, or the item starts with its own quantity other than one, multiplies
+  out and the receipt balances. A receipt without a heading is therefore often reviewed.
+  The rule for unknown numbers holds for that line in every case.
+- **`reconcile()`** compares the sums to the cent. `Balanced` also needs that no unparsed row may show an amount, and that
+  every tax is added to the items or proven to be included: by the subtotal, by the printed rate on the whole total, or
+  by the printed base and rate (`IVA 16% | 100.00 | 16.00`) when only a part of the items is taxed. Otherwise the result is
+  `TaxNotProven`. A row of a tax table is taken for a repeated tax only when it names the same tax, or none and exactly
+  one tax has its rate and amount. Rows with `NoAmount` do not change the result, but `needs_review` reports them.
+
+`needs_review(min_confidence)` combines all of this with the confidence of the amounts.
+
+**Remaining risk.** On curled or tilted paper the price column can be off by a row, and a name is paired with a
+neighbouring price *even when the sums balance*. A price without a name withdraws every item whose own quantity, other
+than one, does not prove the pair (this happens on `receipt-v2.png` and `receipt-v3.png`, whose items all go to a
+person). When the rows at both ends were lost as well, or two prices changed places, nothing shows it. Do not present
+items from such a page as certain unless a quantity other than one, printed in front of the name on the same line, multiplies
+out. An item printed on two lines is not confirmed that way: its quantity stands with the price, and the line above can
+even be one of the header (`Tienda La Esquina` / `2 x 15.50  31.00`).
+
+Also unnoticed, because the numbers fit together: the same misreading in an item and the total (`10,000` cut to `10,00` in
+both); a wrong payment or change; a tax with a label damaged beyond recognition and no rate, which becomes an item; a line
+above the first item wrongly taken for a header, so that a part of a name or an item without a price is missing; a quantity
+without a printed unit price (`3 x Pan  15.00`); a lost price written like something harmless (`7:00` after a date) or
+behind a label that starts its row or follows something recognised (`Orden | 120`, `14/03/2026 Mesa 450`; also `Check | 45`,
+which in the US may be a payment); a card payment with filler stars that lost its point (`Tarjeta | ****1250`); an article or
+a discount outside the items of which only words were read; a price inside a name (`Pan 0.90 Leche | 20.00`); a minus read as
+another character (`_Pan | 5.00`); a discount without its minus or a tip outside the total; and a tax and its base both
+misread so that the rate still fits.
+
+**Several photos of one receipt.** `level_spans()` numbers every picture as page 0. Set `page_index` of each photo's spans to
+its place in the order before joining them. Stitch overlapping photos first: repeated rows are all counted, because
+two equal rows can be two purchases.
+
+### 3.4 Spatial Layout Reconstruction (`SpatialLayoutMap`)
 
 To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are converted into a layout-preserving, 2D-aligned representation:
 

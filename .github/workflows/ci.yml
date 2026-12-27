@@ -209,6 +209,10 @@ jobs:
         run: cargo test --release --locked -p docula-ocr --features native-ocr --test native_accuracy -- --include-ignored --nocapture
         if: steps.scope.outputs.code == 'true'
 
+      - name: A photographed receipt from pixels to line items
+        run: cargo test --release --locked --features native-ocr --test native_receipts -- --include-ignored --nocapture
+        if: steps.scope.outputs.code == 'true'
+
   persistence-integration:
     name: Mandatory Persistent Layer Tests (Testcontainers)
     runs-on: ubuntu-latest

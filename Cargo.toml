@@ -54,6 +54,11 @@ async-trait = "0.1"
 tokio = { version = "1.43", features = ["rt", "macros"] }
 uuid = { version = "1.10", features = ["v7", "serde"] }
 
+[[test]]
+name = "native_receipts"
+path = "tests/native/receipts.rs"
+required-features = ["native-ocr"]
+
 [features]
 # Real OCR in native Rust, see docs/05. Models are fetched once with `docula ocr-models download`.
 native-ocr = ["docula-ocr/native-ocr"]

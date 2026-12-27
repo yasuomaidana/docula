@@ -1587,8 +1587,10 @@ name = "docula-domains"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "docula-core",
  "docula-schema",
  "docula-vision-codes",
+ "fair-split",
  "rstest",
  "schemars 1.2.3",
  "serde",
@@ -1956,6 +1958,12 @@ dependencies = [
  "smallvec",
  "zune-inflate",
 ]
+
+[[package]]
+name = "fair-split"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e09cd2fff05dd534b98d5787295473d93de4e4bd6fbda301a6357a546f253dbc"
 
 [[package]]
 name = "fancy-regex"
