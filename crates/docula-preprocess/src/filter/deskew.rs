@@ -1,35 +1,44 @@
 use super::ImageFilter;
 use super::binarize::rgba_to_grayscale;
 use crate::error::PreprocessError;
-use image::RgbaImage;
+use image::{GrayImage, RgbaImage};
 use oxipix::imgproc::canny::canny;
-use oxipix::imgproc::hough::hough_lines;
+use oxipix::imgproc::hough::{LineParams, hough_lines_with, hough_sharpness};
+use oxipix::imgproc::resize::resize_area;
 use oxipix::imgproc::warp::warp_affine;
-use std::collections::HashMap;
 
+/// Longer sides are shrunk to this many pixels before the tilt is looked for: an A4 page at 300 dpi stays as it is.
+const LONGEST_SIDE: u32 = 4000;
 /// Thresholds of the edge detector, as gradient sums of grey levels.
 const EDGE_THRESHOLDS: (f32, f32) = (50.0, 150.0);
-/// How many of the strongest lines decide the direction.
-const VOTING_LINES: usize = 100;
-/// Lines within this many degrees of each other count as one direction.
-const SAME_DIRECTION: i32 = 2;
-/// The direction needs one line in this many of the strongest ones.
-const MIN_SHARE: usize = 5;
-/// From this tilt on the lines and the columns of a page cannot be told apart.
-const MAX_TILT: i32 = 44;
+/// Tilts per degree that are tried.
+const STEPS: usize = 10;
+/// The first and the last tilt tried are this many degrees from level.
+const RANGE: usize = 45;
+/// From 44 degrees on the lines and the columns of a page cannot be told apart.
+const MAX_TILT: usize = 44 * STEPS - 1;
+/// A tilt up to this one is preferred to any larger one.
+const NEAR_LEVEL: usize = 2 * STEPS;
+/// No tilt this close to the best one may be better ...
+const REACH: usize = 2 * STEPS;
+/// ... and at this distance the page must fit worse by this factor.
+const SHARPNESS: f64 = 1.2;
+/// A page that fits level this well, compared with the best tilt, is level.
+const LEVEL_SHARE: f64 = 0.97;
+/// The lines at the best tilt must weigh as much as this many lines of the longest one's length, along the text and across
+/// it.
+const MIN_LINES: u64 = 4;
 
 /// Hough transform based image deskew filter.
 ///
-/// Finds the direction of text lines and rulings between -43 and +43 degrees from the edges of the picture and turns
-/// the page upright. A page whose lines do not agree on a direction stays as it is: many photographs, and very dense
-/// print that is tilted by a fraction of a degree more or less than a whole one.
+/// Finds the tilt of a page to a tenth of a degree, up to 43.9 degrees to either side, and turns the page upright.
+/// At the right tilt the edges of the letters and rulings gather on few lines along the text and on few across it.
+///
+/// Whatever is doubtful stays as it is: most photographs, a drawing or a chart with few straight lines, a page with a
+/// few words. A tilted page that holds only a chart with many parallel sloping lines can be turned to those lines.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
-    /// Minimum vote threshold in Hough accumulator. If `None`, dynamically sized.
-    pub vote_threshold: Option<u32>,
-    /// Non-maxima suppression radius in the Hough accumulator.
-    pub suppression_radius: u32,
-    /// Maximum skew angle in degrees to detect and correct (default 45.0, of which 43 can be told).
+    /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
     pub max_angle_degrees: f32,
     /// Minimum detected skew magnitude in degrees before applying rotation.
     pub min_angle_threshold: f32,
@@ -46,25 +55,9 @@ impl HoughDeskewFilter {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            vote_threshold: None,
-            suppression_radius: 8,
             max_angle_degrees: 45.0,
             min_angle_threshold: 0.1,
         }
-    }
-
-    /// Sets an explicit vote threshold for line detection.
-    #[must_use]
-    pub fn with_vote_threshold(mut self, threshold: u32) -> Self {
-        self.vote_threshold = Some(threshold);
-        self
-    }
-
-    /// Sets the suppression radius for line non-maxima suppression.
-    #[must_use]
-    pub fn with_suppression_radius(mut self, radius: u32) -> Self {
-        self.suppression_radius = radius;
-        self
     }
 
     /// Sets the maximum allowable skew angle in degrees (clamped to $[0.0, 45.0]$).
@@ -99,98 +92,87 @@ impl HoughDeskewFilter {
         }
 
         // Edges, not ink: the lines through a solid block of ink are longest along its diagonal.
-        let edges = canny(
-            &rgba_to_grayscale(img),
-            EDGE_THRESHOLDS.0,
-            EDGE_THRESHOLDS.1,
-        );
-        let points: Vec<(f32, f32)> = edges
-            .enumerate_pixels()
-            .filter(|(_, _, p)| p[0] == u8::MAX)
-            .map(|(x, y, _)| (x as f32, y as f32))
-            .collect();
-        if points.len() < 20 {
-            return Ok(None);
-        }
-
-        // Calculate Hough vote threshold
-        let vote_thresh = self
-            .vote_threshold
-            .unwrap_or_else(|| (width.min(height) / 8).clamp(30, 150));
-
-        // The normals of the strongest lines, in whole degrees.
-        let strongest = |threshold| -> Vec<i32> {
-            hough_lines(&edges, threshold)
-                .into_iter()
-                .take(VOTING_LINES)
-                .map(|(_rho, theta)| theta.to_degrees().round() as i32)
-                .collect()
-        };
-
-        let mut lines = strongest(vote_thresh);
-        // Fallback: if no lines found and dynamic threshold was used, try lower threshold
-        if lines.is_empty() && self.vote_threshold.is_none() && vote_thresh > 30 {
-            lines = strongest(30);
-        }
-
-        // A level line has its normal at 90 degrees; clockwise tilt adds to that.
-        Ok(self
-            .common_tilt(&lines)
-            .map(|tilt| Self::refine_subdegree_angle(&points, tilt as f32)))
+        let (low, high) = EDGE_THRESHOLDS;
+        let edges = canny(&working_size(rgba_to_grayscale(img)), low, high);
+        Ok(tilt_of(&edges).filter(|tilt| tilt.abs() <= self.max_angle_degrees))
     }
+}
 
-    /// The tilt most of the lines share, or `None` when they do not agree or it is out of range.
-    fn common_tilt(&self, normals: &[i32]) -> Option<i32> {
-        let lines_near = |tilt: i32, reach: i32| {
-            normals
-                .iter()
-                .filter(|normal| (*normal - 90 - tilt).abs() <= reach)
-                .count()
-        };
-        let limit = self.max_angle_degrees as i32;
-        let tilt = (-limit..=limit)
-            .max_by_key(|tilt| (lines_near(*tilt, 0) + lines_near(*tilt, 1), -tilt.abs()))?;
-        let agreeing = lines_near(tilt, SAME_DIRECTION);
-        (agreeing > 0 && agreeing * MIN_SHARE >= normals.len() && tilt.abs() < MAX_TILT)
-            .then_some(tilt)
+/// The picture with its longer side at [`LONGEST_SIDE`] or below.
+fn working_size(gray: GrayImage) -> GrayImage {
+    let (width, height) = gray.dimensions();
+    let longest = width.max(height);
+    if longest <= LONGEST_SIDE {
+        return gray;
     }
+    let shrunk = |side: u32| {
+        let side = f64::from(side) * f64::from(LONGEST_SIDE) / f64::from(longest);
+        (side.round() as u32).max(1)
+    };
+    resize_area(&gray, shrunk(width), shrunk(height))
+}
 
-    /// Performs fine-grained Hough projection around `coarse_angle` to achieve sub-degree accuracy.
-    fn refine_subdegree_angle(points: &[(f32, f32)], coarse_angle: f32) -> f32 {
-        // Subsample up to 4000 points if image is very dense for sub-millisecond execution
-        let step = (points.len() / 4000).max(1);
-        let sampled_points: Vec<(f32, f32)> = points.iter().step_by(step).copied().collect();
+/// The clockwise tilt in degrees of the lines in `edges`, or `None` when it is doubtful.
+fn tilt_of(edges: &GrayImage) -> Option<f32> {
+    let right_angle = 90 * STEPS;
+    let radians = |steps: usize| (steps as f64 / STEPS as f64).to_radians();
+    let params = LineParams {
+        rho: 1.0,
+        theta: radians(1),
+        min_theta: -radians(RANGE * STEPS),
+        max_theta: radians(right_angle + RANGE * STEPS),
+        threshold: 0,
+    };
+    // For every direction the squared number of edge pixels on each line, added up: the fewer lines the pixels share,
+    // the larger. No error is possible with these steps and a picture of the working size.
+    let sums = hough_sharpness(edges, &params).ok()?;
+    // Lines are named by their normal: that of a column leans like the page, that of a row by 90 degrees more. A page
+    // shows its tilt in both, so their product tells how well a tilt fits.
+    let (columns, rows) = sums.split_at_checked(right_angle)?;
+    let fit: Vec<f64> = columns
+        .iter()
+        .zip(rows)
+        .map(|(column, row)| column.1 as f64 * row.1 as f64)
+        .collect();
 
-        let mut best_angle = coarse_angle;
-        let mut best_sharpness = 0u64;
+    // Level first: the axes of a level chart may fit less well than its curves.
+    let best = peak(&fit, NEAR_LEVEL).or_else(|| peak(&fit, MAX_TILT))?;
+    let many = [columns[best], rows[best]]
+        .into_iter()
+        .all(|direction| has_many_lines(edges, direction));
+    many.then_some((best as f32 - (RANGE * STEPS) as f32) / STEPS as f32)
+}
 
-        // From the coarse angle outwards to 1.0° on both sides in steps of 0.1°, so that of equally good angles the
-        // nearest one wins: on a small level page a tenth of a degree moves no point to another line.
-        let mut steps: Vec<i32> = (-10..=10).collect();
-        steps.sort_by_key(|step| step.abs());
-        for step in steps {
-            let cand_skew = coarse_angle + step as f32 * 0.1;
-            let normal_rad = (90.0 + cand_skew).to_radians();
-            let (sin_t, cos_t) = normal_rad.sin_cos();
+/// The place in `fit` of the best tilt up to `most` steps from level, if it stands out from the tilts around it.
+fn peak(fit: &[f64], most: usize) -> Option<usize> {
+    let level = RANGE * STEPS;
+    let best = (level - most..=level + most).max_by(|a, b| fit[*a].total_cmp(&fit[*b]))?;
+    let (best, share) = if fit[level] >= LEVEL_SHARE * fit[best] {
+        (level, LEVEL_SHARE)
+    } else {
+        (best, 1.0)
+    };
+    let around = &fit[best.saturating_sub(REACH)..=(best + REACH).min(fit.len() - 1)];
+    let highest = around.iter().all(|other| share * other <= fit[best]);
+    let foot = around[0].max(around[around.len() - 1]);
+    (highest && fit[best] >= SHARPNESS * foot).then_some(best)
+}
 
-            // Accumulate projection onto normal: rho = x * cos_t + y * sin_t
-            let mut histogram: HashMap<i32, u64> = HashMap::new();
-            for &(x, y) in &sampled_points {
-                let rho = (x * cos_t + y * sin_t).round() as i32;
-                *histogram.entry(rho).or_insert(0) += 1;
-            }
-
-            // Along the text the points fall on few lines, so the squares add up to more. The single longest
-            // line would follow whichever ruling or block is most solid.
-            let sharpness = histogram.values().map(|count| count * count).sum();
-            if sharpness > best_sharpness {
-                best_sharpness = sharpness;
-                best_angle = cand_skew;
-            }
-        }
-
-        best_angle
-    }
+/// Whether the squared line lengths of a direction add up to those of [`MIN_LINES`] lines as long as the longest. A few
+/// slanted edges in a photograph do not, nor do the two axes of a chart.
+fn has_many_lines(edges: &GrayImage, (theta, sum): (f32, u64)) -> bool {
+    let theta = f64::from(theta);
+    let params = LineParams {
+        rho: 1.0,
+        theta: 1.0,
+        min_theta: theta,
+        max_theta: theta,
+        threshold: 0,
+    };
+    let lines = hough_lines_with(edges, &params).unwrap_or_default();
+    lines
+        .first()
+        .is_some_and(|longest| sum >= MIN_LINES * u64::from(longest.votes).pow(2))
 }
 
 impl ImageFilter for HoughDeskewFilter {

@@ -341,7 +341,7 @@ fn test_filter_chain_composition(
 
     let chain = PreprocessingFilterChain::new()
         .with_filter(SimdResizeFilter::fit_width(400))
-        .with_filter(HoughDeskewFilter::new().with_vote_threshold(50))
+        .with_filter(HoughDeskewFilter::new())
         .with_filter(AdaptiveBinarizeFilter::adaptive(8));
 
     assert_eq!(chain.len(), 3);

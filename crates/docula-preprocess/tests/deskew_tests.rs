@@ -2,11 +2,13 @@
 
 use docula_preprocess::{AdaptiveBinarizeFilter, HoughDeskewFilter, ImageFilter};
 use image::{Rgba, RgbaImage};
+use oxipix::imgproc::blur::gaussian_blur;
 use oxipix::imgproc::warp::warp_affine;
 use rstest::rstest;
 use std::path::Path;
 
 const WHITE: Rgba<u8> = Rgba([255, 255, 255, 255]);
+const BLACK: Rgba<u8> = Rgba([0, 0, 0, 255]);
 
 /// Turns a page clockwise around its centre, on white.
 fn turned(page: &RgbaImage, degrees: f32) -> RgbaImage {
@@ -28,39 +30,106 @@ fn turned(page: &RgbaImage, degrees: f32) -> RgbaImage {
     page
 }
 
+/// Black where `ink` says so, on white.
+fn drawn(width: u32, height: u32, ink: impl Fn(u32, u32) -> bool) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| if ink(x, y) { BLACK } else { WHITE })
+}
+
 /// Rulings two pixels high, 40 apart.
 fn ruled_page(size: u32) -> RgbaImage {
-    RgbaImage::from_fn(size, size, |x, y| {
-        let inside = (40..size - 40).contains(&x) && (50..size - 50).contains(&y);
-        if inside && y % 40 < 2 {
-            Rgba([0, 0, 0, 255])
-        } else {
-            WHITE
-        }
+    drawn(size, size, |x, y| {
+        (40..size - 40).contains(&x) && (50..size - 50).contains(&y) && y % 40 < 2
     })
 }
 
-/// A page full of small print: rows of blocks in the size of letters, with gaps between words and holes in the letters.
-/// It has as much ink along its diagonals as along its rows.
-fn printed_page() -> RgbaImage {
+/// The same numbers in every run.
+fn random_numbers() -> impl FnMut() -> u32 {
     let mut state = 7u32;
-    let mut random = move || {
+    move || {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         state
-    };
-    let mut page = RgbaImage::from_pixel(620, 877, WHITE);
-    for top in (30..840).step_by(11) {
-        for left in (30..585).step_by(6) {
+    }
+}
+
+/// Small letters in cells of 5 by 7, one number per row with the leftmost cell in the highest of five bits.
+const LETTERS: [[u8; 7]; 8] = [
+    [0, 0, 14, 1, 15, 17, 15],    // a
+    [16, 16, 30, 17, 17, 17, 30], // b
+    [0, 0, 14, 17, 31, 16, 14],   // e
+    [4, 0, 12, 4, 4, 4, 14],      // i
+    [12, 4, 4, 4, 4, 4, 14],      // l
+    [0, 0, 30, 17, 17, 17, 17],   // n
+    [0, 0, 14, 17, 17, 17, 14],   // o
+    [8, 8, 28, 8, 8, 9, 6],       // t
+];
+
+/// A letter page full of words in 11 pt, 14 pt apart, with margins of an inch and a ragged right edge.
+fn text_page(dpi: u32) -> RgbaImage {
+    let mut page = RgbaImage::from_pixel(dpi * 17 / 2, dpi * 11, WHITE);
+    let points = |pt: f32| pt * dpi as f32 / 72.0;
+    // The seven rows of a letter are the 8 pt from its foot to its top; the next letter starts 5.5 pt further on.
+    let cell = points(8.0 / 7.0);
+    let mut random = random_numbers();
+    for line in 0..46 {
+        let letters = 75 + random() % 10;
+        for place in 0..letters {
+            let letter = LETTERS[random() as usize % LETTERS.len()];
             if random() % 6 == 0 {
                 continue;
             }
-            for (x, y) in (0..35).map(|i| (left + i % 5, top + i / 5)) {
-                if random() % 10 < 6 {
-                    page.put_pixel(x, y, Rgba([20, 20, 20, 255]));
+            let (left, top) = (
+                points(72.0 + 5.5 * place as f32),
+                points(72.0 + 14.0 * line as f32),
+            );
+            let (width, height) = ((4.0 * cell) as u32, (7.0 * cell) as u32);
+            for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+                let row = letter[(y as f32 / cell) as usize];
+                if row & (16 >> (x as f32 * 1.25 / cell) as u32) != 0 {
+                    page.put_pixel(left as u32 + x, top as u32 + y, BLACK);
                 }
             }
+        }
+    }
+    page
+}
+
+/// A table with 26 columns and three rules, at 150 dpi.
+fn table_page() -> RgbaImage {
+    drawn(1275, 1650, |x, y| {
+        let column = (104..=1146).contains(&x) && (x - 104) % 41 < 2 && (110..1525).contains(&y);
+        let rule = (104..1146).contains(&x)
+            && [110, 190, 1523]
+                .iter()
+                .any(|top| (*top..top + 2).contains(&y));
+        column || rule
+    })
+}
+
+/// Two axes and eight parallel lines that rise by 17 degrees, at 150 dpi.
+fn chart_page() -> RgbaImage {
+    drawn(1275, 1650, |x, y| {
+        let axis = (x.abs_diff(125) < 2 && (190..1440).contains(&y))
+            || (y.abs_diff(1440) < 2 && (125..1146).contains(&x));
+        let height = 1440.0 - y as f32 - (x as f32 - 125.0) * 0.306;
+        let curve =
+            (125..1146).contains(&x) && (0.0..664.0).contains(&height) && height % 83.0 < 2.0;
+        axis || curve
+    })
+}
+
+/// The page as a scanner or a phone gives it: soft edges, light that falls off to one side, and noise.
+fn captured(page: &RgbaImage, noise: i32) -> RgbaImage {
+    let mut page = gaussian_blur(page, 0.8);
+    let width = page.width() as f32;
+    let mut random = random_numbers();
+    for (x, _, pixel) in page.enumerate_pixels_mut() {
+        let light = 0.95 - 0.4 * x as f32 / width;
+        // The sum of two numbers: small deviations are more common than large ones.
+        let deviation = (random() % 1000 + random() % 1000) as i32 * noise / 1000 - noise;
+        for value in &mut pixel.0[..3] {
+            *value = ((f32::from(*value) * light) as i32 + deviation).clamp(0, 255) as u8;
         }
     }
     page
@@ -82,26 +151,61 @@ fn found_skew(page: &RgbaImage) -> f32 {
     skew(page).expect("a page of text has a direction")
 }
 
-#[rstest]
-#[case::level(0.0)]
-#[case::slight(3.0)]
-#[case::right(15.0)]
-#[case::left(-30.0)]
-#[case::steep(40.0)]
-fn finds_the_tilt_of_a_drawn_page(
-    #[values(ruled_page(600), printed_page())] page: RgbaImage,
-    #[case] degrees: f32,
-) {
-    let mut page = turned(&page, degrees);
+/// The bar for ordinary pages: a tenth of a degree, and nothing left to correct afterwards.
+fn assert_levelled(page: &RgbaImage, degrees: f32) {
+    let mut page = turned(page, degrees);
     let found = found_skew(&page);
-    assert!((found - degrees).abs() <= 0.5, "found {found}");
+    assert!((found - degrees).abs() < 0.11, "found {found}");
 
     HoughDeskewFilter::new().apply(&mut page).expect("deskew");
     let residual = found_skew(&page);
-    assert!(
-        residual.abs() <= 0.5,
-        "{residual} left after the correction"
-    );
+    assert!(residual.abs() < 0.11, "{residual} left");
+}
+
+#[rstest]
+fn a_full_page_of_text_is_levelled(
+    #[values(150, 300)] dpi: u32,
+    #[values(0.0, 0.7, 2.5, -7.3)] degrees: f32,
+) {
+    assert_levelled(&text_page(dpi), degrees);
+}
+
+#[rstest]
+fn a_steep_page_is_levelled(
+    #[values(ruled_page(600), text_page(75))] page: RgbaImage,
+    #[values(15.0, -25.5, 43.5)] degrees: f32,
+) {
+    assert_levelled(&page, degrees);
+}
+
+#[rstest]
+#[case::scan(8)]
+#[case::noisy_scan(30)]
+fn a_page_with_noise_and_uneven_light_is_levelled(
+    #[case] noise: i32,
+    #[values(0.0, 0.7, -7.3)] degrees: f32,
+) {
+    let page = captured(&turned(&text_page(150), degrees), noise);
+    let found = found_skew(&page);
+    assert!((found - degrees).abs() < 0.11, "found {found}");
+}
+
+/// Few lines or many, a level page keeps every pixel.
+#[rstest]
+#[case::text(text_page(150))]
+#[case::table_with_many_columns(table_page())]
+#[case::chart(chart_page())]
+#[case::chart_with_noise(captured(&chart_page(), 8))]
+#[case::rulings(ruled_page(200))]
+fn a_level_page_is_not_changed(#[case] page: RgbaImage) {
+    let mut same = page.clone();
+    HoughDeskewFilter::new().apply(&mut same).expect("deskew");
+    assert!(same == page, "turned by {:?}", skew(&page));
+}
+
+#[rstest]
+fn a_tilted_table_is_levelled(#[values(0.5, 3.0)] degrees: f32) {
+    assert_levelled(&table_page(), degrees);
 }
 
 /// Digital pages and a level scan. Solid blocks in them used to be taken for lines at 12 to 45 degrees.
@@ -124,7 +228,6 @@ fn an_upright_document_stays_upright(
 fn a_tilted_document_is_levelled(
     #[values(
         "invoice_example.png",
-        "receipt.png",
         "sample_document.jpg",
         "ocr/recibo-sintetico.png"
     )]
@@ -144,33 +247,34 @@ fn a_tilted_document_is_levelled(
 }
 
 /// Otsu's level of a black and white page is 0, and no pixel is darker than that.
-#[test]
-fn a_black_and_white_page_has_a_tilt_too() {
-    let mut page = turned(&printed_page(), 6.0);
+#[rstest]
+fn a_black_and_white_page_is_levelled(#[values(0.0, 0.7, 6.0)] degrees: f32) {
+    let mut page = turned(&text_page(150), degrees);
     AdaptiveBinarizeFilter::otsu()
         .apply(&mut page)
         .expect("binarize");
     let found = found_skew(&page);
-    assert!((found - 6.0).abs() <= 0.5, "found {found}");
+    assert!((found - degrees).abs() < 0.11, "found {found}");
 }
 
-/// Between two whole degrees the rows of very dense print win fewer votes than its diagonals, because the Hough
-/// transform counts whole degrees. Such a page may stay tilted, but it must not be turned by 45 degrees.
-#[rstest]
-fn dense_print_is_never_turned_to_its_diagonal(
-    #[values(-25.5, -2.5, 0.5, 2.5, 6.5, 41.5)] degrees: f32,
-) {
-    let found = skew(&turned(&printed_page(), degrees));
-    assert!(
-        found.is_none_or(|found| (found - degrees).abs() <= 0.5),
-        "found {found:?}"
-    );
+/// It is shrunk to look for the tilt.
+#[test]
+fn a_very_large_picture_is_levelled() {
+    let page = drawn(5000, 700, |x, y| {
+        (300..4700).contains(&x) && (200..500).contains(&y) && y % 40 < 6
+    });
+    assert_levelled(&page, 2.5);
 }
 
-/// The lines of these photographs do not agree on a direction, and a wrong guess would make them unreadable.
+/// The lines of these photographs do not agree on a direction, and a wrong guess would make them unreadable. One slanted
+/// edge is no page.
 #[rstest]
-#[case::photograph(fixture("receipt-v2.png"))]
+#[case::photograph(fixture("receipt.png"))]
+#[case::curled_photograph(fixture("receipt-v2.png"))]
 #[case::crumpled_photograph(fixture("receipt-v3.png"))]
+#[case::one_slanted_edge(turned(&drawn(600, 600, |x, _| x < 300), 10.5))]
+#[case::one_pixel(RgbaImage::from_pixel(1, 1, BLACK))]
+#[case::thin_strip(drawn(20_000, 3, |x, _| x % 7 < 3))]
 #[case::blank(RgbaImage::from_pixel(200, 200, WHITE))]
 #[case::lines_and_columns_look_alike(turned(&ruled_page(600), 45.0))]
 fn a_doubtful_page_is_left_alone(#[case] page: RgbaImage) {
@@ -185,15 +289,6 @@ fn a_tilt_beyond_the_limit_is_not_corrected() {
     let page = turned(&ruled_page(600), 15.0);
     let filter = HoughDeskewFilter::new().with_max_angle(10.0);
     assert_eq!(filter.detect_skew_angle(&page).expect("detection"), None);
-}
-
-/// A skew below the threshold changes no pixel.
-#[test]
-fn a_level_page_is_not_resampled() {
-    let page = ruled_page(200);
-    let mut same = page.clone();
-    HoughDeskewFilter::new().apply(&mut same).expect("deskew");
-    assert!(same == page, "the page was changed");
 }
 
 #[test]

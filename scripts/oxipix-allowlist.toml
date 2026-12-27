@@ -23,14 +23,6 @@ item = "from_rgba"
 issue = "https://github.com/yasuomaidana/oxipix/issues/111"
 reason = "tensor of a picture, RGB in 0..=1"
 
-# Hough lines at a finer angle than one degree, within a range of angles.
-[[allow]]
-path = "crates/docula-preprocess/src/filter/deskew.rs"
-item = "refine_subdegree_angle"
-issue = "https://github.com/yasuomaidana/oxipix/issues/112"
-reason = "hough_lines counts whole degrees only; a page needs its tilt to a tenth"
-unseen = true
-
 # Warps with a border colour (cv::BORDER_CONSTANT with a value).
 [[allow]]
 path = "crates/docula-preprocess/src/filter/deskew.rs"
