@@ -78,7 +78,9 @@ kernel that oxipix lacks is implemented there, not here; `scripts/check-oxipix-u
 Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the tilt of a page to a
 tenth of a degree, up to 43.9 degrees to either side, and turns the page upright with `warp_affine`. White fills the corners.
 
-1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first.
+1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first. The thresholds follow the contrast of the
+   print, see "Faint print" below. A picture with fewer than 1000 edge pixels has no direction: a few grains of the paper lie
+   on one line by chance.
 2. For every direction in steps of 0.1 degrees, sort the edge pixels onto parallel lines and add up the squares of the
    counts (`hough_sharpness`). The sum is large when the pixels gather on few lines.
    The rows are counted in up to three upright strips of the page, each at least 250 pixels wide, and the sums added. On a
@@ -94,7 +96,7 @@ tenth of a degree, up to 43.9 degrees to either side, and turns the page upright
 6. The product must still fall by the factor 1.2 when the four longest lines of each direction count no more than the fifth.
    The edges of a sheet on a table and a few slanted edges in a photograph are long, but they say little about the print.
 
-A page that fails step 3, 5 or 6 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels,
+A page that fails step 1, 3, 5 or 6 stays as it is. So does one whose tilt moves the end of a row by less than 2.5 pixels,
 because turning softens every letter: that is 0.1 degrees on a letter page at 100 or 150 dpi, and 0.3 on a picture 400 pixels
 wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are not lost.
 
@@ -108,20 +110,45 @@ wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are 
 | Level page with four or five columns, each a step lower than the last | Can be turned by 0.3 to 1.3 degrees (4 of 34) |
 | Tilted page with a slanted stamp and up to a dozen short lines | Often **turned to the stamp** (62 of 145). An invoice with a stamp is levelled |
 | Tilted page with a few words or short lines | Often stays; a tilt below a degree can be taken for level |
-| Tilted page with faint print | Stays when print and paper are less than about 100 grey levels apart; see below |
+| Tilted page with faint print | Levelled like dark print when the page is clean; on photographs about half of the pages with print 40 to 60 grey levels from the paper stay; see below |
+| Level page with faint print on a table with strong stripes | Nearly always stays; can be **turned to the stripes** when they lean by a degree or two (1 of 151) |
+| Blank sheet, also with grain, shadow and creases | Stays |
 | Print of 5 pt at 150 dpi, soft or noisy | Can stay |
 | Photograph of crumpled paper (`receipt-v2.png`, `receipt-v3.png`) | Stays |
-| Photograph or drawing without text | Nearly always stays. All of 60 wallpapers used to choose the limits did, and 122 of 123 others; one was **turned** by 10 degrees |
+| Photograph or drawing without text | Nearly always stays. 59 of 60 wallpapers used to choose the limits did, one with soft parallel stripes was **turned** to them by 10 degrees; all of 123 others stayed |
 | Tilted chart without text | Levelled, or stays, or is **turned to its curves** when many of them run parallel |
 
 Near 45 degrees rows and columns cannot be told apart. Except for the fixtures and the photographs these pages were
 generated, not scanned; noise, blur and uneven light were added by calculation.
 
-**Faint print** gives no edges at the fixed thresholds of the edge detector (50 and 150). Of pages with print 50 grey levels
-from the paper none is levelled, at 80 levels 6 of 46 are. Thresholds taken from the range of grey levels in the picture
-levelled 43 of 48 and 39 of 46, and turned no level page; but they also turned 4 of 60 wallpapers without text by 10 degrees,
-whose range is as small as that of faded print. So the thresholds stay fixed. `ContrastFilter` before this filter helps a
-little with print that is 80 to 100 levels from the paper.
+**Faint print**, such as that of a faded thermal receipt, gives no edges at the thresholds that suit dark print (50 and
+150). The range of grey levels in the picture does not help: a receipt on a dark table has a wide range, however faded it is.
+So the filter measures how much darker the print is than the paper right beside it. `black_hat` with a radius of 12 pixels
+keeps only dark spots up to 24 pixels wide, which leaves out the table, the edge of the sheet and shadows. The contrast is
+the level that one pixel in 20 exceeds. The upper threshold is 1.8 times the contrast, at least 27 and at most 150, and the
+lower one a third of it.
+
+Generated pages that were not used to choose these numbers, tilted by 0.4 to 39.7 degrees; right or within 0.35 degrees,
+before and now. "Photographed" pages have fading that differs over the page, uneven light, a shadow, grain, noise and JPEG
+traces, and most lie on a dark or a bright table; the grey levels are those of the least faded print in the best light.
+
+| Grey levels between print and paper | Clean page | Photographed page |
+|---|---|---|
+| 180 (dark) | 118, now 127 of 129 | 39, now 65 of 69 |
+| 80 | 9, now 121 of 122 | 2, now 63 of 73 |
+| 60 | 0, now 115 of 120 | 0, now 38 of 62 |
+| 50 | 0, now 149 of 156 | 0, now 45 of 80 |
+| 40 | 0, now 131 of 135 | 0, now 30 of 65 |
+| 30 | 0, now 136 of 151 | 0, now 17 of 57 |
+
+Of the photographed ones that are not right one is turned wrongly, the others stay as they are. Another threshold would find
+few of them: on the pages used for choosing, the best of seven thresholds for each page levelled 147 of 209 with print 40 to
+60 levels from the paper, the rule 128. On a table with strong stripes the filter can follow the stripes: 9 of 62 tilted
+pages end at a wrong angle.
+
+Of 941 level pages of 28 kinds, most of them faint and photographed, 2 are turned that used to stay: a form on a table whose
+stripes lean by 1.1 degrees, and a delivery note with a slanted label. Such a label beside one to three short lines turns
+faint level pages (7 of 99) as it turns dark ones.
 
 ### 3.3 Binarization (`oxipix`)
 

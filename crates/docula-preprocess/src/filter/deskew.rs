@@ -63,13 +63,14 @@ const LEAST_DRIFT: f32 = 2.5;
 /// Finds the tilt of a page to a tenth of a degree, up to 43.9 degrees to either side, and turns the page upright.
 /// At the right tilt the edges of the letters and rulings gather on few lines along the text and on few across it.
 ///
-/// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words, print less than
-/// about 100 grey levels darker than the paper. A tilt that moves the end of a row by less than 2.5 pixels is found, but
+/// Whatever is doubtful stays as it is: nearly all photographs, crumpled paper, a page with a few words, print that is
+/// hardly darker than the grain of the paper. A tilt that moves the end of a row by less than 2.5 pixels is found, but
 /// not corrected.
 ///
 /// Two kinds of tilted page are often turned to the wrong angle: one with a slanted stamp or label and up to about a dozen
 /// short lines, and one that holds only a chart with many parallel sloping lines. A level page with a slanted stamp is
-/// turned only when it has hardly any other print.
+/// turned only when it has hardly any other print. Under a sheet with faint print, a table with strong stripes can be taken
+/// for the print.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
