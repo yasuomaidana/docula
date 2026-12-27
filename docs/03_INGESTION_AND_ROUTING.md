@@ -98,6 +98,21 @@ pub fn evaluate_pdf_page(doc: &lopdf::Document, page_id: lopdf::ObjectId) -> Pag
 
 A page with invisible text (rendering mode `3 Tr`) and a picture is still routed as digital, with `PageRoute::BornDigital::is_searchable_scan` set: OCR software wrote that text, and the pipeline sends the page to review.
 
+The text layer is read by `docula-ingest` itself (`crates/docula-ingest/src/page/`), with the graphics state of the PDF:
+
+- **Operators:** `Tj`, `TJ`, `'` and `"`, placed by `Tm`, `Td`, `TD`, `T*`, `TL`, `Tc`, `Tw`, `Tz`, `Ts` and `cm`, on the page and
+  in the form XObjects it draws (`Do`), down to 16 levels. Boxes follow the crop box and `/Rotate`, as the rendered page does.
+- **Blanks:** in a `TJ` array a move of 0.18 of the font size or more is a blank between words (kerning stays below about
+  0.12), and one of 1.0 or more starts a new span, as in another column.
+  Ghostscript also makes a blank out of the character spacing of two characters, and takes the width of a blank away with
+  word spacing; both are followed.
+- **Characters:** a code is looked up in the `/ToUnicode` map of its font, then in its encoding and glyph names. Dingbats
+  become bullets.
+- **What cannot be read is marked:** a code without a known character (also one mapped to a private code point), an operand that
+  is no text, and a content stream or form that cannot be followed to its end give U+FFFD in a span with confidence 0. The
+  review gate then sends the document to a person, as with a region OCR could not read. When more than 15 % of the
+  characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
+
 ### 3.3 Fast-Path Spatial Extraction (`pdfsink-rs` / `pdf_oxide`)
 
 For born-digital pages:

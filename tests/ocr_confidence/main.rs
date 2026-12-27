@@ -6,6 +6,9 @@ mod common;
 mod every_path;
 #[path = "../common/pdf.rs"]
 mod pdf;
+#[path = "../../crates/docula-ingest/tests/common/pdf_fixture.rs"]
+mod pdf_fixture;
+mod text_layer;
 
 use common::{Doc, page, png};
 use docula::ocr::{MockOcrEngine, OcrEngine, OcrError};
