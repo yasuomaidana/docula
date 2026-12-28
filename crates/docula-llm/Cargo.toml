@@ -1,11 +1,14 @@
 [package]
 name = "docula-llm"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
-description = "Sovereign local-embedded and remote LLM backends with DFA logits masking for docula"
+license.workspace = true
+description = "LLM backend trait and schema-constrained generation for docula; backends with real inference are not included yet"
 readme = "README.md"
+repository.workspace = true
+keywords = ["llm", "document", "json-schema", "extraction"]
+categories = ["text-processing"]
 
 [features]
 default = ["local-embedded", "local-candle"]
@@ -18,7 +21,7 @@ remote-openai = []
 mock = []
 
 [dependencies]
-docula-schema = { path = "../docula-schema" }
+docula-schema = { workspace = true }
 schemars = "1.0"
 serde_json = "1.0"
 async-trait = "0.1"
@@ -27,5 +30,4 @@ candle-core = { version = "0.11", default-features = false, optional = true }
 
 [dev-dependencies]
 rstest = "0.28.0"
-serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1.43", features = ["macros", "rt-multi-thread"] }

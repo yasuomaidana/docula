@@ -132,7 +132,7 @@ Many receipts (OXXO, Walmart, Soriana, Costco MX, Starbucks) follow regular layo
 
 ### DOC-1208: Replace relative `../../../embedag` path dependency with optional git/workspace dependency
 
-`docula-rag` used a relative path to embedag, so it could not build on its own, which broke downstream consumers. It now uses an optional git dependency pinned to the embedag 0.2.1 commit, behind the `embedag-integration` feature. The lean build in the acceptance criteria needs the feature profile of DOC-1209.
+`docula-rag` used a relative path to embedag, so it could not build on its own, which broke downstream consumers. It now uses `embedag-rag` 0.2.1 from crates.io as an optional dependency, behind the `embedag-integration` feature. The lean build in the acceptance criteria needs the feature profile of DOC-1209.
 
 **Request:** make embedag an optional git dependency behind an `embedag` feature.
 

@@ -1,21 +1,23 @@
 [package]
 name = "docula-rag"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Layout-aware table chunking, in-memory vector store, and hybrid BM25 retrieval for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["rag", "bm25", "retrieval", "document", "search"]
+categories = ["text-processing"]
 
 [features]
 default = ["embedag-integration"]
 embedag-integration = ["dep:embedag-rag"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
-docula-ocr = { path = "../docula-ocr" }
-# embedag v0.2.1.
-embedag-rag = { git = "https://github.com/yasuomaidana/embedag", rev = "0172fc205caa26403c7682b518e04c176bf61bed", optional = true }
+docula-core = { workspace = true }
+docula-ocr = { workspace = true }
+embedag-rag = { version = "0.2.1", optional = true }
 uuid = "1.10"
 serde = { version = "1.0", features = ["derive"] }
 thiserror = "2.0"
