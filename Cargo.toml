@@ -94,6 +94,7 @@ required-features = ["native-ocr"]
 native-ocr = ["docula-ocr/native-ocr"]
 
 [dev-dependencies]
+docula-llm = { workspace = true, features = ["mock"] }
 rstest = "0.28.0"
 tempfile = "3.27.0"
 pdf_oxide = { version = "0.3", features = ["rendering"] }

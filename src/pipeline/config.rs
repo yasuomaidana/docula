@@ -10,6 +10,8 @@ use std::path::PathBuf;
 #[derive(Clone, Debug)]
 pub struct PipelineConfig {
     pub dpi: u32,
+    /// How often the model may repair an answer that is not valid. It is always asked once before, so 0 means one
+    /// question and no repair.
     pub max_repair_attempts: usize,
     pub min_token_confidence: f32,
     pub enable_redaction: bool,
@@ -33,7 +35,7 @@ impl Default for PipelineConfig {
     fn default() -> Self {
         Self {
             dpi: 150,
-            max_repair_attempts: 3,
+            max_repair_attempts: 2,
             min_token_confidence: 0.85,
             enable_redaction: true,
             enable_vision_codes: true,
@@ -50,13 +52,16 @@ impl Default for PipelineConfig {
 }
 
 impl PipelineConfig {
-    /// Refuses a remote backend while `zero_data_egress` is set. This is the pipeline's own decision: it does
+    /// Refuses a backend that cannot run at all ([`LlmBackend::check_ready`]), and a remote one while
+    /// `zero_data_egress` is set, in this order. This is the pipeline's own decision: it does
     /// not depend on any flag the backend carries, and it runs both when the pipeline is built and before
     /// every generation, so an unchecked `build()` cannot bypass it.
     ///
     /// # Errors
-    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` for a remote backend under zero egress.
+    /// Returns [`DoculaPipelineError::Llm`] with the reason of a backend that cannot run, or with `EgressDenied` for
+    /// a remote backend under zero egress.
     pub fn check_backend(&self, backend: &dyn LlmBackend) -> Result<(), DoculaPipelineError> {
+        backend.check_ready()?;
         if self.zero_data_egress && backend.is_remote() {
             return Err(LlmError::EgressDenied(format!(
                 "backend `{}` is remote and `zero_data_egress` is enabled",

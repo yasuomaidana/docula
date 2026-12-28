@@ -9,7 +9,7 @@ Requested by: downstream personal-finance consumers (their reviews and specifica
 ## 2. Assessment of the Current Implementation
 
 1. **The spec and the code have drifted.** `05_OCR_AND_SPATIAL_EXTRACTION.md` specifies `rusto-rs` (PP-OCRv6) and `ocrs`. The code instead uses Otsu thresholding plus connected components (`DbNetDetector`) and a recognizer that returns pre-registered strings (`crnn.rs:76-110`). DEV_STATUS marks milestones 1–10 as verified.
-2. **The LLM backends are stubs.** `CandleBackend::generate_constrained` and `TractBackend::generate_constrained` ignore their prompts and return canned output or `"{}"` (the former `OxiLlamaBackend` was removed in DOCULA-46). The `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
+2. **The LLM backends are stubs.** `CandleBackend::generate_constrained` and `TractBackend::generate_constrained` return the error `LlmError::NotImplemented` (the former `OxiLlamaBackend` was removed in DOCULA-46). The `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
 3. **Money is `f64`** in `ReceiptData`, `InvoiceData` and `BankStatementData`, and the validators compare with an epsilon.
 4. **CFDI support covers the QR URL only** (`MexicanSatCfdiPayload`). The `cfdi:Comprobante` XML is not parsed, even though `quick-xml` is already a dependency.
 5. **Portability:** there is no mobile or wasm profile.
@@ -35,7 +35,7 @@ Requested by: downstream personal-finance consumers (their reviews and specifica
 
 ### DOC-1201: Real HTTP vision LlmBackend (Anthropic / OpenAI / Ollama-compatible)
 
-Every current `LlmBackend` returns canned output or `"{}"` (`docula-llm/src/candle.rs`, `docula-llm/src/tract.rs`), and the `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
+Every current `LlmBackend` returns the error `LlmError::NotImplemented` (`docula-llm/src/candle.rs`, `docula-llm/src/tract.rs`, `docula-llm/src/remote.rs`), and the `remote-ollama`, `remote-openai` and `local-onnx` features are empty.
 
 **Request:** a real HTTP backend, behind a `remote-http` feature, that sends page images plus the schema-constrained prompt to a multimodal model and returns `generate_constrained` JSON. It should be validated against the `schemars` schema and retry once if the output doesn't validate.
 
@@ -156,7 +156,7 @@ Consumers ship on iOS, Android, desktop and web.
 
 DEV_STATUS marks milestones 1–10 as verified, but several parts are still stubs:
 - `DbNetDetector` and `CrnnRecognizer` are heuristic or canned (spec 05 names `rusto-rs` / `ocrs`).
-- `CandleBackend` and `TractBackend` `generate_constrained` ignore their prompts.
+- `CandleBackend` and `TractBackend` `generate_constrained` return an error.
 - The features `remote-ollama`, `remote-openai` and `local-onnx` are empty.
 
 The Plane board also lists Milestones 9, 10 and 11 twice, with and without the crate suffix.

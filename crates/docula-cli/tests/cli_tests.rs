@@ -83,13 +83,19 @@ fn test_cli_codes() {
         .stdout(predicate::str::contains("SepaEpc"));
 }
 
+fn white_png() -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(60, 60, image::Rgba([255; 4]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("PNG encoding");
+    bytes.into_inner()
+}
+
 /// The error for a missing model names the directory that was looked in.
 #[rstest]
 #[case::models_from_the_file(&["ocr-models", "verify", "--config", "{file}"], "from-file")]
 #[case::models_from_the_option(&["ocr-models", "verify", "--config", "{file}", "--dir", "from-option"], "from-option")]
 #[case::models_from_the_environment(&["ocr-models", "verify"], "from-environment")]
-#[case::extract_from_the_file(&["extract", "--input", "{scan}", "--config", "{file}"], "from-file")]
-#[case::extract_from_the_option(&["extract", "--input", "{scan}", "--config", "{file}", "--ocr-models", "from-option"], "from-option")]
 fn the_model_directory_comes_from_the_option_then_the_file_then_the_environment(
     #[case] args: &[&str],
     #[case] directory: &str,
@@ -97,13 +103,8 @@ fn the_model_directory_comes_from_the_option_then_the_file_then_the_environment(
     let temp_dir = tempfile::tempdir().expect("tempdir");
     let file = temp_dir.path().join("settings.toml");
     std::fs::write(&file, "[ocr]\nmodel_dir = \"from-file\"\n").expect("write settings");
-    let scan = temp_dir.path().join("scan.png");
-    image::RgbaImage::from_pixel(60, 60, image::Rgba([255; 4]))
-        .save(&scan)
-        .expect("write scan");
     let args = args.iter().map(|arg| match *arg {
         "{file}" => file.clone().into_os_string(),
-        "{scan}" => scan.clone().into_os_string(),
         other => other.into(),
     });
     Command::cargo_bin("docula")
@@ -126,27 +127,29 @@ fn a_bad_configuration_file_is_an_error() {
         .stderr(predicate::str::contains("no-such-file.toml"));
 }
 
-#[test]
-fn extract_says_on_stderr_when_a_document_needs_review() {
+/// No backend with real inference exists yet, so there is nothing `extract` could print as a reading. It says so
+/// before anything else, or the user would download OCR models for nothing.
+#[rstest]
+#[case::digital("invoice.pdf", pdf(&[Page::Digital("Acme invoice, total 72.50")]))]
+#[case::scanned("scan.pdf", pdf(&[Page::Scanned]))]
+#[case::photo("photo.png", white_png())]
+fn extract_without_a_backend_prints_no_values_and_says_how_to_go_on(
+    #[case] name: &str,
+    #[case] content: Vec<u8>,
+) {
     let temp_dir = tempfile::tempdir().expect("tempdir");
-    let file = temp_dir.path().join("two-pages.pdf");
-    std::fs::write(
-        &file,
-        pdf(&[
-            Page::Digital("Acme invoice, page one"),
-            Page::Digital("Acme invoice, page two"),
-        ]),
-    )
-    .expect("write pdf");
-    let output = Command::cargo_bin("docula")
+    let file = temp_dir.path().join(name);
+    std::fs::write(&file, content).expect("write document");
+    Command::cargo_bin("docula")
         .expect("binary must exist")
+        .env("DOCULA_OCR_MODELS", temp_dir.path().join("no-models"))
         .args(["extract", "--input", file.to_str().expect("utf-8")])
         .assert()
-        .success()
-        .stderr(predicate::str::contains("needs review"))
-        .stderr(predicate::str::contains("1 page was not read: page 2"))
-        .get_output()
-        .stdout
-        .clone();
-    serde_json::from_slice::<serde_json::Value>(&output).expect("stdout holds the JSON alone");
+        .failure()
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("needs an LLM backend"))
+        .stderr(predicate::str::contains("DOC-1201"))
+        .stderr(predicate::str::contains("with_llm_backend"))
+        .stderr(predicate::str::contains("docula inspect"))
+        .stderr(predicate::str::contains("ocr-models").not());
 }
