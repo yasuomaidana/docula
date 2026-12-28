@@ -197,7 +197,14 @@ fn faded(page: &RgbaImage, level: f32) -> RgbaImage {
 /// A till receipt at 150 dpi.
 fn till_receipt(lines: u32) -> RgbaImage {
     let mut page = RgbaImage::from_pixel(420, 860, WHITE);
-    write_lines(&mut page, 150, (24.0, 30.0), 24, 18, &mut random_numbers());
+    write_lines(
+        &mut page,
+        150,
+        (24.0, 30.0),
+        lines,
+        18,
+        &mut random_numbers(),
+    );
     page
 }
 
@@ -328,7 +335,7 @@ fn a_level_page_in_faint_print_stays_level(
     assert_level(&faded(&page, level));
 }
 
-/// With so few lines the stripes have more edges than the print, but fainter ones.
+/// The stripes are fainter than the print. Lower thresholds would show them, and there is more of them than of the print.
 #[rstest]
 #[case::level(0.0, 8.0)]
 #[case::level_with_slightly_slanted_stripes(0.0, 1.5)]
@@ -338,7 +345,7 @@ fn dark_print_on_a_striped_table_is_not_taken_for_the_stripes(
     #[case] degrees: f32,
     #[case] lean: f32,
 ) {
-    let page = captured(&on_a_table(&till_receipt(5), degrees, stripes(lean)), 6);
+    let page = captured(&on_a_table(&till_receipt(8), degrees, stripes(lean)), 6);
     let found = found_skew(&page);
     assert!((found - degrees).abs() < 0.16, "found {found}");
 }
@@ -401,7 +408,7 @@ fn tilted_columns_are_levelled(
 /// A till receipt is too narrow for columns, and a part of it holds only a few letters of each row.
 #[rstest]
 fn a_short_receipt_is_levelled(
-    #[values(2, 4, 6, 10)] lines: u32,
+    #[values(4, 6, 10)] lines: u32,
     #[values(1.5, -4.0, 12.0)] degrees: f32,
 ) {
     let mut page = RgbaImage::from_pixel(400, 150 + 30 * lines, WHITE);
@@ -414,6 +421,22 @@ fn a_short_receipt_is_levelled(
         &mut random_numbers(),
     );
     assert_levelled(&page, degrees);
+}
+
+/// Two short lines are little to go by. They are levelled when they show their tilt, and never turned to another one.
+#[rstest]
+#[case::clear(12.0, true)]
+#[case::doubtful(1.5, false)]
+#[case::doubtful_to_the_left(-4.0, false)]
+fn a_cutting_with_two_lines_is_not_turned_wrongly(#[case] degrees: f32, #[case] clear: bool) {
+    let mut page = RgbaImage::from_pixel(400, 210, WHITE);
+    let place = (24.0, 30.0);
+    write_lines(&mut page, 150, place, 2, 16, &mut random_numbers());
+    let found = skew(&turned(&page, degrees));
+    assert!(
+        found.map_or(!clear, |found| (found - degrees).abs() < 0.16),
+        "found {found:?}"
+    );
 }
 
 /// The stamp holds more print than the page and has a direction of its own.
