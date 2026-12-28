@@ -295,8 +295,8 @@ docula/
   2. Air-gapped execution with zero network socket allocation in local modes.
   3. Logits interceptors bind natively into token generation loops.
 * **Test Scenarios:**
-  * `test_mock_llm_backend`: Test prompt completion using deterministic mock backend.
-  * `test_candle_backend_generation_and_device_check`: Verify candle tensor inference and device verification.
+  * `the_answer_is_the_given_text_or_an_error`: The mock backend for tests answers with the given text only.
+  * `a_backend_without_inference_returns_an_error`: A backend that runs no model yet returns an error (DOC-1201).
 
 ---
 

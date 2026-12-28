@@ -1,5 +1,12 @@
 # Module 04: LLM & Local/Embedded Backends
 
+**Status:** no backend of `docula` runs a model yet (DOC-1201, [Module 22](22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md)).
+`generate_constrained` of `CandleBackend`, `TractBackend` and `RemoteLlmBackend` returns `LlmError::NotImplemented`. A
+pipeline without a backend can be built, and returns `LlmError::NotConfigured` when it has to extract something. Implement
+the trait for your own model until then. `MockLlmBackend` (feature `mock`) answers with a given text, for tests.
+
+The rest of this module describes the plan.
+
 ## 1. Overview & Purpose
 
 The **LLM & Local/Embedded Backends** module forms the computational backbone of Step 2 (filling structured data). It converts unstructured spatial text into structured objects.
@@ -63,18 +70,18 @@ remote-openai  = []
 
 ### 3.1 Licence Migration Notice (2026-11)
 
-In November 2026, `oxillama` and `oxibonsai` were relicensed to BUSL-1.1 and their source repositories made private. To preserve zero-FFI open-source sovereignty and permissive licensing, both `oxillama` and `oxibonsai` were permanently removed from `docula-llm`. All inference workloads are now powered by pure-Rust permissive alternatives: **`candle`** and **`tract`**.
+In November 2026, `oxillama` and `oxibonsai` were relicensed to BUSL-1.1 and their source repositories made private. To preserve zero-FFI open-source sovereignty and permissive licensing, both `oxillama` and `oxibonsai` were permanently removed from `docula-llm`. The planned engines are pure-Rust permissive alternatives: **`candle`** and **`tract`**.
 
 ### 3.2 `candle` (Pure-Rust Hugging Face Runtime)
 
-Hugging Face's `candle` is the primary local pure-Rust engine for running quantized models (GGUF and Safetensors checkpoints):
+Hugging Face's `candle` is the planned local pure-Rust engine for running quantized models (GGUF and Safetensors checkpoints):
 - 100% pure Rust tensor library with optional CPU and Metal/CUDA acceleration.
 - Zero C/C++ build requirements.
-- Native support for constrained generation and DFA logits masking.
+- Constrained generation with the DFA logits masking of `docula-schema` (planned).
 
 ### 3.3 `tract` (Pure-Rust ONNX Runtime)
 
-Sonos's `tract` is 100% safe Rust and executes ONNX-exported neural models with zero external C dynamic libraries.
+Planned, not a dependency yet. Sonos's `tract` is 100% safe Rust and executes ONNX-exported neural models with zero external C dynamic libraries.
 
 ---
 
@@ -101,7 +108,7 @@ pub trait LlmBackend: Send + Sync {
 }
 ```
 
-### 4.1 Implementation: `CandleBackend`
+### 4.1 Scaffold: `CandleBackend`
 
 ```rust
 use docula_llm::{CandleBackend, LlmBackend};
@@ -110,7 +117,7 @@ let backend = CandleBackend::new("models/model.gguf");
 assert_eq!(backend.name(), "candle-pure-rust-gguf");
 ```
 
-### 4.2 Implementation: `TractBackend`
+### 4.2 Scaffold: `TractBackend`
 
 ```rust
 use docula_llm::{TractBackend, LlmBackend};

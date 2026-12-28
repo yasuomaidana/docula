@@ -5,7 +5,7 @@ use docula_compliance::ComplianceRedactor;
 use docula_exemplar::ExemplarPool;
 use docula_hitl::{TriageGate, TriageQueue};
 use docula_ingest::DocumentRouter;
-use docula_llm::{LlmBackend, MockLlmBackend};
+use docula_llm::LlmBackend;
 use docula_ocr::{OcrEngine, UnconfiguredOcrEngine};
 use docula_preprocess::OfficeRasterizer;
 use docula_rag::RagRetriever;
@@ -52,6 +52,8 @@ impl DoculaPipelineBuilder {
         self
     }
 
+    /// The model that fills in the fields. Without one the pipeline still builds, renders, stitches and splits
+    /// documents, but every extraction is an error ([`docula_llm::LlmError::NotConfigured`]).
     #[must_use]
     pub fn with_llm_backend(mut self, llm_backend: Arc<dyn LlmBackend>) -> Self {
         self.llm_backend = Some(llm_backend);
@@ -76,11 +78,11 @@ impl DoculaPipelineBuilder {
         self
     }
 
-    /// Like [`DoculaPipelineBuilder::build`], but refuses a remote LLM backend while
+    /// Like [`DoculaPipelineBuilder::build`], but refuses an LLM backend that cannot run, and a remote one while
     /// `zero_data_egress` is set.
     ///
     /// # Errors
-    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` for a remote backend under zero egress.
+    /// Returns [`DoculaPipelineError::Llm`] with the error of [`PipelineConfig::check_backend`].
     pub fn try_build(self) -> Result<DoculaPipeline, super::DoculaPipelineError> {
         if let Some(backend) = &self.llm_backend {
             self.config.check_backend(backend.as_ref())?;
@@ -101,9 +103,7 @@ impl DoculaPipelineBuilder {
             compliance_redactor: self.compliance_redactor.unwrap_or_default(),
             exemplar_pool: self.exemplar_pool.unwrap_or_default(),
             triage_queue: TriageQueue::new(),
-            llm_backend: self
-                .llm_backend
-                .unwrap_or_else(|| Arc::new(MockLlmBackend::new())),
+            llm_backend: self.llm_backend,
             rag_retriever: self.rag_retriever,
         }
     }

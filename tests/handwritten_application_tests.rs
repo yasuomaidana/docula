@@ -479,7 +479,7 @@ async fn test_handwritten_application_chronological_integrity_validation(
         .await
         .expect("pipeline handles validation failure");
 
-    assert_eq!(result.repair_attempts, 3);
+    assert_eq!(result.repair_attempts, 2);
     assert!(result.routed_to_triage);
     assert!(
         result

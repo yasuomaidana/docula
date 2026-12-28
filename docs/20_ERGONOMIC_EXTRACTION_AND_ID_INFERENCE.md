@@ -19,16 +19,22 @@ To support both personas without compromising API cleanliness or type safety, `D
 
 ## 2. Dual Ingestion Patterns
 
+`MyBackend` stands for your own `LlmBackend`: `docula` has none with real inference yet (DOC-1201). Without a backend both
+functions return `LlmError::NotConfigured`.
+
 ### Pattern 1: Explicit Tracking Identifier (`process_document`)
 Use [`DoculaPipeline::process_document`](../src/pipeline/mod.rs#L236) when the identifier is supplied by an external system:
 
 ```rust
 use docula::{DoculaPipeline, DocumentSource};
-use my_domain::Invoice;
+use my_domain::{Invoice, MyBackend};
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let pipeline = DoculaPipeline::new();
+    let pipeline = DoculaPipeline::builder()
+        .with_llm_backend(Arc::new(MyBackend::new()))
+        .build();
     let source = DocumentSource::from_pdf_path("inbound/INV_2026_US_09.pdf");
 
     // Explicit tracking identifier from upstream queue/engine
@@ -49,11 +55,14 @@ Use [`DoculaPipeline::process`](../src/pipeline/mod.rs#L201) when you only have 
 
 ```rust
 use docula::{DoculaPipeline, DocumentSource};
-use my_domain::Invoice;
+use my_domain::{Invoice, MyBackend};
+use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let pipeline = DoculaPipeline::new();
+    let pipeline = DoculaPipeline::builder()
+        .with_llm_backend(Arc::new(MyBackend::new()))
+        .build();
     let source = DocumentSource::from_image_path("scans/invoice_example.png");
 
     // Automatically infers document_id as "invoice_example" from the file stem
@@ -103,4 +112,4 @@ The inference strategy is encapsulated within [`docula_core::DocumentSource`](..
 - **Definition of Done (DoD)**:
   - Both use cases are verified by automated integration tests ([`tests/ergonomic_pipeline_tests.rs`](../tests/ergonomic_pipeline_tests.rs)).
   - Unit tests verify deterministic hash consistency, path stem isolation, and batch handling in [`crates/docula-core/src/source.rs`](../crates/docula-core/src/source.rs#L270).
-  - CLI consumer in [`crates/docula-cli/src/main.rs`](../crates/docula-cli/src/main.rs#L113) now leverages `pipeline.process::<GenericDocumentOutput>`, eliminating hardcoded `"cli-doc"` placeholders.
+  - CLI consumer in [`crates/docula-cli/src/extract.rs`](../crates/docula-cli/src/extract.rs) now leverages `pipeline.process::<GenericDocumentOutput>`, eliminating hardcoded `"cli-doc"` placeholders.
