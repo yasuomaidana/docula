@@ -1,18 +1,23 @@
 [package]
 name = "docula-cli"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Terminal command-line utility for the docula document intelligence engine"
 readme = "README.md"
+repository.workspace = true
+keywords = ["ocr", "document", "invoice", "receipt", "cli"]
+categories = ["command-line-utilities", "text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [[bin]]
 name = "docula"
 path = "src/main.rs"
 
 [dependencies]
-docula = { path = "../..", features = ["native-ocr"] }
+docula = { workspace = true, features = ["native-ocr"] }
 clap = { version = "4.5", features = ["derive"] }
 tokio = { version = "1.43", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -22,6 +27,7 @@ thiserror = "2.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [dev-dependencies]
+docula-llm = { workspace = true, features = ["mock"] }
 rstest = "0.28.0"
 tempfile = "3.27.0"
 pdf_oxide = { version = "0.3", features = ["rendering"] }

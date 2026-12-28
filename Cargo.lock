@@ -1523,6 +1523,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "docula",
+ "docula-llm",
  "image",
  "lopdf",
  "pdf_oxide",
@@ -1662,7 +1663,6 @@ dependencies = [
  "docula-schema",
  "rstest",
  "schemars 1.2.3",
- "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -1810,7 +1810,8 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "embedag-core"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/embedag?rev=0172fc205caa26403c7682b518e04c176bf61bed#0172fc205caa26403c7682b518e04c176bf61bed"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7be727d508a395fa29b755c181cb0166222ed05e337ac7ffdfee53287973609"
 dependencies = [
  "async-trait",
  "blake3",
@@ -1825,7 +1826,8 @@ dependencies = [
 [[package]]
 name = "embedag-rag"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/embedag?rev=0172fc205caa26403c7682b518e04c176bf61bed#0172fc205caa26403c7682b518e04c176bf61bed"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b6f7254f00bd0ac8fb6040673657fafba436359eca6ad73df9b7750cbaf295"
 dependencies = [
  "embedag-core",
  "petgraph",
@@ -3928,7 +3930,7 @@ dependencies = [
 [[package]]
 name = "oxipix"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "image",
  "oxipix-gpu",
@@ -3940,7 +3942,7 @@ dependencies = [
 [[package]]
 name = "oxipix-core"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "image",
 ]
@@ -3948,7 +3950,7 @@ dependencies = [
 [[package]]
 name = "oxipix-gpu"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "bytemuck",
  "futures-channel",
@@ -3962,7 +3964,7 @@ dependencies = [
 [[package]]
 name = "oxipix-imgproc"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "image",
  "num-complex",
@@ -3974,7 +3976,7 @@ dependencies = [
 [[package]]
 name = "oxipix-mosaic"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "image",
  "oxipix-core",
@@ -3985,10 +3987,11 @@ dependencies = [
 [[package]]
 name = "oxipix-vectorize"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=1123c3a749cfb7e1d0e732916c22bf11304157ed#1123c3a749cfb7e1d0e732916c22bf11304157ed"
+source = "git+https://github.com/yasuomaidana/oxipix?rev=2ee24074fe87a73d26a5d131e7f21b989713c8ed#2ee24074fe87a73d26a5d131e7f21b989713c8ed"
 dependencies = [
  "image",
  "oxipix-core",
+ "oxipix-imgproc",
 ]
 
 [[package]]

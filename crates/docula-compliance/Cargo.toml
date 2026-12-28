@@ -1,14 +1,17 @@
 [package]
 name = "docula-compliance"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Compliance action tags, spatial blackout, and PII sanitization for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["pii", "redaction", "document", "privacy"]
+categories = ["text-processing"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
+docula-core = { workspace = true }
 image = { version = "0.25", default-features = false }
 chacha20poly1305 = "0.10"
 regex = "1.11"

@@ -1,17 +1,15 @@
+mod extract;
 mod ocr;
+#[cfg(test)]
+#[path = "../../../tests/common/pdf.rs"]
+mod pdf;
 
 use clap::{Parser, Subcommand};
+use docula::DocumentSource;
 use docula::ingest::DocumentRouter;
-use docula::ocr::ModelStore;
-use docula::pipeline::PipelineConfig;
-use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeDetector;
-use docula::{DoculaConfig, DoculaPipeline, DocumentSource};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
 #[derive(Parser, Debug)]
 #[command(name = "docula")]
@@ -23,36 +21,17 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Extracts structured entities from the first page of a document
+    /// Extracts structured entities from the first page of a document (needs an LLM backend; none is included yet)
+    ///
+    /// This command line has no LLM backend yet (DOC-1201), so it ends with an error that says how to go on, before
+    /// it reads anything. Nothing is printed on stdout then.
+    ///
+    /// With a backend:
     ///
     /// Only the first page (sheet, slide) is read. The result is JSON on stdout. When a person should check it,
     /// because pages were not read or text was read with doubt, the reasons are on stderr and in the JSON
     /// (`routed_to_triage`, `triage_reasons`); the exit code is still 0.
-    Extract {
-        /// Path to the input PDF or image document
-        #[arg(short, long)]
-        input: PathBuf,
-
-        /// Configuration file (TOML); the other options win over it
-        #[arg(long, value_name = "FILE")]
-        config: Option<PathBuf>,
-
-        /// Resolution in DPI for rasterization (default: `[ocr] dpi` of --config, or 150 without one)
-        #[arg(long)]
-        dpi: Option<u32>,
-
-        /// Disables compliance redaction
-        #[arg(long)]
-        no_redaction: bool,
-
-        /// Disables optical code scanning
-        #[arg(long)]
-        no_codes: bool,
-
-        /// Directory of the OCR models used for scanned pages (default: see `ocr-models --help`)
-        #[arg(long)]
-        ocr_models: Option<PathBuf>,
-    },
+    Extract(extract::ExtractArgs),
 
     /// Installs or checks the OCR models
     OcrModels(ocr::ModelsArgs),
@@ -72,18 +51,6 @@ enum Commands {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-struct GenericDocumentOutput {
-    summary: String,
-    fields: std::collections::HashMap<String, String>,
-}
-
-impl DocuValidate for GenericDocumentOutput {
-    fn validate_integrity(&self) -> Result<(), Vec<ValidationError>> {
-        Ok(())
-    }
-}
-
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -98,63 +65,14 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match cli.command {
-        Commands::Extract {
-            input,
-            config,
-            dpi,
-            no_redaction,
-            no_codes,
-            ocr_models,
-        } => {
-            let file = config.map(DoculaConfig::from_file).transpose()?;
-            let base = file
-                .as_ref()
-                .map_or_else(PipelineConfig::default, PipelineConfig::from_docula_config);
-            let config = PipelineConfig {
-                dpi: dpi.unwrap_or(base.dpi),
-                enable_redaction: !no_redaction,
-                enable_vision_codes: !no_codes,
-                ..base
-            };
-            let models = ocr::store(ocr_models, &file.unwrap_or_default())?;
-            handle_extract(input, config, models).await
+        Commands::Extract(args) => {
+            let (out, err) = (&mut std::io::stdout(), &mut std::io::stderr());
+            extract::run(args, extract::backend(), out, err).await
         }
         Commands::OcrModels(args) => ocr::handle_models(args),
         Commands::Inspect { input } => handle_inspect(input),
         Commands::Codes { input } => handle_codes(input),
     }
-}
-
-async fn handle_extract(
-    input: PathBuf,
-    config: PipelineConfig,
-    models: ModelStore,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if !input.exists() {
-        return Err(format!("Input file not found: {}", input.display()).into());
-    }
-
-    let engine = ocr::LazyOcrEngine::new(models);
-    let pipeline = DoculaPipeline::builder()
-        .with_config(config)
-        .with_ocr_engine(Arc::new(engine))
-        .build()
-        .with_configured_exemplars()?;
-    for doubt in pipeline.exemplar_doubts() {
-        eprintln!("Warning: {doubt}");
-    }
-    let source = DocumentSource::from(input);
-    let result = pipeline.process::<GenericDocumentOutput>(&source).await?;
-
-    let json_output = serde_json::to_string_pretty(&result)?;
-    println!("{json_output}");
-    if result.routed_to_triage {
-        eprintln!("This document needs review by a person:");
-        for reason in &result.triage_reasons {
-            eprintln!("- {reason}");
-        }
-    }
-    Ok(())
 }
 
 fn handle_inspect(input: PathBuf) -> Result<(), Box<dyn std::error::Error>> {

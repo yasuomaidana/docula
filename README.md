@@ -2,7 +2,7 @@
 
 Sovereign document intelligence in Rust: turn PDFs, scans, photos and office files into strongly typed, validated Rust structs.
 
-You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has a local LLM fill in only what that schema allows. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
+You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has the model you supply fill in only what that schema allows; `docula` has no model backend of its own yet. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
 
 Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
@@ -22,7 +22,7 @@ flowchart LR
     S1 --> S2
     subgraph S2["Step 2: extract the data"]
         direction TB
-        Schema["schema: JSON Schema to DFA"] --> LLM["llm: candle / tract with logits masking"]
+        Schema["schema: JSON Schema to DFA"] --> LLM["llm: your LlmBackend (candle / tract planned)"]
         RAG["rag: retrieve relevant chunks"] --> LLM
         LLM --> Valid["serde + DocuValidate"]
     end
@@ -47,7 +47,7 @@ The full design is in [docs/00_MASTER_SPECIFICATION.md](docs/00_MASTER_SPECIFICA
 | [`docula-vision-codes`](crates/docula-vision-codes/README.md) | Step 1 | QR / 1D barcode detection (`rxing`) and SEPA, Swiss QR and CFDI payload parsing |
 | [`docula-compliance`](crates/docula-compliance/README.md) | Cross-cutting | Action tags, spatial pixel blackout, deterministic PII sanitization |
 | [`docula-schema`](crates/docula-schema/README.md) | Step 2 | JSON Schema to DFA compiler, logits masking, the `DocuValidate` trait |
-| [`docula-llm`](crates/docula-llm/README.md) | Step 2 | `LlmBackend` trait with `CandleBackend`, `TractBackend` (scaffolds) and `MockLlmBackend` |
+| [`docula-llm`](crates/docula-llm/README.md) | Step 2 | `LlmBackend` trait for your own model; `CandleBackend`, `TractBackend` and `RemoteLlmBackend` are scaffolds that return an error |
 | [`docula-rag`](crates/docula-rag/README.md) | Step 2 | Table-aware chunking, hybrid BM25 + dense retrieval, `EmbedagGraphRetriever` |
 | [`docula-exemplar`](crates/docula-exemplar/README.md) | Step 2 | Few-shot exemplar pool and layout-fingerprint retrieval |
 | [`docula-hitl`](crates/docula-hitl/README.md) | Feedback | Human-in-the-loop triage, correction triads, promotion policies, lineage tracking |
@@ -69,8 +69,9 @@ use docula::schema::{DocuValidate, ValidationError};
 use docula::{DoculaPipeline, DocumentSource};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 struct Receipt {
     merchant: String,
     total: f64,
@@ -87,9 +88,11 @@ impl DocuValidate for Receipt {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Inference is still scaffolded: `with_llm_backend(..)` takes any `LlmBackend`;
-    // tests use `MockLlmBackend` with a canned JSON response.
-    let pipeline = DoculaPipeline::builder().build();
+    // docula has no backend with real inference yet: `MyBackend` is your own `LlmBackend`.
+    // Without one, `process` returns the error `LlmError::NotConfigured`.
+    let pipeline = DoculaPipeline::builder()
+        .with_llm_backend(Arc::new(MyBackend::new()))
+        .build();
     let source = DocumentSource::from_image_path("receipt.png");
 
     let result = pipeline.process::<Receipt>(&source).await?;
@@ -100,12 +103,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The pipeline reads the **first page** (or slide, or sheet) of a document only. `result.routed_to_triage` is true, with the reasons in `result.triage_reasons`, when a person should check the result: text read with doubt, no text at all, or pages that were not read. Details: [docs/13](docs/13_HUMAN_IN_THE_LOOP_AND_ACTIVE_LEARNING.md) section 3.1.
 
-Tests swap in `docula::llm::MockLlmBackend::with_canned_response(json)` so the pipeline runs without model files; see [`tests/ergonomic_pipeline_tests.rs`](tests/ergonomic_pipeline_tests.rs).
+Extraction needs a model; reading does not. Without a backend you can still render, stitch and split documents, read text and optical codes, and take the items of a receipt with `docula::domains::parse_receipt`.
+
+Tests can use `docula::llm::MockLlmBackend::with_canned_response(json)`, which answers with the given text and reads nothing. It needs the feature `mock` of `docula-llm`: add that crate with `features = ["mock"]` to your `[dev-dependencies]`, from the same source as `docula`. See [`tests/ergonomic_pipeline_tests.rs`](tests/ergonomic_pipeline_tests.rs).
 
 ### Command line
 
 ```bash
-cargo run -p docula-cli -- extract --input invoice.pdf --dpi 150   # first page only
+cargo run -p docula-cli -- extract --input invoice.pdf   # an error for now: the CLI has no LLM backend yet (DOC-1201)
 cargo run -p docula-cli -- inspect --input invoice.pdf   # born-digital or scanned?
 cargo run -p docula-cli -- codes   --input invoice.png   # QR codes and barcodes
 ```
@@ -147,7 +152,7 @@ Every setting has an in-memory default. Override them with a TOML file, a string
 | Receipt line items without a model | **Implemented** | `docula_domains::parse_receipt`, fixed-point amounts, unknown rows returned |
 | Optical codes (QR, 1D, SEPA, Swiss QR, CFDI) | **Implemented** | `rxing` |
 | Schema DFA, logits masking, `DocuValidate` | **Implemented** | `docula-schema` |
-| LLM backends | **Scaffolded** | `CandleBackend` and `TractBackend` validate the schema DFA but return canned output or `{}`; real inference is DOC-1201 in [docs/22](docs/22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md). `oxillama`, `oxibonsai` removed |
+| LLM backends | **Scaffolded** | No backend runs a model yet: `CandleBackend`, `TractBackend` and `RemoteLlmBackend` return `LlmError::NotImplemented`, and a pipeline without a backend returns `LlmError::NotConfigured`. Supply your own `LlmBackend`; real inference is DOC-1201 in [docs/22](docs/22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md). `oxillama`, `oxibonsai` removed |
 | Hybrid RAG and knowledge graph | **Implemented** | `embedag_rag::VerifiedRagEngine` replaces the removed `oxirag` |
 | Few-shot exemplars, HITL, lineage | **Implemented** | `docula-exemplar`, `docula-hitl` |
 | Domain verticals (invoice, receipt, bank, logistics) | **Implemented** | `docula-domains` |

@@ -101,6 +101,10 @@ In `crates/docula-rag/Cargo.toml`:
 
 ## 5. Code Example: Standard vs. Verified RAG Extraction
 
+> **`extract_structure` is the planned interface and does not exist yet.** Today, use `DoculaPipeline` with your own
+> `LlmBackend`, see [Module 20](20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md). No backend of `docula` runs a model yet
+> (DOC-1201).
+
 ### Mode A: Standard Direct Extraction (Default for Invoices & Receipts)
 
 ```rust
@@ -135,7 +139,7 @@ let answer = retriever.query_verified("What is the total amount?").await?;
 
 ## 7. Cross-Workspace Graph-RAG Architecture: Integration with `embedag-rag`
 
-`docula-rag` integrates directly with the **`embedag-rag`** crate (a git dependency) via the [`EmbedagGraphRetriever`](../crates/docula-rag/src/embedag_adapter.rs) adapter.
+`docula-rag` integrates directly with the **`embedag-rag`** crate (0.2.1 from crates.io) via the [`EmbedagGraphRetriever`](../crates/docula-rag/src/embedag_adapter.rs) adapter.
 
 ```mermaid
 flowchart TD

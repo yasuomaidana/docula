@@ -4,7 +4,9 @@
 
 `docula` is an industrial-grade, sovereign, pure-Rust multi-modal document intelligence engine. It transforms heterogeneous raw documents (scanned bills, born-digital PDFs, camera photos of multi-page invoices, utility statements) into strongly typed, validated domain models (such as `InvoiceData`) with **zero foreign C/C++ dynamic linkage (Zero-FFI)**, fail0 + Clippy0 rigor, and local-first execution.
 
-`docula` is built upon sovereign open-source technologies alongside **`diesel-cte-ext`** for recursive common table expressions. Note: `oxirag`, `oxillama` and `oxibonsai` were removed due to the 2026-11 BUSL-1.1 licence change; `candle`, `tract` and `embedag_rag::VerifiedRagEngine` are used instead.
+`docula` is built upon sovereign open-source technologies alongside **`diesel-cte-ext`** for recursive common table expressions. Note: `oxirag`, `oxillama` and `oxibonsai` were removed due to the 2026-11 BUSL-1.1 licence change; `embedag_rag::VerifiedRagEngine` replaces `oxirag`, and local inference is planned on `candle` and `tract`.
+
+**Status:** no backend of `docula` runs a model yet (DOC-1201, [Module 22](22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md)). What this document says about local inference is the design, not the present state.
 
 ### Fundamental System Architecture: The Two-Step Paradigm
 
@@ -69,7 +71,7 @@ flowchart TD
    - Ingests entities into a Document Knowledge Graph (DocKG) as `oxrdf` RDF triples (SPARQL querying and persistence are planned).
    - Manages hierarchical document structures, reading order trees, and active learning audit DAGs through recursive Common Table Expressions powered by **`diesel-cte-ext`**.
    - Dynamically compiles a strict JSON schema via `schemars`.
-   - Runs local sovereign LLM inference with grammar-based constrained decoding (DFA logits masking) powered by **`candle`** and **`tract`**.
+   - Planned (DOC-1201): runs local sovereign LLM inference with grammar-based constrained decoding (DFA logits masking) powered by **`candle`** and **`tract`**.
    - Deserializes into the user's Rust type via `serde`.
    - Executes validation and optional self-repair loops for domain constraints.
 
