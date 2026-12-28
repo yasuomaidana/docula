@@ -381,7 +381,7 @@ mod tests {
     #[rstest]
     #[case::thin_strokes(60, 3, 15, 60)]
     #[case::strokes_of_a_heading(60, 18, 15, 60)]
-    #[case::a_picture_is_no_print(60, 40, 15, 8)]
+    #[case::a_picture_is_no_print(60, 40, 8, 8)]
     #[case::little_print_does_not_tell(60, 3, 40, 8)]
     fn the_contrast_is_that_of_the_print(
         #[case] level: u8,
@@ -413,6 +413,15 @@ mod tests {
             (0.9..1.1).contains(&share),
             "{share} of the edges at {high}"
         );
+    }
+
+    /// Strokes 6 levels darker than paper with a grain of 8 are a stain or show-through, not print.
+    #[test]
+    fn marks_weaker_than_the_grain_have_no_edges() {
+        let page = strokes(6, 3, 15);
+        let high = faint_print_edge(&page);
+        let edges = histogram(canny(&page, high / 3.0, high).as_raw())[255];
+        assert!(edges < LEAST_EDGES, "{edges} edge pixels at {high}");
     }
 
     /// The outlines of grains of paper. By chance some of them lie on one line, which is no row of print.
