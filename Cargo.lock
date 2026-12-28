@@ -1810,7 +1810,8 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "embedag-core"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/embedag?rev=0172fc205caa26403c7682b518e04c176bf61bed#0172fc205caa26403c7682b518e04c176bf61bed"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7be727d508a395fa29b755c181cb0166222ed05e337ac7ffdfee53287973609"
 dependencies = [
  "async-trait",
  "blake3",
@@ -1825,7 +1826,8 @@ dependencies = [
 [[package]]
 name = "embedag-rag"
 version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/embedag?rev=0172fc205caa26403c7682b518e04c176bf61bed#0172fc205caa26403c7682b518e04c176bf61bed"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b6f7254f00bd0ac8fb6040673657fafba436359eca6ad73df9b7750cbaf295"
 dependencies = [
  "embedag-core",
  "petgraph",

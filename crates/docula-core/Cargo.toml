@@ -1,11 +1,16 @@
 [package]
 name = "docula-core"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Core primitives, geometry, and abstractions for the docula document intelligence engine"
 readme = "README.md"
+repository.workspace = true
+keywords = ["document", "ocr", "layout", "geometry"]
+categories = ["data-structures", "text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
