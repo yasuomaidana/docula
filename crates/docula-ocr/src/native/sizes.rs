@@ -256,11 +256,16 @@ impl<'a> Number<'a> {
         if is_first || small.height > SMALL * large.height {
             return None;
         }
+        self.change_behind(run, &small, &large)
+    }
+
+    /// Judges the smaller digits of `run` at the end of the number.
+    fn change_behind(&self, run: Range<usize>, small: &Group, large: &Group) -> Option<Change> {
         let rise = (large.bottom - small.bottom) / large.height;
         let is_raised = rise >= RAISED;
         let has_currency = self.has_currency();
         // A low digit behind a deep one looks raised in such a font: "750".
-        let may_be_low = !has_currency && small.height > VERY_SMALL * large.height;
+        let may_be_low = is_raised && !has_currency && small.height > VERY_SMALL * large.height;
         if may_be_low && run.len() != 2 || run.len() == 1 && !is_raised {
             return None;
         }
@@ -450,6 +455,7 @@ mod tests {
     #[case::raised_beside_a_deep_digit(&[("5", [30, 12, 24, 40]), ("0", [58, 12, 14, 24]), ("0", [76, 12, 14, 24])], 2)]
     #[case::wide_after_a_digit_of_its_kind(&[("2", [30, 12, 30, 40]), ("2", [64, 12, 16, 22]), ("5", [84, 12, 14, 22])], 2)]
     #[case::very_small(&[ONE, ("9", [46, 12, 8, 13]), ("9", [58, 12, 8, 13])], 2)]
+    #[case::quantity_and_price(&[("3", [30, 12, 26, 40]), ("4", [68, 24, 18, 28]), (".", [89, 46, 5, 5]), ("1", [97, 24, 10, 28]), ("0", [110, 24, 18, 28])], 2)]
     #[case::two_words_far_apart(&[ONE, ("9", [80, 30, 14, 22]), ("9", [98, 30, 14, 22])], 2)]
     #[case::two_amounts(&[ONE, RAISED[0], ("-", [90, 30, 4, 4]), ("1", [110, 12, 12, 40]), ("5", [126, 12, 14, 22])], 4)]
     fn several_sizes(#[case] printed: &[Printed], #[case] parts: usize) {
