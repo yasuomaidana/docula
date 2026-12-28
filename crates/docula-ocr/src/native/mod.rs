@@ -23,6 +23,7 @@
 
 mod detect;
 mod geometry;
+mod marks;
 mod models;
 mod page;
 mod recognize;
