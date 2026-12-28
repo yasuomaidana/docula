@@ -154,7 +154,8 @@ impl DoculaPipeline {
     ///
     /// # Errors
     /// Every extraction needs a model: without a backend it fails with [`LlmError::NotConfigured`], and with one
-    /// that cannot run a model yet with [`LlmError::NotImplemented`]. Reading errors come first.
+    /// that cannot run a model yet with [`LlmError::NotImplemented`]. A remote backend of your own fails with
+    /// [`LlmError::EgressDenied`] unless the configuration allows data to leave. Reading errors come first.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,
