@@ -1,10 +1,10 @@
 use crate::backend::LlmBackend;
 use crate::error::LlmError;
 use async_trait::async_trait;
-use docula_schema::{DfaLogitsMasker, SchemaDfa};
 use std::path::{Path, PathBuf};
 
-/// Pure-Rust ONNX neural runtime backend powered by Sonos tract.
+/// Backend for ONNX models with Sonos tract. It does not run a model yet (DOC-1201): every generation is
+/// [`LlmError::NotImplemented`].
 #[derive(Clone, Debug)]
 pub struct TractBackend {
     model_path: PathBuf,
@@ -35,18 +35,8 @@ impl LlmBackend for TractBackend {
         &self,
         _system_prompt: &str,
         _user_prompt: &str,
-        schema: &schemars::Schema,
+        _schema: &schemars::Schema,
     ) -> Result<String, LlmError> {
-        let dfa = SchemaDfa::compile(schema)?;
-        let _masker = DfaLogitsMasker::new(dfa);
-
-        if !self.model_path.exists() {
-            return Err(LlmError::ModelNotFound(format!(
-                "Tract ONNX file not found at: {}",
-                self.model_path.display()
-            )));
-        }
-
-        Ok("{}".to_string())
+        Err(LlmError::NotImplemented(self.name()))
     }
 }

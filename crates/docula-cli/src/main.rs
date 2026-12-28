@@ -2,8 +2,9 @@ mod ocr;
 
 use clap::{Parser, Subcommand};
 use docula::ingest::DocumentRouter;
+use docula::llm::LlmError;
 use docula::ocr::ModelStore;
-use docula::pipeline::PipelineConfig;
+use docula::pipeline::{DoculaPipelineError, PipelineConfig};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeDetector;
 use docula::{DoculaConfig, DoculaPipeline, DocumentSource};
@@ -23,7 +24,10 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Extracts structured entities from the first page of a document
+    /// Extracts structured entities from the first page of a document (needs an LLM backend; none is included yet)
+    ///
+    /// This command line has no LLM backend yet (DOC-1201), so after reading the page it ends with an error that
+    /// says how to go on. Nothing is printed on stdout then.
     ///
     /// Only the first page (sheet, slide) is read. The result is JSON on stdout. When a person should check it,
     /// because pages were not read or text was read with doubt, the reasons are on stderr and in the JSON
@@ -144,17 +148,39 @@ async fn handle_extract(
         eprintln!("Warning: {doubt}");
     }
     let source = DocumentSource::from(input);
-    let result = pipeline.process::<GenericDocumentOutput>(&source).await?;
-
-    let json_output = serde_json::to_string_pretty(&result)?;
-    println!("{json_output}");
-    if result.routed_to_triage {
-        eprintln!("This document needs review by a person:");
-        for reason in &result.triage_reasons {
-            eprintln!("- {reason}");
-        }
-    }
+    let result = pipeline
+        .process::<GenericDocumentOutput>(&source)
+        .await
+        .map_err(explain)?;
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    eprint!("{}", review_notice(&result.triage_reasons));
     Ok(())
+}
+
+/// The error for the user of the command line, who cannot pass a backend as the error of the library says.
+fn explain(error: DoculaPipelineError) -> Box<dyn std::error::Error> {
+    match error {
+        DoculaPipelineError::Llm(LlmError::NotConfigured) => NO_BACKEND.into(),
+        other => other.into(),
+    }
+}
+
+const NO_BACKEND: &str =
+    "`docula extract` needs an LLM backend, and this command line has none yet (DOC-1201). \
+Nothing was extracted.
+To go on:
+- In Rust, implement `docula::llm::LlmBackend` for your model and pass it with \
+`DoculaPipeline::builder().with_llm_backend(..)`.
+- For the items and totals of a receipt without a model, use `docula::domains::parse_receipt`.
+- `docula inspect` and `docula codes` work without a backend.";
+
+/// What stderr says about a result that a person should check; empty when there is no reason.
+fn review_notice(reasons: &[String]) -> String {
+    if reasons.is_empty() {
+        return String::new();
+    }
+    let lines: String = reasons.iter().map(|r| format!("- {r}\n")).collect();
+    format!("This document needs review by a person:\n{lines}")
 }
 
 fn handle_inspect(input: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
@@ -208,4 +234,26 @@ fn handle_codes(input: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
 fn load_image_from_path(path: &Path) -> Result<image::RgbaImage, Box<dyn std::error::Error>> {
     let dyn_img = image::open(path)?;
     Ok(dyn_img.to_rgba8())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::nothing_to_check(&[], "")]
+    #[case::two_reasons(&["one", "two"], "This document needs review by a person:\n- one\n- two\n")]
+    fn the_review_notice_lists_the_reasons(#[case] reasons: &[&str], #[case] notice: &str) {
+        let reasons: Vec<_> = reasons.iter().map(ToString::to_string).collect();
+        assert_eq!(review_notice(&reasons), notice);
+    }
+
+    #[rstest]
+    #[case::no_backend(LlmError::NotConfigured, "docula inspect")]
+    #[case::other(LlmError::EgressDenied("remote".to_string()), "Zero data egress: remote")]
+    fn only_the_missing_backend_has_its_own_message(#[case] error: LlmError, #[case] part: &str) {
+        let shown = explain(error.into()).to_string();
+        assert!(shown.contains(part), "{shown}");
+    }
 }

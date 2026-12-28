@@ -14,6 +14,8 @@ local-candle = ["dep:candle-core"]
 local-onnx = []
 remote-ollama = []
 remote-openai = []
+# `MockLlmBackend`, which answers with a given text. For the dev-dependencies of tests only.
+mock = []
 
 [dependencies]
 docula-schema = { path = "../docula-schema" }

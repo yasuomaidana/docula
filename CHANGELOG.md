@@ -49,6 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HoughDeskewFilter` found no direction on a purely black and white page, so a binarized page was never deskewed.
 
 ### Removed (breaking)
+- An extraction that no model answered is now an error. A pipeline without an LLM backend used to return invented values, such as the name "Sample" and the total 100.0; it now fails with the new `LlmError::NotConfigured`. Pass your own backend with `with_llm_backend`. The pipeline can still be built without one, and everything that needs no model still runs.
+- `docula extract` ends with an error that says how to go on and prints nothing on stdout, because the command line has no LLM backend yet (DOC-1201). It used to print invented output.
+- `CandleBackend`, `TractBackend` and `RemoteLlmBackend` return the new `LlmError::NotImplemented` for every generation, until DOC-1201. The first two used to return `{}` or a canned text, the third `LlmError::InferenceFailure`. Removed `CandleBackend::{in_memory, with_canned_response}`. New: `RemoteLlmBackend::endpoint`.
+- `MockLlmBackend` is behind the new feature `mock` of `docula-llm`, for the dev-dependencies of tests. Removed `MockLlmBackend::{new, default, logits_mask_evaluations, tokens_generated_count}`: a mock needs a response, from `with_canned_response` or `with_raw_response`.
 - Removed `HoughDeskewFilter::{with_vote_threshold, with_suppression_radius}` and the fields `vote_threshold` and `suppression_radius`: the new way of finding the tilt has no use for them.
 - Removed `CrnnRecognizer` and `NeuralOcrEngine` from `docula-ocr`: they returned text registered beforehand, not text read from the image. Use `NativeOcrEngine`, or `MockOcrEngine` in tests.
 - A pipeline without an OCR engine now fails with `OcrError::NotConfigured` on a page without a text layer. It used to continue with no text. Pass an engine with `with_ocr_engine`.

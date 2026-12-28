@@ -61,7 +61,7 @@ fn the_builder_refuses_a_remote_backend_under_zero_egress(
 #[test]
 fn a_local_backend_is_never_refused() {
     let pipeline = DoculaPipeline::builder()
-        .with_llm_backend(Arc::new(MockLlmBackend::new()))
+        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response("{}")))
         .try_build();
     assert!(pipeline.is_ok());
 }
@@ -74,7 +74,7 @@ async fn a_remote_backend_has_no_http_client_yet(remote: Arc<RemoteLlmBackend>) 
         .generate_constrained("system", "user", &schema)
         .await
         .unwrap_err();
-    assert!(matches!(err, LlmError::InferenceFailure(m) if m.contains("DOC-1201")));
+    assert!(matches!(err, LlmError::NotImplemented("remote-ollama")));
 }
 
 const IBAN: &str = "ES1234567890123456789012";
@@ -253,9 +253,7 @@ async fn the_pipeline_setting_alone_decides_even_through_the_unchecked_build(
         .unwrap_err();
     match err {
         DoculaPipelineError::Llm(LlmError::EgressDenied(_)) => assert!(zero_data_egress),
-        DoculaPipelineError::Llm(LlmError::InferenceFailure(why)) => {
-            assert!(!zero_data_egress && why.contains("DOC-1201"), "{why}");
-        }
+        DoculaPipelineError::Llm(LlmError::NotImplemented(_)) => assert!(!zero_data_egress),
         other => panic!("unexpected error: {other}"),
     }
 }

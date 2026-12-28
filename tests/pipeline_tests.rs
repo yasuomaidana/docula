@@ -1,5 +1,6 @@
-use docula::llm::{CandleBackend, LlmBackend, MockLlmBackend, TractBackend};
+use docula::llm::{CandleBackend, LlmBackend, LlmError, MockLlmBackend, TractBackend};
 use docula::ocr::MockOcrEngine;
+use docula::pipeline::DoculaPipelineError;
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeType;
 use docula::{DoculaPipeline, DocumentSource, OfficeFormat, PipelineConfig, SpreadsheetSubtype};
@@ -305,10 +306,12 @@ async fn an_extraction_without_a_backend_is_an_error_and_not_a_value(
     let error = pipeline
         .process::<NamedTotal>(&sheet)
         .await
-        .expect_err("nothing read these values")
-        .to_string();
-    assert!(error.contains("No LLM backend is configured"), "{error}");
-    assert!(error.contains("with_llm_backend"), "{error}");
+        .expect_err("nothing read these values");
+    let is_own_variant = matches!(&error, DoculaPipelineError::Llm(LlmError::NotConfigured));
+    assert!(is_own_variant, "{error}");
+    let shown = error.to_string();
+    assert!(shown.contains("No LLM backend is configured"), "{shown}");
+    assert!(shown.contains("with_llm_backend"), "{shown}");
 }
 
 #[rstest]
@@ -324,9 +327,12 @@ async fn a_backend_without_inference_is_an_error_and_not_a_value(
         .build()
         .process::<NamedTotal>(&sheet)
         .await
-        .expect_err("nothing read these values")
-        .to_string();
-    assert!(error.contains("not implemented yet"), "{error}");
+        .expect_err("nothing read these values");
+    let is_own_variant = matches!(
+        &error,
+        DoculaPipelineError::Llm(LlmError::NotImplemented(_))
+    );
+    assert!(is_own_variant, "{error}");
 }
 
 #[rstest]

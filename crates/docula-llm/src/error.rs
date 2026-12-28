@@ -8,6 +8,18 @@ pub enum LlmError {
     #[error("Schema error: {0}")]
     Schema(#[from] SchemaError),
 
+    /// An extraction needed a model but no backend was chosen.
+    #[error(
+        "No LLM backend is configured, and an extraction needs a model. Pass your own `LlmBackend` to the pipeline with `with_llm_backend`; docula has no backend with real inference yet (DOC-1201)"
+    )]
+    NotConfigured,
+
+    /// The named backend cannot run a model yet, so it has no answer.
+    #[error(
+        "Backend `{0}`: inference is not implemented yet (DOC-1201). Pass your own `LlmBackend` instead"
+    )]
+    NotImplemented(&'static str),
+
     /// Model inference or generation failure.
     #[error("Neural inference failure: {0}")]
     InferenceFailure(String),

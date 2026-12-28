@@ -101,7 +101,12 @@ pub trait LlmBackend: Send + Sync {
 }
 ```
 
-### 4.1 Implementation: `CandleBackend`
+**Status:** no backend of `docula` runs a model yet (DOC-1201, [Module 22](22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md)).
+`generate_constrained` of `CandleBackend`, `TractBackend` and `RemoteLlmBackend` returns `LlmError::NotImplemented`. A
+pipeline without a backend can be built, and returns `LlmError::NotConfigured` when it has to extract something. Implement
+the trait for your own model until then. `MockLlmBackend` (feature `mock`) answers with a given text, for tests.
+
+### 4.1 Scaffold: `CandleBackend`
 
 ```rust
 use docula_llm::{CandleBackend, LlmBackend};
@@ -110,7 +115,7 @@ let backend = CandleBackend::new("models/model.gguf");
 assert_eq!(backend.name(), "candle-pure-rust-gguf");
 ```
 
-### 4.2 Implementation: `TractBackend`
+### 4.2 Scaffold: `TractBackend`
 
 ```rust
 use docula_llm::{TractBackend, LlmBackend};
