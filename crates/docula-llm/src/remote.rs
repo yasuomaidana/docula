@@ -78,6 +78,11 @@ impl LlmBackend for RemoteLlmBackend {
         true
     }
 
+    /// To be removed with the HTTP client (DOC-1201).
+    fn check_ready(&self) -> Result<(), LlmError> {
+        Err(LlmError::NotImplemented(self.name()))
+    }
+
     async fn generate_constrained(
         &self,
         _system_prompt: &str,

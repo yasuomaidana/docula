@@ -78,11 +78,11 @@ impl DoculaPipelineBuilder {
         self
     }
 
-    /// Like [`DoculaPipelineBuilder::build`], but refuses a remote LLM backend while
+    /// Like [`DoculaPipelineBuilder::build`], but refuses an LLM backend that cannot run, and a remote one while
     /// `zero_data_egress` is set.
     ///
     /// # Errors
-    /// Returns [`DoculaPipelineError::Llm`] with `EgressDenied` for a remote backend under zero egress.
+    /// Returns [`DoculaPipelineError::Llm`] with the error of [`PipelineConfig::check_backend`].
     pub fn try_build(self) -> Result<DoculaPipeline, super::DoculaPipelineError> {
         if let Some(backend) = &self.llm_backend {
             self.config.check_backend(backend.as_ref())?;

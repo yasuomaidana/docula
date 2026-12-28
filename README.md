@@ -2,7 +2,7 @@
 
 Sovereign document intelligence in Rust: turn PDFs, scans, photos and office files into strongly typed, validated Rust structs.
 
-You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has a local LLM fill in only what that schema allows. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
+You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has the model you supply fill in only what that schema allows; `docula` has no model backend of its own yet. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
 
 Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
@@ -22,7 +22,7 @@ flowchart LR
     S1 --> S2
     subgraph S2["Step 2: extract the data"]
         direction TB
-        Schema["schema: JSON Schema to DFA"] --> LLM["llm: candle / tract with logits masking"]
+        Schema["schema: JSON Schema to DFA"] --> LLM["llm: your LlmBackend (candle / tract planned)"]
         RAG["rag: retrieve relevant chunks"] --> LLM
         LLM --> Valid["serde + DocuValidate"]
     end

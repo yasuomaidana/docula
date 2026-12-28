@@ -9,6 +9,7 @@ use docula::pipeline::{DoculaPipelineError, ExemplarSanitizer};
 use docula::{BoundingBox, DoculaPipeline, PipelineConfig, SpatialSpan};
 use rstest::{fixture, rstest};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod common;
 use common::{Doc, page, png};
@@ -23,12 +24,41 @@ fn only_the_remote_kinds_are_remote(#[case] kind: LlmBackendKind, #[case] remote
     assert_eq!(kind.is_remote(), remote);
 }
 
+/// A remote backend that could run, unlike [`RemoteLlmBackend`], and counts how often it was asked.
+#[derive(Default)]
+struct WorkingRemote {
+    asked: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl LlmBackend for WorkingRemote {
+    fn name(&self) -> &'static str {
+        "working-remote"
+    }
+
+    fn is_remote(&self) -> bool {
+        true
+    }
+
+    async fn generate_constrained(
+        &self,
+        _system_prompt: &str,
+        _user_prompt: &str,
+        _schema: &schemars::Schema,
+    ) -> Result<String, LlmError> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(r#"{"vendor":"canned"}"#.to_string())
+    }
+}
+
 #[fixture]
-fn remote() -> Arc<RemoteLlmBackend> {
-    Arc::new(
-        RemoteLlmBackend::new(LlmBackendKind::RemoteOllama, "http://ollama.example:11434")
-            .expect("a remote kind"),
-    )
+fn remote() -> Arc<WorkingRemote> {
+    Arc::default()
+}
+
+fn scaffold() -> RemoteLlmBackend {
+    RemoteLlmBackend::new(LlmBackendKind::RemoteOllama, "http://ollama.example:11434")
+        .expect("a remote kind")
 }
 
 fn config(zero_data_egress: bool) -> PipelineConfig {
@@ -52,7 +82,7 @@ fn the_builder_refuses_a_remote_backend_under_zero_egress(
     match result {
         Ok(_) => assert!(built),
         Err(DoculaPipelineError::Llm(LlmError::EgressDenied(why))) => {
-            assert!(!built && why.contains("remote-ollama"), "{why}");
+            assert!(!built && why.contains("working-remote"), "{why}");
         }
         Err(other) => panic!("unexpected error: {other}"),
     }
@@ -66,11 +96,31 @@ fn a_local_backend_is_never_refused() {
     assert!(pipeline.is_ok());
 }
 
+/// Whoever is told first that egress is denied switches the protection off, and gains nothing.
 #[rstest]
+#[case::zero_egress(true)]
+#[case::egress_allowed(false)]
+fn a_remote_backend_that_cannot_run_says_so_before_egress_is_denied(
+    #[case] zero_data_egress: bool,
+) {
+    let built = DoculaPipeline::builder()
+        .with_config(config(zero_data_egress))
+        .with_llm_backend(Arc::new(scaffold()))
+        .try_build();
+    let error = built.map(|_| ()).expect_err("it cannot run");
+    assert!(
+        matches!(
+            error,
+            DoculaPipelineError::Llm(LlmError::NotImplemented("remote-ollama"))
+        ),
+        "{error}"
+    );
+}
+
 #[tokio::test]
-async fn a_remote_backend_has_no_http_client_yet(remote: Arc<RemoteLlmBackend>) {
+async fn a_remote_backend_has_no_http_client_yet() {
     let schema = schemars::schema_for!(Doc);
-    let err = remote
+    let err = scaffold()
         .generate_constrained("system", "user", &schema)
         .await
         .unwrap_err();
@@ -239,23 +289,21 @@ fn a_remote_backend_cannot_be_built_from_a_local_kind(#[case] kind: LlmBackendKi
 #[tokio::test]
 async fn the_pipeline_setting_alone_decides_even_through_the_unchecked_build(
     #[case] zero_data_egress: bool,
-    remote: Arc<RemoteLlmBackend>,
+    remote: Arc<WorkingRemote>,
 ) {
     let pipeline = DoculaPipeline::builder()
         .with_config(config(zero_data_egress))
         .with_ocr_engine(Arc::new(MockOcrEngine::new()))
-        .with_llm_backend(remote)
+        .with_llm_backend(remote.clone())
         .build();
-    let err = pipeline
-        .process::<Doc>(&png(&page()))
-        .await
-        .map(|_| ())
-        .unwrap_err();
-    match err {
-        DoculaPipelineError::Llm(LlmError::EgressDenied(_)) => assert!(zero_data_egress),
-        DoculaPipelineError::Llm(LlmError::NotImplemented(_)) => assert!(!zero_data_egress),
-        other => panic!("unexpected error: {other}"),
+    let result = pipeline.process::<Doc>(&png(&page())).await;
+    match result {
+        Err(DoculaPipelineError::Llm(LlmError::EgressDenied(_))) => assert!(zero_data_egress),
+        Ok(_) => assert!(!zero_data_egress),
+        Err(other) => panic!("unexpected error: {other}"),
     }
+    let asked = remote.asked.load(Ordering::SeqCst);
+    assert_eq!(asked, usize::from(!zero_data_egress));
 }
 
 #[rstest]

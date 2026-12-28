@@ -59,7 +59,7 @@ async fn queued_item() -> TriageItem {
     let pipeline = DoculaPipeline::builder()
         .with_config(PipelineConfig {
             qr_code_action: OpticalCodeAction::Censor,
-            max_repair_attempts: 1,
+            max_repair_attempts: 0,
             ..PipelineConfig::default()
         })
         .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(ocr_spans())))
@@ -274,7 +274,7 @@ async fn a_poisoned_one_off_is_never_retrieved_but_the_recurring_layout_is() {
     let pipeline = DoculaPipeline::builder()
         .with_config(PipelineConfig {
             exemplar_directory: Some(examples.path().to_path_buf()),
-            max_repair_attempts: 1,
+            max_repair_attempts: 0,
             ..PipelineConfig::default()
         })
         .with_ocr_engine(clear_text("Invoice"))

@@ -1523,6 +1523,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "docula",
+ "docula-llm",
  "image",
  "lopdf",
  "pdf_oxide",

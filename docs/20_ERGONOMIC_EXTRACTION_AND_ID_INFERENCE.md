@@ -112,4 +112,4 @@ The inference strategy is encapsulated within [`docula_core::DocumentSource`](..
 - **Definition of Done (DoD)**:
   - Both use cases are verified by automated integration tests ([`tests/ergonomic_pipeline_tests.rs`](../tests/ergonomic_pipeline_tests.rs)).
   - Unit tests verify deterministic hash consistency, path stem isolation, and batch handling in [`crates/docula-core/src/source.rs`](../crates/docula-core/src/source.rs#L270).
-  - CLI consumer in [`crates/docula-cli/src/main.rs`](../crates/docula-cli/src/main.rs#L113) now leverages `pipeline.process::<GenericDocumentOutput>`, eliminating hardcoded `"cli-doc"` placeholders.
+  - CLI consumer in [`crates/docula-cli/src/extract.rs`](../crates/docula-cli/src/extract.rs) now leverages `pipeline.process::<GenericDocumentOutput>`, eliminating hardcoded `"cli-doc"` placeholders.

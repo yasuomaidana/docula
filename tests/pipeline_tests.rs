@@ -1,7 +1,10 @@
-use docula::llm::{CandleBackend, LlmBackend, LlmError, MockLlmBackend, TractBackend};
+use docula::llm::{
+    CandleBackend, LlmBackend, LlmBackendKind, LlmError, MockLlmBackend, RemoteLlmBackend,
+    TractBackend,
+};
 use docula::ocr::MockOcrEngine;
 use docula::pipeline::DoculaPipelineError;
-use docula::schema::{DocuValidate, ValidationError};
+use docula::schema::{DocuValidate, ValidationError, ValidationMode};
 use docula::vision_codes::OpticalCodeType;
 use docula::{DoculaPipeline, DocumentSource, OfficeFormat, PipelineConfig, SpreadsheetSubtype};
 use image::{ImageEncoder, Rgba, RgbaImage};
@@ -113,7 +116,7 @@ async fn test_pipeline_end_to_end_mock_success(create_test_image_source: Documen
     assert!(result.confidence >= 0.85);
     assert!(!result.routed_to_triage);
     assert!(result.triage_reasons.is_empty());
-    assert_eq!(result.repair_attempts, 1);
+    assert_eq!(result.repair_attempts, 0);
 }
 
 #[rstest]
@@ -142,8 +145,8 @@ async fn test_pipeline_self_repair_and_triage_on_failure(create_test_image_sourc
         .await
         .expect("pipeline must succeed and route to triage");
 
-    // Must have exhausted max repair attempts (3)
-    assert_eq!(result.repair_attempts, 3);
+    // The default allows two repairs after the first answer
+    assert_eq!(result.repair_attempts, 2);
     assert!(result.data.is_none());
     assert!(result.routed_to_triage);
     assert_eq!(pipeline.triage_queue().pending_count(), 1);
@@ -284,12 +287,15 @@ fn sheet() -> DocumentSource {
 /// A file that is there, so that a missing model cannot be the reason for an error.
 const EXISTING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
 
-fn without_attempts() -> DoculaPipeline {
-    let config = PipelineConfig {
-        max_repair_attempts: 0,
+fn repairs(max_repair_attempts: usize) -> PipelineConfig {
+    PipelineConfig {
+        max_repair_attempts,
         ..PipelineConfig::default()
-    };
-    DoculaPipeline::builder().with_config(config).build()
+    }
+}
+
+fn without_repairs() -> DoculaPipeline {
+    DoculaPipeline::builder().with_config(repairs(0)).build()
 }
 
 #[rstest]
@@ -297,7 +303,7 @@ fn without_attempts() -> DoculaPipeline {
 #[case::default(DoculaPipeline::default())]
 #[case::built(DoculaPipeline::builder().build())]
 #[case::try_built(DoculaPipeline::builder().try_build().expect("a pipeline without a backend"))]
-#[case::without_attempts(without_attempts())]
+#[case::without_repairs(without_repairs())]
 #[tokio::test]
 async fn an_extraction_without_a_backend_is_an_error_and_not_a_value(
     #[case] pipeline: DoculaPipeline,
@@ -317,12 +323,18 @@ async fn an_extraction_without_a_backend_is_an_error_and_not_a_value(
 #[rstest]
 #[case::candle(Arc::new(CandleBackend::new(EXISTING)))]
 #[case::tract(Arc::new(TractBackend::new(EXISTING)))]
+#[case::remote_under_zero_egress(Arc::new(RemoteLlmBackend::new(
+    LlmBackendKind::RemoteOllama,
+    "http://ollama.example:11434",
+).expect("a remote kind")))]
 #[tokio::test]
 async fn a_backend_without_inference_is_an_error_and_not_a_value(
     #[case] backend: Arc<dyn LlmBackend>,
+    #[values(0, 2)] max_repair_attempts: usize,
     sheet: DocumentSource,
 ) {
     let error = DoculaPipeline::builder()
+        .with_config(repairs(max_repair_attempts))
         .with_llm_backend(backend)
         .build()
         .process::<NamedTotal>(&sheet)
@@ -346,3 +358,38 @@ fn pages_are_rendered_and_split_without_a_backend(
     let photo = pipeline.segment_multi_document_source(&create_test_image_source, None);
     assert!(photo.is_ok());
 }
+
+/// The model is asked once, and then once more for each repair that is allowed and needed.
+#[rstest]
+#[case::good_answer_no_repairs(repairs(0), GOOD, 0)]
+#[case::good_answer_repairs_not_needed(repairs(5), GOOD, 0)]
+#[case::bad_answer_no_repairs(repairs(0), BAD, 0)]
+#[case::bad_answer_one_repair(repairs(1), BAD, 1)]
+#[case::bad_answer_default(PipelineConfig::default(), BAD, 2)]
+#[tokio::test]
+async fn the_model_is_asked_once_and_again_for_each_repair(
+    #[case] config: PipelineConfig,
+    #[case] answer: &str,
+    #[case] expected_repairs: usize,
+    #[values(ValidationMode::Strict, ValidationMode::Permissive)] validation_mode: ValidationMode,
+    sheet: DocumentSource,
+) {
+    let backend = MockLlmBackend::with_raw_response(answer);
+    let result = DoculaPipeline::builder()
+        .with_config(PipelineConfig {
+            validation_mode,
+            ..config
+        })
+        .with_llm_backend(Arc::new(backend.clone()))
+        .build()
+        .process::<NamedTotal>(&sheet)
+        .await
+        .expect("an answer, good or bad");
+    assert_eq!(backend.prompts().len(), expected_repairs + 1);
+    assert_eq!(result.repair_attempts, expected_repairs);
+    assert_eq!(result.raw_json, answer);
+    assert_eq!(result.data.is_some(), answer == GOOD);
+}
+
+const GOOD: &str = r#"{"name":"Acme","total":72.5}"#;
+const BAD: &str = "not JSON";

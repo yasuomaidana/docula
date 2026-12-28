@@ -11,6 +11,10 @@ macro_rules! backend_without_inference {
                 $name
             }
 
+            fn check_ready(&self) -> Result<(), $crate::LlmError> {
+                Err($crate::LlmError::NotImplemented($name))
+            }
+
             async fn generate_constrained(
                 &self,
                 _system_prompt: &str,

@@ -20,6 +20,8 @@ async fn a_backend_without_inference_returns_an_error(
     #[case] backend: impl LlmBackend,
     #[case] name: &str,
 ) {
+    let not_ready = backend.check_ready().expect_err("it cannot run");
+    assert!(matches!(not_ready, LlmError::NotImplemented(n) if n == name));
     let schema = schemars::json_schema!({"type": "object"});
     let error = backend
         .generate_constrained("System", "User", &schema)

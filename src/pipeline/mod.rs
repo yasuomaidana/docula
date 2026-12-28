@@ -56,6 +56,7 @@ pub struct ExtractionResult<T> {
     /// Crops of the codes tagged `@mask`, whose payload is not read.
     pub masked_code_regions: Vec<ImageCrop>,
     pub formatted_text: String,
+    /// How often the model was asked to repair its answer: 0 when the first one was valid or no repair is allowed.
     pub repair_attempts: usize,
     pub routed_to_triage: bool,
     pub triage_reasons: Vec<String>,
@@ -376,11 +377,12 @@ impl DoculaPipeline {
         let mut final_json = String::new();
         let mut last_parsed: Option<T> = None;
         let mut domain_errors = Vec::new();
-        let mut attempts = 0;
+        let mut repairs = 0;
         let mut strict_passed = false;
 
-        for step in 0..self.config.max_repair_attempts {
-            attempts = step + 1;
+        // The first question is not a repair, so it is asked whatever the setting says.
+        for step in 0..=self.config.max_repair_attempts {
+            repairs = step;
             let generated = backend
                 .generate_constrained(system_prompt, &user_prompt, schema)
                 .await?;
@@ -438,6 +440,6 @@ impl DoculaPipeline {
             ValidationMode::Soft | ValidationMode::Permissive => last_parsed,
         };
 
-        Ok((outcome, final_data, final_json, attempts, domain_errors))
+        Ok((outcome, final_data, final_json, repairs, domain_errors))
     }
 }

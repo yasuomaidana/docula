@@ -24,10 +24,6 @@ pub enum LlmError {
     #[error("Neural inference failure: {0}")]
     InferenceFailure(String),
 
-    /// Model weights or session not found.
-    #[error("Model not found: {0}")]
-    ModelNotFound(String),
-
     /// Maximum context window exceeded.
     #[error("Context window exceeded (max: {max}, actual: {actual})")]
     ContextWindowExceeded {
