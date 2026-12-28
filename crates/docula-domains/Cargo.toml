@@ -1,16 +1,21 @@
 [package]
 name = "docula-domains"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Standard domain vertical schemas, DocuValidate rules, extensible macros, and optical code adapters for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["invoice", "receipt", "document", "schema", "validation"]
+categories = ["text-processing"]
+# The tests read fixtures of the repository, which a package does not have.
+exclude = ["/tests"]
 
 [dependencies]
-docula-core = { path = "../docula-core", optional = true }
-docula-schema = { path = "../docula-schema" }
-docula-vision-codes = { path = "../docula-vision-codes", optional = true }
+docula-core = { workspace = true, optional = true }
+docula-schema = { workspace = true }
+docula-vision-codes = { workspace = true, optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = "1.0"
@@ -30,6 +35,6 @@ vision-codes = ["dep:docula-vision-codes"]
 full = ["invoice", "bank", "receipt", "logistics", "line-items", "vision-codes"]
 
 [dev-dependencies]
-docula-core = { path = "../docula-core" }
+docula-core = { workspace = true }
 rstest = "0.28.0"
 serde_json = "1.0"
