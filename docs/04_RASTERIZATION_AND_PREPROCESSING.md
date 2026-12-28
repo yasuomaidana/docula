@@ -111,12 +111,12 @@ wide. The OCR engine reads tilted pages by itself (docs/05), so these pages are 
 | Level page with four or five columns, each a step lower than the last | Can be turned by 0.3 to 1.3 degrees (4 of 34) |
 | Tilted page with a slanted stamp and up to a dozen short lines | Often **turned to the stamp** (62 of 145). An invoice with a stamp is levelled |
 | Tilted page with a few words or short lines | Often stays; a tilt below a degree can be taken for level |
-| Tilted page with faint print | Levelled like dark print when the page is clean; on photographs about half of the pages with print 40 to 60 grey levels from the paper stay; see below |
-| Level page with faint print on a table with strong stripes | Nearly always stays; can be **turned to the stripes** when they lean by a degree or two (1 of 151) |
+| Tilted page with faint print | Levelled less often than dark print: about three in four clean pages, about half of the photographed ones; the others stay. See below |
+| Page on a table with stripes | Tilted: most with dark print are levelled, most with faint print stay, and 50 of 723 were **turned to the stripes** or another wrong angle. Level: 24 of 898 were turned. See below |
 | Blank sheet, also with grain, shadow and creases | Stays |
 | Print of 5 pt at 150 dpi, soft or noisy | Can stay |
 | Photograph of crumpled paper (`receipt-v2.png`, `receipt-v3.png`) | Stays |
-| Photograph or drawing without text | Nearly always stays. 59 of 60 wallpapers used to choose the limits did, one with soft parallel stripes was **turned** to them by 10 degrees; all of 123 others stayed |
+| Photograph or drawing without text | Nearly always stays: 182 of 183 did, one was **turned** by 10 degrees |
 | Tilted chart without text | Levelled, or stays, or is **turned to its curves** when many of them run parallel |
 
 Near 45 degrees rows and columns cannot be told apart. Except for the fixtures and the photographs these pages were
@@ -132,27 +132,40 @@ little print this contrast is that of the grain of the paper or of the stripes o
 direction only when it shows both in the rows and in the columns, by 2 % against 2 degrees to either side: print does that,
 stripes line up in one direction only.
 
-Generated pages that were not used to choose these numbers, tilted by 0.4 to 39.7 degrees; right or within 0.35 degrees,
-before and now. "Photographed" pages have fading that differs over the page, uneven light, a shadow, grain, noise and JPEG
-traces, and most lie on a dark or a bright table; the grey levels are those of the least faded print in the best light.
+The tables show generated pages that were not used to choose these numbers, tilted by 0.4 to 39.7 degrees: how many are right
+or within 0.35 degrees, with the former fixed thresholds and now. "Photographed" pages have fading that differs over the
+page, uneven light, a shadow, grain, noise and JPEG traces, and most lie on a dark or a bright table; the grey levels are
+those of the least faded print in the best light.
 
 | Grey levels between print and paper | Clean page | Photographed page |
 |---|---|---|
-| 180 (dark) | 118, now 127 of 129 | 39, now 65 of 69 |
-| 80 | 9, now 121 of 122 | 2, now 63 of 73 |
-| 60 | 0, now 115 of 120 | 0, now 38 of 62 |
-| 50 | 0, now 149 of 156 | 0, now 45 of 80 |
-| 40 | 0, now 131 of 135 | 0, now 30 of 65 |
-| 30 | 0, now 136 of 151 | 0, now 17 of 57 |
+| 80 | 6, now 22 of 25 | 0, now 70 of 96 |
+| 60 | 0, now 9 of 18 | 0, now 55 of 76 |
+| 50 | 0, now 18 of 27 | 0, now 40 of 71 |
+| 40 | 0, now 29 of 37 | 0, now 31 of 76 |
+| 30 | 0, now 15 of 18 | 0, now 14 of 67 |
 
-Of the photographed ones that are not right one is turned wrongly, the others stay as they are. Another threshold would find
-few of them: on the pages used for choosing, the best of seven thresholds for each page levelled 148 of 209 with print 40 to
-60 levels from the paper, the rule 128. On a table with strong stripes the filter can follow the stripes: 9 of 62 tilted
-pages end at a wrong angle.
+None of these pages is turned to a wrong angle; the others stay as they are. Of the clean ones 30 of 35 receipts are
+levelled; 22 of the 32 that stay are letters and other running text, which hardly shows in its columns. Most of these would
+be levelled if the second search did not ask for both directions, but then it would follow stripes. A second set, made by
+another generator:
 
-Of 941 level pages of 28 kinds, most of them faint and photographed, 2 are turned that used to stay: a form on a table whose
-stripes lean by 1.1 degrees, and a delivery note with a slanted label. Such a label beside one to three short lines turns
-faint level pages (7 of 99) as it turns dark ones.
+| Tilted page | Levelled | Turned wrongly |
+|---|---|---|
+| Dark or coloured print; scanned, on a plain or a wooden table | 179, now 191 of 198 | 0, now 0 |
+| Faint print, the same | 7, now 167 of 198 | 0, now 2 |
+| Dark or coloured print on a striped table | 289, now 327 of 391 | 22, now 23 |
+| Faint print on a striped table | 6, now 95 of 332 | 26, now 27 |
+
+Level pages of this set: on striped tables 24 of 898 are turned (20 before), elsewhere 2 of 486 (none before), both faint, by
+0.3 and 0.5 degrees. Of 1208 level pages of the first set 3 are turned (none before): two faint ones with a slanted label
+and a short faint receipt by 0.4 degrees.
+
+**Known limit: a table with strong stripes.** Stripes whose edges are as strong as those of dark print are found by the first
+search. When the print is fainter than they are, the page is turned to the stripes. The first search cannot ask for both
+directions as the second does: ruled lines, tables and small type also show in their rows only, and such pages would no
+longer be levelled. How strong the one direction is does not tell them apart either (ruled pages up to 12 times, stripes 3 to
+5 times).
 
 ### 3.3 Binarization (`oxipix`)
 
