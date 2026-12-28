@@ -1,6 +1,5 @@
-use crate::backend::LlmBackend;
 use crate::error::LlmError;
-use async_trait::async_trait;
+use crate::scaffold::backend_without_inference;
 use std::path::{Path, PathBuf};
 
 /// Backend for GGUF / Safetensors models with Hugging Face Candle. It does not run a model yet (DOC-1201):
@@ -39,18 +38,4 @@ impl CandleBackend {
     }
 }
 
-#[async_trait]
-impl LlmBackend for CandleBackend {
-    fn name(&self) -> &'static str {
-        "candle-pure-rust-gguf"
-    }
-
-    async fn generate_constrained(
-        &self,
-        _system_prompt: &str,
-        _user_prompt: &str,
-        _schema: &schemars::Schema,
-    ) -> Result<String, LlmError> {
-        Err(LlmError::NotImplemented(self.name()))
-    }
-}
+backend_without_inference!(CandleBackend, "candle-pure-rust-gguf");

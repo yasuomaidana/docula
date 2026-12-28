@@ -1,10 +1,8 @@
-use crate::backend::LlmBackend;
-use crate::error::LlmError;
-use async_trait::async_trait;
+use crate::scaffold::backend_without_inference;
 use std::path::{Path, PathBuf};
 
 /// Backend for ONNX models with Sonos tract. It does not run a model yet (DOC-1201): every generation is
-/// [`LlmError::NotImplemented`].
+/// [`LlmError::NotImplemented`](crate::LlmError::NotImplemented).
 #[derive(Clone, Debug)]
 pub struct TractBackend {
     model_path: PathBuf,
@@ -25,18 +23,4 @@ impl TractBackend {
     }
 }
 
-#[async_trait]
-impl LlmBackend for TractBackend {
-    fn name(&self) -> &'static str {
-        "tract-onnx-pure-rust"
-    }
-
-    async fn generate_constrained(
-        &self,
-        _system_prompt: &str,
-        _user_prompt: &str,
-        _schema: &schemars::Schema,
-    ) -> Result<String, LlmError> {
-        Err(LlmError::NotImplemented(self.name()))
-    }
-}
+backend_without_inference!(TractBackend, "tract-onnx-pure-rust");

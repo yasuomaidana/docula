@@ -16,6 +16,7 @@ pub mod error;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod remote;
+mod scaffold;
 pub mod tract;
 
 pub use backend::LlmBackend;
