@@ -13,6 +13,16 @@ pub trait LlmBackend: Send + Sync {
         false
     }
 
+    /// Whether the backend could run now. The pipeline asks this before it checks whether data may leave, so that
+    /// nobody switches `zero_data_egress` off for a backend that cannot run anyway. Therefore it must not send
+    /// anything, not even to find out whether a server answers.
+    ///
+    /// # Errors
+    /// The reason why no generation can succeed, such as [`LlmError::NotImplemented`].
+    fn check_ready(&self) -> Result<(), LlmError> {
+        Ok(())
+    }
+
     /// Executes autoregressive token generation constrained by a compiled JSON Schema grammar.
     async fn generate_constrained(
         &self,

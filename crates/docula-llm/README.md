@@ -1,14 +1,26 @@
 # docula-llm
 
-Local, embedded and remote LLM backends behind one `LlmBackend` trait, with `candle` and `tract` as the pure-Rust targets; `MockLlmBackend` returns canned JSON for tests. (`oxillama` and `oxibonsai` were removed in DOCULA-46.)
+One trait, `LlmBackend`, for the model that fills in the fields of a document, and scaffolds of local (`candle`, `tract`) and remote backends. (`oxillama` and `oxibonsai` were removed in DOCULA-46.)
 
 ## Status
 
-`CandleBackend` and `TractBackend` compile the schema DFA and check model paths, but do not run inference yet: they return a canned response (when set) or `{}`. Real backends are specified as DOC-1201 in docs/22.
+No backend here runs a model yet. `CandleBackend`, `TractBackend` and `RemoteLlmBackend` return
+`LlmError::NotImplemented`; real inference is specified as DOC-1201 in docs/22. Until then, implement `LlmBackend` for
+your own model. A pipeline without a backend returns `LlmError::NotConfigured` when it has to extract something.
+
+## Tests
+
+`MockLlmBackend` answers with the text it was made with and reads nothing. It is behind the feature `mock`, which no other
+feature turns on. Turn it on for your tests only:
+
+```toml
+[dev-dependencies]
+docula-llm = { version = "0.1", features = ["mock"] }
+```
 
 ## Key types
 
-`LlmBackend`, `CandleBackend`, `TractBackend`, `MockLlmBackend`, `LlmError`
+`LlmBackend`, `CandleBackend`, `TractBackend`, `RemoteLlmBackend`, `LlmError`, `MockLlmBackend` (feature `mock`)
 
 ## Specification
 

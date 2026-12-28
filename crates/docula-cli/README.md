@@ -11,7 +11,8 @@ cargo run -p docula-cli -- inspect --input invoice.pdf
 cargo run -p docula-cli -- codes   --input invoice.png
 ```
 
-- `extract` runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON on stdout. It reads the **first page**
+- `extract` **ends with an error for now**: it needs an LLM backend and this command line has none yet (DOC-1201). The
+  message says how to go on. It comes before the file is read or OCR models are needed, and nothing is printed on stdout. With a backend it runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON on stdout. It reads the **first page**
   (slide, sheet) only. When a person should check the result, for example because there are more pages or text was read with
   doubt, it says so on stderr with the reasons; the exit code is still 0.
 - `ocr-models download` and `ocr-models verify` fetch and check the OCR models that `extract` needs for scanned pages.
