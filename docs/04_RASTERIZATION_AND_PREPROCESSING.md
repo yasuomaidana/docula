@@ -161,7 +161,8 @@ Level pages of this set: on striped tables 24 of 898 are turned (20 before), els
 0.3 and 0.5 degrees. Of 1208 level pages of the first set 3 are turned (none before): two faint ones with a slanted label
 and a short faint receipt by 0.4 degrees.
 
-**Known limit: a table with strong stripes.** Stripes whose edges are as strong as those of dark print are found by the first
+**Known limit: a table with strong stripes (DOCULA-82).** All 50 tilted pages that were turned wrongly lay on strong
+stripes. Of the tilted pages with faint print, 60 of 106 were levelled on weak stripes and 35 of 226 on strong ones. Stripes whose edges are as strong as those of dark print are found by the first
 search. When the print is fainter than they are, the page is turned to the stripes. The first search cannot ask for both
 directions as the second does: ruled lines, tables and small type also show in their rows only, and such pages would no
 longer be levelled. How strong the one direction is does not tell them apart either (ruled pages up to 12 times, stripes 3 to

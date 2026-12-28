@@ -368,8 +368,9 @@ fn faint_print_on_a_striped_table_is_not_turned_to_the_stripes(
     );
 }
 
-/// A known limit, not a wish: stripes with edges as strong as those of dark print are found by the first search. It cannot
-/// tell them from ruled lines, which also show in one direction only. A filter that can may change this test.
+/// A known limit (DOCULA-82), not a wish: stripes with edges as strong as those of dark print are found by the first
+/// search. It cannot tell them from ruled lines, which also show in one direction only. A filter that can may change
+/// this test.
 #[rstest]
 #[case::level(0.0, 1.5)]
 #[case::tilted(-6.0, 1.5)]
