@@ -4,7 +4,7 @@
 //! hundred times the amount.
 
 use super::amount_text::{
-    currency_at_start, currency_before, ends_in_price, is_code, is_digit, is_digits,
+    currency_at_start, currency_before, ends_in_price, ends_open, is_code, is_digit, is_digits,
     is_label_of_price, is_separator, is_whole_amount, may_follow_amount, printed_cents,
     split_first_number, split_last_number, whole_number, without_currency_behind,
 };
@@ -42,8 +42,8 @@ pub struct JoinedSpan {
 /// its span, or when another whole amount ends where the first part ends: small digits there can be a footnote. A footnote
 /// of two digits behind a single whole amount ("$25" with a raised "12") cannot be told from cents.
 ///
-/// Digits with a blank between them are never joined. They are marked if the second ones look like cents, and are two
-/// numbers otherwise: a quantity and a smaller price, or a date and a time.
+/// Digits with a blank between them are never joined. They are marked if the second ones look like cents or a decimal
+/// separator is printed at the blank, and are two numbers otherwise: a quantity and a smaller price, or a date and a time.
 ///
 /// The spans keep their order. Give this function the spans as they were read: the box of a joined amount says less, so a
 /// second run can mark more.
@@ -275,8 +275,12 @@ impl<'a> Print<'a> {
     /// Judges digits with a blank before them, by whether two digits stand there alone.
     fn behind_a_blank(&self, first: usize, second: usize, has_two: bool) -> Verdict {
         let (before, whole) = split_last_number(&self.spans[first].text);
+        let (cents, _) = split_first_number(&self.spans[second].text);
+        // Nothing but decimals starts with a separator.
+        let is_open = cents.starts_with(is_separator) || has_two && ends_open(whole);
         let may_be_cents = has_two && whole_number(whole).is_some() && !is_code(before);
-        if may_be_cents && self.places[first].has_small(&self.places[second]) {
+        let is_small = self.places[first].has_small(&self.places[second]);
+        if is_open || may_be_cents && is_small {
             Verdict::Doubt
         } else {
             Verdict::Other

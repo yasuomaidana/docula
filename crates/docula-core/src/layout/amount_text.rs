@@ -89,6 +89,12 @@ pub(super) fn printed_cents(number: &str) -> Option<char> {
     (is_amount && cents.len() == 2 && is_digits(cents)).then_some(separator)
 }
 
+/// Whether a whole number ends with a decimal separator: "12." or "1.234,".
+pub(super) fn ends_open(number: &str) -> bool {
+    let whole = number.strip_suffix(is_separator);
+    whole.and_then(whole_number).is_some()
+}
+
 /// Whether a text starts as a number does and has a separator in it: "12.50" or "1,250", but not ".50".
 pub(super) fn is_whole_amount(number: &str) -> bool {
     number.starts_with(|c: char| c.is_ascii_digit()) && number.contains(is_separator)
