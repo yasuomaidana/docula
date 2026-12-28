@@ -146,6 +146,14 @@ fn numbers(marks: &[Mark], glyphs: &[Glyph]) -> Vec<Range<usize>> {
     numbers
 }
 
+impl Mark {
+    /// Whether it is smaller than another digit and ends above it.
+    fn is_raised_behind(&self, other: &Self) -> bool {
+        let height = other.height();
+        other.bottom - self.bottom > MARGIN * height && self.height() < SAME_SIZE * height
+    }
+}
+
 struct Number<'a> {
     digits: &'a [Mark],
     glyphs: &'a [Glyph],
@@ -263,16 +271,34 @@ impl<'a> Number<'a> {
         }
     }
 
+    /// Whether one of the last two digits is smaller and higher than one of its kind before them.
+    fn has_smaller_kind(&self) -> bool {
+        let (before, end) = self.digits.split_at(self.digits.len().saturating_sub(2));
+        let kind = |digit: &Mark| digit.glyph.map(|glyph| kind(&self.glyphs[glyph].text));
+        end.iter().any(|digit| {
+            let mut same = before.iter().filter(|other| kind(other) == kind(digit));
+            same.any(|other| digit.is_raised_behind(other))
+        })
+    }
+
     /// Whether the last two digits are smaller and higher than the one before them. "500" in a font with old-style figures
     /// looks so too.
     fn has_raised_end(&self) -> bool {
         let [.., before, tens, ones] = self.digits else {
             return false;
         };
-        [tens, ones].into_iter().all(|digit| {
-            before.bottom - digit.bottom > MARGIN * before.height()
-                && digit.height() < SAME_SIZE * before.height()
-        })
+        [tens, ones]
+            .into_iter()
+            .all(|digit| digit.is_raised_behind(before))
+    }
+}
+
+/// In every font the digits of one kind have one height, also where the figures are old-style.
+fn kind(digit: &str) -> u8 {
+    match digit {
+        "0" | "1" | "2" => 0,
+        "6" | "8" => 1,
+        _ => 2,
     }
 }
 
@@ -287,7 +313,9 @@ fn small_part(number: &Number) -> Change {
         return change;
     }
     let is_complete = number.group(0..count).is_even || number.has_cents();
-    if !is_complete && (number.has_currency() || number.may_be_amount() && number.has_raised_end())
+    if !is_complete
+        && (number.has_currency()
+            || number.may_be_amount() && (number.has_raised_end() || number.has_smaller_kind()))
     {
         Change::Unclear
     } else {
@@ -457,6 +485,9 @@ mod tests {
     #[case::bare_wide_cents(&[("7", [30, 10, 21, 30]), ("1", [60, 10, 16, 23]), ("0", [81, 10, 17, 23])], false)]
     #[case::bare_old_style_cents(&[("3", [30, 8, 22, 33]), ("5", [56, 10, 15, 21]), ("0", [73, 12, 16, 16])], false)]
     #[case::bare_old_style_cents_behind_low_digits(&[("1", [30, 7, 16, 28]), ("2", [51, 8, 23, 28]), ("2", [79, 9, 15, 17]), ("5", [96, 9, 15, 23])], false)]
+    #[case::old_style_cents_with_a_deep_digit(&[("1", [9, 7, 14, 27]), ("2", [26, 7, 23, 27]), ("2", [54, 7, 17, 21]), ("5", [73, 6, 17, 28])], false)]
+    #[case::old_style_cents_with_a_low_digit(&[("1", [11, 7, 14, 26]), ("2", [30, 7, 22, 26]), ("0", [54, 7, 25, 26]), ("4", [81, 7, 19, 26]), ("0", [102, 7, 19, 20])], false)]
+    #[case::old_style_with_two_kinds(&[("1", [9, 14, 14, 20]), ("2", [26, 14, 20, 20]), ("2", [50, 14, 20, 20]), ("5", [73, 14, 17, 29])], true)]
     #[case::currency_behind(&[("1", [30, 8, 11, 31]), ("2", [49, 7, 16, 23]), ("2", [71, 6, 12, 13]), ("5", [86, 6, 11, 18]), ("€", [107, 5, 22, 31])], false)]
     #[case::currency_of_the_next_amount(&[("2", [30, 12, 22, 28]), ("5", [56, 12, 24, 40]), ("$", [100, 6, 20, 40]), ("4", [124, 6, 20, 40])], true)]
     #[case::old_style_size(&[("5", [30, 20, 24, 40]), ("0", [58, 20, 26, 28]), ("0", [88, 20, 26, 28]), ("g", [128, 20, 20, 40])], true)]
