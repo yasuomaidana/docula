@@ -1,4 +1,5 @@
 use docula_llm::{CandleBackend, LlmBackend, MockLlmBackend, TractBackend};
+use rstest::rstest;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -95,4 +96,23 @@ async fn test_candle_backend_generation_and_device_check() {
     let parsed: SimpleRecord = serde_json::from_str(&result).unwrap();
     assert_eq!(parsed.id, 10);
     assert_eq!(parsed.name, "Candle Pure Rust Invoice");
+}
+
+/// A file that is there, so that a missing model cannot be the reason for an error.
+const EXISTING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+
+#[rstest]
+#[case::candle(CandleBackend::new(EXISTING))]
+#[case::tract(TractBackend::new(EXISTING))]
+#[tokio::test]
+async fn a_backend_without_inference_returns_an_error(#[case] backend: impl LlmBackend) {
+    let schema = schemars::schema_for!(SimpleRecord);
+    let error = backend
+        .generate_constrained("System", "User", &schema)
+        .await
+        .expect_err("no model produced an answer")
+        .to_string();
+    assert!(error.contains("not implemented yet"), "{error}");
+    assert!(error.contains(backend.name()), "{error}");
+    assert!(error.contains("DOC-1201"), "{error}");
 }

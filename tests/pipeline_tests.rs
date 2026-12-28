@@ -1,8 +1,8 @@
-use docula::llm::MockLlmBackend;
+use docula::llm::{CandleBackend, LlmBackend, MockLlmBackend, TractBackend};
 use docula::ocr::MockOcrEngine;
 use docula::schema::{DocuValidate, ValidationError};
 use docula::vision_codes::OpticalCodeType;
-use docula::{DoculaPipeline, DocumentSource};
+use docula::{DoculaPipeline, DocumentSource, OfficeFormat, PipelineConfig, SpreadsheetSubtype};
 use image::{ImageEncoder, Rgba, RgbaImage};
 use rstest::{fixture, rstest};
 use rxing::{BarcodeFormat, MultiFormatWriter, Writer};
@@ -257,4 +257,86 @@ async fn test_pipeline_rag_retrieval_enrichment_detected(create_test_image_sourc
         "Retrieved chunk must contain document terms"
     );
     assert_eq!(result.data, Some(invoice));
+}
+
+/// What an extraction asks for. Its fields have the types that an invented answer would most easily fit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+struct NamedTotal {
+    name: String,
+    total: f64,
+}
+
+impl DocuValidate for NamedTotal {
+    fn validate_integrity(&self) -> Result<(), Vec<ValidationError>> {
+        Ok(())
+    }
+}
+
+#[fixture]
+fn sheet() -> DocumentSource {
+    DocumentSource::from_office_bytes(
+        b"name,total\nAcme,72.50\n".to_vec(),
+        OfficeFormat::Spreadsheet(SpreadsheetSubtype::Csv),
+    )
+}
+
+/// A file that is there, so that a missing model cannot be the reason for an error.
+const EXISTING: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+
+fn without_attempts() -> DoculaPipeline {
+    let config = PipelineConfig {
+        max_repair_attempts: 0,
+        ..PipelineConfig::default()
+    };
+    DoculaPipeline::builder().with_config(config).build()
+}
+
+#[rstest]
+#[case::new(DoculaPipeline::new())]
+#[case::default(DoculaPipeline::default())]
+#[case::built(DoculaPipeline::builder().build())]
+#[case::try_built(DoculaPipeline::builder().try_build().expect("a pipeline without a backend"))]
+#[case::without_attempts(without_attempts())]
+#[tokio::test]
+async fn an_extraction_without_a_backend_is_an_error_and_not_a_value(
+    #[case] pipeline: DoculaPipeline,
+    sheet: DocumentSource,
+) {
+    let error = pipeline
+        .process::<NamedTotal>(&sheet)
+        .await
+        .expect_err("nothing read these values")
+        .to_string();
+    assert!(error.contains("No LLM backend is configured"), "{error}");
+    assert!(error.contains("with_llm_backend"), "{error}");
+}
+
+#[rstest]
+#[case::candle(Arc::new(CandleBackend::new(EXISTING)))]
+#[case::tract(Arc::new(TractBackend::new(EXISTING)))]
+#[tokio::test]
+async fn a_backend_without_inference_is_an_error_and_not_a_value(
+    #[case] backend: Arc<dyn LlmBackend>,
+    sheet: DocumentSource,
+) {
+    let error = DoculaPipeline::builder()
+        .with_llm_backend(backend)
+        .build()
+        .process::<NamedTotal>(&sheet)
+        .await
+        .expect_err("nothing read these values")
+        .to_string();
+    assert!(error.contains("not implemented yet"), "{error}");
+}
+
+#[rstest]
+fn pages_are_rendered_and_split_without_a_backend(
+    sheet: DocumentSource,
+    create_test_image_source: DocumentSource,
+) {
+    let pipeline = DoculaPipeline::new();
+    let page = pipeline.render_or_load_source(&sheet).expect("page");
+    assert!(page.dimensions().0 > 0);
+    let photo = pipeline.segment_multi_document_source(&create_test_image_source, None);
+    assert!(photo.is_ok());
 }

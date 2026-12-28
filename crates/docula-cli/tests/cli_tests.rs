@@ -126,27 +126,20 @@ fn a_bad_configuration_file_is_an_error() {
         .stderr(predicate::str::contains("no-such-file.toml"));
 }
 
+/// No backend with real inference exists yet, so there is nothing `extract` could print as a reading.
 #[test]
-fn extract_says_on_stderr_when_a_document_needs_review() {
+fn extract_without_a_backend_prints_no_values_and_says_how_to_go_on() {
     let temp_dir = tempfile::tempdir().expect("tempdir");
-    let file = temp_dir.path().join("two-pages.pdf");
-    std::fs::write(
-        &file,
-        pdf(&[
-            Page::Digital("Acme invoice, page one"),
-            Page::Digital("Acme invoice, page two"),
-        ]),
-    )
-    .expect("write pdf");
-    let output = Command::cargo_bin("docula")
+    let file = temp_dir.path().join("invoice.pdf");
+    std::fs::write(&file, pdf(&[Page::Digital("Acme invoice, total 72.50")])).expect("write pdf");
+    Command::cargo_bin("docula")
         .expect("binary must exist")
         .args(["extract", "--input", file.to_str().expect("utf-8")])
         .assert()
-        .success()
-        .stderr(predicate::str::contains("needs review"))
-        .stderr(predicate::str::contains("1 page was not read: page 2"))
-        .get_output()
-        .stdout
-        .clone();
-    serde_json::from_slice::<serde_json::Value>(&output).expect("stdout holds the JSON alone");
+        .failure()
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains("needs an LLM backend"))
+        .stderr(predicate::str::contains("DOC-1201"))
+        .stderr(predicate::str::contains("with_llm_backend"))
+        .stderr(predicate::str::contains("docula inspect"));
 }

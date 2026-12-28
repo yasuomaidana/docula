@@ -448,3 +448,25 @@ fn an_example_is_checked_before_it_is_rendered() {
     let result = pipeline(NoOcrExpected).load_exemplar_pool(dir.path());
     assert!(matches!(result, Err(DoculaPipelineError::Ingest(_))));
 }
+
+/// Whatever the way in, a pipeline that was given no model must not answer.
+#[rstest]
+#[case::process(Entry::Process)]
+#[case::process_document(Entry::ProcessDocument)]
+#[case::buffer(Entry::Buffer)]
+#[case::reconstruct(Entry::Reconstruct)]
+#[case::segment(Entry::Segment)]
+#[tokio::test]
+async fn no_entry_answers_without_a_backend(#[case] entry: Entry, scan: DocumentSource) {
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(vec![clear(0.1)])))
+        .build();
+    let error = entry
+        .try_run(&pipeline, &scan)
+        .await
+        .expect_err("nothing read this document");
+    assert!(
+        error.to_string().contains("No LLM backend is configured"),
+        "{error}"
+    );
+}
