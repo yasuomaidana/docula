@@ -45,16 +45,16 @@ pub struct SepaEpcPayload {
     pub character_set: String,
     /// Identification code, standard specifies "SCT" (SEPA Credit Transfer).
     pub identification: String,
-    /// Bank Identifier Code (BIC) of the Beneficiary Bank.
-    pub bic: String,
+    /// Bank Identifier Code (BIC) of the Beneficiary Bank; version "002" may leave it out.
+    pub bic: Option<String>,
     /// Name of the Beneficiary.
     pub beneficiary_name: String,
     /// International Bank Account Number (IBAN) of the Beneficiary.
     pub iban: String,
-    /// Transfer amount, if specified.
+    /// Transfer amount, if the code holds one that can be read.
     pub amount: Option<f64>,
-    /// Currency code (defaults to "EUR").
-    pub currency: String,
+    /// Currency of the amount, "EUR"; `None` without an amount.
+    pub currency: Option<String>,
     /// Purpose code (4 characters), if specified.
     pub purpose: Option<String>,
     /// Structured Remittance Reference (e.g. ISO 11649 RF Creditor Reference).
@@ -70,17 +70,17 @@ pub struct SwissQrPayload {
     pub version: String,
     /// Currency code ("CHF" or "EUR").
     pub currency: String,
-    /// Payment amount, if specified.
+    /// Payment amount, if the code holds one that can be read. 0.0 marks a bill that is not to be paid.
     pub amount: Option<f64>,
     /// QR-IBAN or standard IBAN of the creditor.
     pub iban: String,
     /// Name of the creditor.
     pub creditor_name: String,
-    /// Address or town of the creditor.
+    /// Address of the creditor in one line: street, town and country, as far as the code holds them.
     pub creditor_address: String,
     /// Payment reference (QR reference or Creditor Reference).
     pub reference: Option<String>,
-    /// Unstructured message / bill information.
+    /// Unstructured message.
     pub message: Option<String>,
 }
 
@@ -95,8 +95,8 @@ pub struct MexicanSatCfdiPayload {
     pub rfc_receiver: String,
     /// Total invoice amount (`tt` parameter).
     pub total: f64,
-    /// Digital stamp signature hash tail (`fe` parameter).
-    pub fe: String,
+    /// Last eight characters of the issuer's digital seal (`fe` parameter), if the code holds them.
+    pub fe: Option<String>,
 }
 
 /// Normalized financial payment or invoice payload decoded from a 2D optical code.
@@ -119,10 +119,12 @@ pub struct OpticalCodeResult {
     pub code_type: OpticalCodeType,
     /// Raw decoded string payload.
     pub raw_content: String,
-    /// Normalized page bounding box [0.0..1.0].
+    /// Normalized page bounding box [0.0..1.0]. The whole page when the reader gives no position; `points` is empty
+    /// then.
     pub bounding_box: BoundingBox,
     /// Corner/finder pattern vertices in normalized page coordinates.
     pub points: Vec<Point>,
-    /// Structured financial metadata, if recognized.
+    /// Fields of a payment code. `None` for other codes, and for a payment code that lacks a field its standard
+    /// requires; `raw_content` holds its text in every case.
     pub financial_payload: Option<FinancialQrPayload>,
 }
