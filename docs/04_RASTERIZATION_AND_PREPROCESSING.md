@@ -78,9 +78,10 @@ kernel that oxipix lacks is implemented there, not here; `scripts/check-oxipix-u
 Text lines that are not level degrade reading and the grouping into rows. `HoughDeskewFilter` finds the tilt of a page to a
 tenth of a degree, up to 43.9 degrees to either side, and turns the page upright with `warp_affine`. White fills the corners.
 
-1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first. The thresholds follow the contrast of the
-   print, see "Faint print" below. A picture with fewer than 1000 edge pixels has no direction: a few grains of the paper lie
-   on one line by chance.
+1. Find the edges of the page (`canny`). A side above 4000 pixels is shrunk first. The thresholds suit dark print. When
+   the steps below find no direction, they are repeated once with lower thresholds, see "Faint print" below. A picture with
+   fewer than 1000 edge pixels has no direction: a few grains of the paper lie on one line by chance. This also leaves
+   cuttings alone that are less than about 180 pixels wide and high and hold only a few words.
 2. For every direction in steps of 0.1 degrees, sort the edge pixels onto parallel lines and add up the squares of the
    counts (`hough_sharpness`). The sum is large when the pixels gather on few lines.
    The rows are counted in up to three upright strips of the page, each at least 250 pixels wide, and the sums added. On a
@@ -123,10 +124,13 @@ generated, not scanned; noise, blur and uneven light were added by calculation.
 
 **Faint print**, such as that of a faded thermal receipt, gives no edges at the thresholds that suit dark print (50 and
 150). The range of grey levels in the picture does not help: a receipt on a dark table has a wide range, however faded it is.
-So the filter measures how much darker the print is than the paper right beside it. `black_hat` with a radius of 12 pixels
-keeps only dark spots up to 24 pixels wide, which leaves out the table, the edge of the sheet and shadows. The contrast is
-the level that one pixel in 20 exceeds. The upper threshold is 1.8 times the contrast, at least 27 and at most 150, and the
-lower one a third of it.
+So the filter first searches with these two, and only when that finds no direction it measures how much darker the print is
+than the paper right beside it. `black_hat` with a radius of 12 pixels keeps only dark spots up to 24 pixels wide, which
+leaves out the table, the edge of the sheet and shadows. The contrast is the level that one pixel in 20 exceeds. The upper
+threshold of the second search is 1.8 times the contrast, at least 27, and the lower one a third of it. On a picture with
+little print this contrast is that of the grain of the paper or of the stripes of the table. So the second search believes a
+direction only when it shows both in the rows and in the columns, by 2 % against 2 degrees to either side: print does that,
+stripes line up in one direction only.
 
 Generated pages that were not used to choose these numbers, tilted by 0.4 to 39.7 degrees; right or within 0.35 degrees,
 before and now. "Photographed" pages have fading that differs over the page, uneven light, a shadow, grain, noise and JPEG
