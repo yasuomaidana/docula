@@ -35,6 +35,18 @@ impl Completion {
         }
     }
 
+    /// The folio of a CFDI. A printed number of another form is the number of the vendor, a different thing.
+    pub fn folio(&mut self, field_path: &str, field: &mut Option<String>, uuid: &String) {
+        let has_form_of_uuid = |text: &str| {
+            let groups = text.trim().split('-').map(str::len);
+            groups.eq([8, 4, 4, 4, 12])
+        };
+        let printed = field.as_deref().unwrap_or_default();
+        if printed.trim().is_empty() || has_form_of_uuid(printed) {
+            self.text(field_path, field, [uuid]);
+        }
+    }
+
     /// The currency and the total go together: an amount in another currency says nothing about the total.
     /// A total of 0.0 counts as not read.
     pub fn total(
@@ -65,7 +77,7 @@ impl Completion {
     ) {
         self.contradictions.push(ValidationError::new(
             field_path,
-            format!("The document says {read}, and its optical code says {code}"),
+            format!("The invoice already holds {read}, and an optical code says {code}"),
         ));
     }
 }

@@ -387,7 +387,8 @@ macro_rules! docula_invoice {
             /// A value of the document is never replaced. The result lists the fields where document and code
             /// say something different, for a person to review. The code does not hold the currency, and a CFDI
             /// can be issued in any, so the currency stays as it is, also when it is empty. The folio of the
-            /// code (UUID) and a printed invoice number are different things and are not compared.
+            /// code is compared with an invoice number that has the form of a UUID; any other number is the
+            /// vendor's own.
             #[must_use = "the contradictions between the document and its code need a review"]
             pub fn apply_sat_cfdi(
                 &mut self,
@@ -400,9 +401,7 @@ macro_rules! docula_invoice {
                     Some(cfdi.total),
                 );
                 completion.text("vendor_tax_id", &mut self.vendor_tax_id, [&cfdi.rfc_issuer]);
-                if self.invoice_number.is_none() {
-                    self.invoice_number = Some(cfdi.uuid.clone());
-                }
+                completion.folio("invoice_number", &mut self.invoice_number, &cfdi.uuid);
                 completion.into_contradictions()
             }
 
@@ -423,7 +422,8 @@ macro_rules! docula_invoice {
                 completion.total(
                     (&mut self.currency, &mut self.total_amount),
                     Some(&swiss.currency),
-                    swiss.amount,
+                    // 0.00 marks a bill that is not to be paid; it says nothing about the total.
+                    swiss.amount.filter(|amount| *amount != 0.0),
                 );
                 completion.into_contradictions()
             }

@@ -10,34 +10,57 @@ pub(super) fn is_candidate(content: &str) -> bool {
 }
 
 pub(super) fn parse(content: &str) -> Option<MexicanSatCfdiPayload> {
-    let query = content.split_once('?').map_or(content, |(_, query)| query);
-    let parameters = parameters(query);
-    let get = |key: &str| {
-        let (_, value) = parameters.iter().find(|(name, _)| name == key)?;
-        let decoded = percent_decode_str(value.trim()).decode_utf8().ok()?;
-        Some(decoded.into_owned()).filter(|value| !value.is_empty())
+    // Some programs write `&` as in XML.
+    let content = content.replace("&amp;", "&");
+    let query = content
+        .split_once('?')
+        .map_or(&*content, |(_, query)| query);
+    let parameters = Parameters::of(query);
+    let text = |is_valid: fn(&str) -> bool| {
+        move |value: &str| Some(value.to_string()).filter(|value| is_valid(value))
     };
     Some(MexicanSatCfdiPayload {
-        uuid: get("id").filter(|uuid| is_uuid(uuid))?,
-        rfc_issuer: get("re").filter(|rfc| is_rfc(rfc))?,
-        rfc_receiver: get("rr").filter(|rfc| is_rfc(rfc))?,
-        total: get("tt").and_then(|total| parse_amount(&total, 6))?,
-        fe: get("fe").filter(|fe| fe.chars().count() == 8),
+        uuid: parameters.read("id", text(is_uuid))?,
+        rfc_issuer: parameters.read("re", text(is_rfc))?,
+        rfc_receiver: parameters.read("rr", text(is_rfc))?,
+        total: parameters.read("tt", |total| parse_amount(total, 6))?,
+        fe: parameters.read("fe", text(|fe| fe.chars().count() == 8)),
     })
 }
 
-/// The parameters by name. A part without `=` belongs to the value before it, because an RFC may hold an `&`.
-fn parameters(query: &str) -> Vec<(String, String)> {
-    let mut parameters: Vec<(String, String)> = Vec::new();
-    for part in query.split('&') {
-        if let Some((key, value)) = part.split_once('=') {
-            parameters.push((key.trim().to_string(), value.to_string()));
-        } else if let Some((_, value)) = parameters.last_mut() {
-            value.push('&');
-            value.push_str(part);
+struct Parameters(Vec<(String, String)>);
+
+impl Parameters {
+    /// A part without `=` belongs to the value before it, because an RFC may hold an `&`.
+    fn of(query: &str) -> Self {
+        let mut parameters: Vec<(String, String)> = Vec::new();
+        for part in query.split('&') {
+            if let Some((key, value)) = part.split_once('=') {
+                parameters.push((key.trim().to_string(), value.to_string()));
+            } else if let Some((_, value)) = parameters.last_mut() {
+                value.push('&');
+                value.push_str(part);
+            }
         }
+        Self(parameters)
     }
-    parameters
+
+    /// The value of a parameter. `None` when it is missing, when it cannot be read, and when it is given more than
+    /// once with different values, because nobody knows which one is right.
+    fn read<T: PartialEq>(&self, key: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let mut values = self
+            .0
+            .iter()
+            .filter(|(name, _)| name == key)
+            .map(|(_, value)| {
+                let decoded = percent_decode_str(value.trim()).decode_utf8().ok()?;
+                parse(&decoded)
+            });
+        let first = values.next()??;
+        values
+            .all(|value| value.as_ref() == Some(&first))
+            .then_some(first)
+    }
 }
 
 fn is_uuid(text: &str) -> bool {

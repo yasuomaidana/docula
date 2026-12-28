@@ -140,6 +140,64 @@ fn the_printed_values_win_over_a_cfdi_code_and_the_contradiction_is_reported(
     assert!(message.contains(&total.to_string()), "{message}");
 }
 
+/// The first field may come from another code of the page, so the message does not claim that it was printed.
+#[rstest]
+fn two_codes_of_one_page_are_compared_with_each_other(
+    mut epc: SepaEpcPayload,
+    swiss: SwissQrPayload,
+) {
+    epc.remittance_text = None;
+    let mut invoice = invoice("", 0.0, None);
+    assert_eq!(invoice.apply_sepa_epc(&epc), []);
+    let contradictions = invoice.apply_swiss_qr(&swiss);
+    assert_eq!(paths(&contradictions), ["currency"]);
+    assert_eq!(
+        contradictions[0].error_message,
+        "The invoice already holds EUR, and an optical code says CHF"
+    );
+}
+
+/// 0.00 means "do not use for payment", it is not the total.
+#[rstest]
+#[case::printed(1160.0)]
+#[case::not_read(0.0)]
+fn a_swiss_code_that_is_not_for_payment_says_nothing_about_the_total(
+    mut swiss: SwissQrPayload,
+    #[case] total: f64,
+) {
+    swiss.amount = Some(0.0);
+    let mut invoice = invoice("CHF", total, None);
+    assert_eq!(invoice.apply_swiss_qr(&swiss), []);
+    assert_eq!(invoice.total_amount, total);
+}
+
+/// A printed number in the form of a UUID is the folio that the code holds too.
+#[rstest]
+#[case::empty("", UUID, false)]
+#[case::same_folio(
+    "5803eb8d-81cd-4557-8719-26632d2fa434",
+    "5803eb8d-81cd-4557-8719-26632d2fa434",
+    false
+)]
+#[case::other_folio(
+    "11111111-81CD-4557-8719-26632D2FA434",
+    "11111111-81CD-4557-8719-26632D2FA434",
+    true
+)]
+#[case::number_of_the_vendor("A-7", "A-7", false)]
+fn the_folio_of_a_cfdi_is_completed_or_compared(
+    cfdi: MexicanSatCfdiPayload,
+    #[case] printed: &str,
+    #[case] expected: &str,
+    #[case] contradicts: bool,
+) {
+    let mut invoice = invoice("MXN", 1160.0, None);
+    invoice.invoice_number = some(printed);
+    let contradictions = invoice.apply_sat_cfdi(&cfdi);
+    assert_eq!(invoice.invoice_number.as_deref(), Some(expected));
+    assert_eq!(!contradictions.is_empty(), contradicts);
+}
+
 /// The code may hold up to six decimals, the document two.
 #[rstest]
 fn a_total_rounded_to_cents_is_no_contradiction(mut cfdi: MexicanSatCfdiPayload) {

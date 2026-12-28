@@ -159,7 +159,7 @@ async fn test_pipeline_self_repair_and_triage_on_failure(create_test_image_sourc
 
 #[tokio::test]
 async fn test_pipeline_optical_code_enrichment() {
-    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nAcme Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1234\n";
+    let epc_payload = "BCD\n001\n1\nSCT\nTESTBICX\nAcme Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1234\n";
     let bitmatrix = MultiFormatWriter
         .encode(epc_payload, &BarcodeFormat::QR_CODE, 200, 200)
         .expect("QR encode");

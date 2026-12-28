@@ -168,22 +168,32 @@ No field is ever filled in:
 | Code | Standard | The code is refused without | `None` when missing or not readable |
 |---|---|---|---|
 | SEPA | EPC069-12 version 3.1 (19 March 2024), section 2.2 | service tag `BCD`, version `001` or `002`, character set 1 to 8, `SCT`, name, IBAN, and the BIC in version `001` | BIC in version `002`, amount with its currency, purpose, both remittance fields |
-| Swiss QR-bill | SIX Implementation Guidelines QR-bill version 2.4 (24 February 2026), chapter 4.2.2, table 8 | `SPC`, version `0200`, coding 1, IBAN of 21 characters from CH or LI, creditor with address type, name, town and country, currency `CHF` or `EUR`, reference type, the reference for `QRR` and `SCOR`, trailer `EPD` | amount, reference for `NON`, message |
+| Swiss QR-bill | SIX Implementation Guidelines QR-bill version 2.4 (24 February 2026), chapter 4.2.2, table 8 | `SPC`, version `0200`, coding 1, IBAN of 21 characters from CH or LI, creditor with address type, name, town and country, currency `CHF` or `EUR`, reference type, the reference for `QRR` and `SCOR`, trailer `EPD` | amount, message; the reference for `NON` |
 | CFDI | Anexo 20 of the RMF 2022 (DOF, 13 January 2022), section I.D | UUID, RFC of issuer and receiver, total | the end of the seal (`fe`) |
 
-- **SEPA amount.** The line is `EUR` and a number from 0.01 to 999999999.99. A number without `EUR` is not read, because the
-  code does not say what it means.
+- **SEPA, lost lines.** A program that leaves out an empty line moves all later fields. The code is refused when the amount
+  line does not begin with `EUR`, when the purpose has more than 4 characters, when another line is longer than the
+  standard allows, or when there are more than 12 lines. A short text in the place of the reference cannot be noticed. An
+  amount after `EUR` that is not a number from 0.01 to 999999999.99 is only missing.
 - **Swiss address.** Version 2.4 allows only the structured address (`S`). Bills from before may have two free lines (`K`,
   version 2.2 of the guidelines) and are still read. An amount of 0.00 marks a bill that is not to be paid (chapter 4.4).
-- **`fe`.** The standard asks for it too. It only serves to query the invoice at the SAT and changes none of the other fields, so
-  a code without it is read, and says that it is missing.
+- **CFDI.** A field that is given twice with different values cannot be read. `&` in an RFC may be written as `&`, `%26` or
+  `&amp;`. The standard asks for `fe` too. It only serves to query the invoice at the SAT and changes none of the other fields,
+  so a code without it is read, and says that it is missing.
 - **Amounts** are digits with an optional decimal point. They are `f64`, like the totals of the invoice schemas. A number with
   more than 15 digits, which `f64` would round, is not read.
-- **Check digits** of IBANs, RFCs and references are not verified here, only their form.
+- **Form.** The length of the fields, and the letters and digits of codes, IBANs, RFCs and references, are checked.
+- **Not checked:** check digits (IBAN, RFC, references), whether a BIC or country exists, whether both remittance fields of a
+  SEPA code are filled (the standard allows one), whether the Swiss reference type fits the IBAN, the Swiss fields that are
+  not read (debtor, billing information), and the web address of a CFDI code.
 
 The adapters of `docula_invoice!` (`apply_sepa_epc`, `apply_swiss_qr`, `apply_sat_cfdi`) complete an invoice from these fields.
-They set only what the document does not say. When both exist and differ, the value of the document stays, and the adapter
-returns the contradiction as a `ValidationError` for a person to review: neither source is known to be right.
+They set only what the invoice does not hold. When both exist and differ, the value of the invoice stays, and the adapter
+returns the contradiction as a `ValidationError` for a person to review: neither source is known to be right. A total of 0.0
+counts as not read, because `total_amount` is not optional.
+
+**The pipeline does not call these adapters.** `DoculaPipeline` does not compare a code with the extracted fields yet, and it does
+not report a payment code that was refused (DOCULA-81).
 
 ---
 

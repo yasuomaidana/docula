@@ -138,7 +138,7 @@ fn test_invoice_sepa_epc_adapter(#[from(blank_invoice)] base: InvoiceData) {
         version: "001".to_string(),
         character_set: "1".to_string(),
         identification: "SCT".to_string(),
-        bic: Some("TESTBIC".to_string()),
+        bic: Some("TESTBICX".to_string()),
         beneficiary_name: "Euro Widgets GmbH".to_string(),
         iban: "ES1234567890123456789012".to_string(),
         amount: Some(450.75),
@@ -153,7 +153,7 @@ fn test_invoice_sepa_epc_adapter(#[from(blank_invoice)] base: InvoiceData) {
     assert_eq!(invoice.total_amount, 450.75);
     let payment = invoice.payment_info.as_ref().unwrap();
     assert_eq!(payment.iban, Some("ES1234567890123456789012".to_string()));
-    assert_eq!(payment.bic, Some("TESTBIC".to_string()));
+    assert_eq!(payment.bic, Some("TESTBICX".to_string()));
     assert_eq!(payment.reference, Some("Invoice 990".to_string()));
     assert!(invoice.validate_integrity().is_ok());
 }

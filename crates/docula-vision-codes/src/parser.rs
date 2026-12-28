@@ -42,8 +42,18 @@ impl<'a> Lines<'a> {
         self.get(index).filter(|line| allowed.contains(line))
     }
 
-    fn text(&self, index: usize) -> Option<String> {
-        self.get(index).map(str::to_string)
+    /// A line of at most `max` characters.
+    fn text(&self, index: usize, max: usize) -> Option<String> {
+        let line = self.get(index)?;
+        (line.chars().count() <= max).then(|| line.to_string())
+    }
+
+    /// A line that may be empty: `Some(None)`. `None` when it has a form that the standard does not allow.
+    fn optional(&self, index: usize, is_valid: impl Fn(&str) -> bool) -> Option<Option<String>> {
+        match self.get(index) {
+            Some(line) if !is_valid(line) => None,
+            line => Some(line.map(str::to_string)),
+        }
     }
 }
 
@@ -54,6 +64,10 @@ fn is_iban(text: &str) -> bool {
         && bytes[..2].iter().all(u8::is_ascii_uppercase)
         && bytes[2..4].iter().all(u8::is_ascii_digit)
         && bytes[4..].iter().all(u8::is_ascii_alphanumeric)
+}
+
+fn is_alphanumeric(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 /// The largest amount of an EPC and of a Swiss code.

@@ -68,7 +68,7 @@ fn codes(payload: &str) -> assert_cmd::assert::Assert {
         .stdout(predicate::str::contains("QrCode"))
 }
 
-const EPC: &str = "BCD\n001\n1\nSCT\nTESTBIC\nAcme Corp\nES1234567890123456789012";
+const EPC: &str = "BCD\n001\n1\nSCT\nTESTBICX\nAcme Corp\nES1234567890123456789012";
 
 #[test]
 fn test_cli_codes() {
