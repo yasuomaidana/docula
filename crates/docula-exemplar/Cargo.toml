@@ -1,15 +1,18 @@
 [package]
 name = "docula-exemplar"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Few-shot exemplar management and dual-stage layout retrieval for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["document", "few-shot", "retrieval", "ocr"]
+categories = ["text-processing"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
-docula-ocr = { path = "../docula-ocr" }
+docula-core = { workspace = true }
+docula-ocr = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"

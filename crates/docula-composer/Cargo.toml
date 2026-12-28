@@ -1,16 +1,19 @@
 [package]
 name = "docula-composer"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Multi-shot document reconstruction and single-shot multi-document instance segmentation for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["document", "stitching", "receipt", "segmentation", "scan"]
+categories = ["multimedia::images"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
-docula-preprocess = { path = "../docula-preprocess" }
-docula-vision-codes = { path = "../docula-vision-codes" }
+docula-core = { workspace = true }
+docula-preprocess = { workspace = true }
+docula-vision-codes = { workspace = true }
 oxipix = { workspace = true, features = ["mosaic", "imgproc", "fft"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 sha2 = "0.10"

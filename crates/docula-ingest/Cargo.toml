@@ -1,14 +1,17 @@
 [package]
 name = "docula-ingest"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "PDF hierarchy inspection, font ToUnicode validation, and intelligent document routing heuristics"
 readme = "README.md"
+repository.workspace = true
+keywords = ["pdf", "document", "text-extraction", "routing"]
+categories = ["text-processing", "parser-implementations"]
 
 [dependencies]
-docula-core = { path = "../docula-core" }
+docula-core = { workspace = true }
 lopdf = "0.45"
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }

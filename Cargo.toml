@@ -18,7 +18,29 @@ members = [
     "crates/docula-composer",
 ]
 
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/yasuomaidana/docula"
+
 [workspace.dependencies]
+# crates.io needs a version beside each path; keep it equal to `workspace.package.version`.
+docula = { path = ".", version = "0.1.0" }
+docula-compliance = { path = "crates/docula-compliance", version = "0.1.0" }
+docula-composer = { path = "crates/docula-composer", version = "0.1.0" }
+docula-core = { path = "crates/docula-core", version = "0.1.0" }
+docula-domains = { path = "crates/docula-domains", version = "0.1.0" }
+docula-exemplar = { path = "crates/docula-exemplar", version = "0.1.0" }
+docula-hitl = { path = "crates/docula-hitl", version = "0.1.0" }
+docula-ingest = { path = "crates/docula-ingest", version = "0.1.0" }
+docula-llm = { path = "crates/docula-llm", version = "0.1.0" }
+docula-ocr = { path = "crates/docula-ocr", version = "0.1.0" }
+docula-preprocess = { path = "crates/docula-preprocess", version = "0.1.0" }
+docula-rag = { path = "crates/docula-rag", version = "0.1.0" }
+docula-schema = { path = "crates/docula-schema", version = "0.1.0" }
+docula-vision-codes = { path = "crates/docula-vision-codes", version = "0.1.0" }
+
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
 # oxipix after v0.2.1, with `adaptive_threshold`, `resize_area`, an optional FFT and the Hough transform in chosen angle
@@ -28,24 +50,30 @@ oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "1123c3a749cfb7
 
 [package]
 name = "docula"
-version = "0.1.0"
-edition = "2024"
-license = "MIT OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Document reading toolkit: PDF and office files, optional native OCR, receipt parsing, and schema-checked extraction through an LLM backend you supply"
+readme = "README.md"
+repository.workspace = true
+keywords = ["ocr", "document", "invoice", "receipt", "pdf"]
+categories = ["multimedia::images", "text-processing"]
+include = ["/src/**/*.rs", "/examples/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [dependencies]
-docula-core = { path = "crates/docula-core" }
-docula-preprocess = { path = "crates/docula-preprocess" }
-docula-composer = { path = "crates/docula-composer" }
-docula-ingest = { path = "crates/docula-ingest" }
-docula-ocr = { path = "crates/docula-ocr" }
-docula-compliance = { path = "crates/docula-compliance" }
-docula-schema = { path = "crates/docula-schema" }
-docula-llm = { path = "crates/docula-llm" }
-docula-rag = { path = "crates/docula-rag" }
-docula-exemplar = { path = "crates/docula-exemplar" }
-docula-hitl = { path = "crates/docula-hitl" }
-docula-vision-codes = { path = "crates/docula-vision-codes" }
-docula-domains = { path = "crates/docula-domains" }
+docula-core = { workspace = true }
+docula-preprocess = { workspace = true }
+docula-composer = { workspace = true }
+docula-ingest = { workspace = true }
+docula-ocr = { workspace = true }
+docula-compliance = { workspace = true }
+docula-schema = { workspace = true }
+docula-llm = { workspace = true }
+docula-rag = { workspace = true }
+docula-exemplar = { workspace = true }
+docula-hitl = { workspace = true }
+docula-vision-codes = { workspace = true }
+docula-domains = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 schemars = { version = "1.0", features = ["chrono04"] }

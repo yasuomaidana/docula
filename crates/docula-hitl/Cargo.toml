@@ -1,16 +1,19 @@
 [package]
 name = "docula-hitl"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 authors = ["docula contributors"]
-license = "MIT OR Apache-2.0"
+license.workspace = true
 description = "Human-in-the-loop triage gates, correction triads, and active learning flywheel for docula"
 readme = "README.md"
+repository.workspace = true
+keywords = ["document", "review", "ocr", "active-learning"]
+categories = ["text-processing"]
 
 [dependencies]
-docula-exemplar = { path = "../docula-exemplar" }
-docula-ocr = { path = "../docula-ocr" }
-docula-schema = { path = "../docula-schema" }
+docula-exemplar = { workspace = true }
+docula-ocr = { workspace = true }
+docula-schema = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -22,7 +25,7 @@ diesel-cte-ext = { version = "0.3.0", features = ["sqlite", "postgres"] }
 
 [dev-dependencies]
 rstest = "0.28.0"
-docula-core = { path = "../docula-core" }
+docula-core = { workspace = true }
 tempfile = "3.27.0"
 testcontainers = { workspace = true }
 testcontainers-modules = { workspace = true, features = ["postgres"] }
