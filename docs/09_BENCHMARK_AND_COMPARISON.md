@@ -2,7 +2,9 @@
 
 ## 1. Architectural Second-Pass: In-Depth Crate Selection Review
 
-To guarantee zero-FFI sovereignty, high throughput, and strict memory safety, each component in the dependency tree has undergone a rigorous review against alternatives, standardizing on pure-Rust permissive crates and **`diesel-cte-ext`**. (`oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 BUSL-1.1 licence change; `candle`, `tract`, and `embedag_rag::VerifiedRagEngine` are used instead).
+To guarantee zero-FFI sovereignty, high throughput, and strict memory safety, each component in the dependency tree has undergone a rigorous review against alternatives, standardizing on pure-Rust permissive crates and **`diesel-cte-ext`**. (`oxillama`, `oxibonsai`, and `oxirag` were removed due to the 2026-11 BUSL-1.1 licence change; `embedag_rag::VerifiedRagEngine` replaces `oxirag`, and local inference is planned on `candle` and `tract`).
+
+**Status:** no backend of `docula` runs a model yet (DOC-1201, [Module 22](22_FINANCE_DOCUMENT_EXTRACTION_AND_REAL_INFERENCE.md)), so the figures for LLM inference below are targets, not measurements.
 
 | Functional Layer | Selected Crate | Evaluated Alternatives | Rationale & Trade-Off Analysis | Pure-Rust / Zero-FFI? |
 |:---|:---|:---|:---|:---|
@@ -30,7 +32,7 @@ The table below contrasts `Docula` against traditional and contemporary document
 | **C/C++ Build Dependencies** | **None (Zero FFI)** | High (Requires Clang, CMake, Bindgen, dynamic libs) | High (PyTorch C++, OpenCV C++, Poppler C++) | N/A (Cloud hosted) |
 | **Deployment Model** | **Single standalone static binary** | Dynamic shared libraries + model files | Multi-GB Docker container (Python + PyTorch + CUDA) | SaaS API (Requires internet & cloud IAM credentials) |
 | **RAM Footprint (Cold)** | **~35 MB** | ~180 MB | ~1.5 GB - 3.2 GB | ~0 MB (Local client) |
-| **RAM Footprint (LLM Active)** | **< 2.0 GB** (`candle` / `tract`) | ~4.5 GB - 8.0 GB (INT4/FP16) | ~6.0 GB - 16.0 GB | N/A (Server-side) |
+| **RAM Footprint (LLM Active)** | **< 2.0 GB** (target; `candle` / `tract`, not running yet) | ~4.5 GB - 8.0 GB (INT4/FP16) | ~6.0 GB - 16.0 GB | N/A (Server-side) |
 | **Cold Start Latency** | **< 15 ms** | ~350 ms | ~3,500 ms - 8,000 ms | ~250 ms (Network handshake) |
 | **Born-Digital PDF Speed** | **< 5 ms / page** | ~40 ms / page | ~180 ms / page | ~800 ms - 2,000 ms / page |
 | **Scanned OCR Speed** | **~80 - 160 ms / page** (SIMD CPU) | ~350 - 900 ms / page | ~450 - 1,200 ms / page | ~1,200 - 3,500 ms / page |

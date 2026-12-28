@@ -31,7 +31,7 @@ use docula_core::{DocumentSource, ImageCrop};
 use docula_exemplar::{ExemplarPool, FewShotPromptBuilder, TemplatePair};
 use docula_hitl::{TriageGate, TriageQueue};
 use docula_ingest::{DocumentRouter, PageRoute};
-use docula_llm::{LlmBackend, MockLlmBackend};
+use docula_llm::{LlmBackend, LlmError};
 use docula_ocr::{OcrEngine, SpatialLayoutMap, UnconfiguredOcrEngine};
 use docula_preprocess::{OfficeRasterizer, PageRasterBuffer};
 use docula_rag::{DocumentChunk, RagRetriever};
@@ -56,6 +56,7 @@ pub struct ExtractionResult<T> {
     /// Crops of the codes tagged `@mask`, whose payload is not read.
     pub masked_code_regions: Vec<ImageCrop>,
     pub formatted_text: String,
+    /// How often the model was asked to repair its answer: 0 when the first one was valid or no repair is allowed.
     pub repair_attempts: usize,
     pub routed_to_triage: bool,
     pub triage_reasons: Vec<String>,
@@ -74,7 +75,8 @@ pub struct DoculaPipeline {
     pub(crate) exemplar_pool: ExemplarPool,
     pub(crate) triage_gate: TriageGate,
     pub(crate) triage_queue: TriageQueue,
-    pub(crate) llm_backend: Arc<dyn LlmBackend>,
+    /// `None` until the caller chooses one: there is no default that could answer.
+    pub(crate) llm_backend: Option<Arc<dyn LlmBackend>>,
     pub(crate) rag_retriever: Option<RagRetriever>,
 }
 
@@ -85,6 +87,8 @@ impl Default for DoculaPipeline {
 }
 
 impl DoculaPipeline {
+    /// A pipeline with the default settings, without an OCR engine and without an LLM backend. Extractions need
+    /// a backend, see [`DoculaPipelineBuilder::with_llm_backend`].
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -97,7 +101,7 @@ impl DoculaPipeline {
             exemplar_pool: ExemplarPool::new(),
             triage_gate: TriageGate::new(0.85),
             triage_queue: TriageQueue::new(),
-            llm_backend: Arc::new(MockLlmBackend::new()),
+            llm_backend: None,
             rag_retriever: None,
         }
     }
@@ -112,7 +116,7 @@ impl DoculaPipeline {
         sanitizer: &ExemplarSanitizer,
     ) -> Result<Vec<TemplatePair>, DoculaPipelineError> {
         if self.config.zero_data_egress {
-            return Err(docula_llm::LlmError::EgressDenied(
+            return Err(LlmError::EgressDenied(
                 "exemplars may not leave the machine while `zero_data_egress` is enabled"
                     .to_string(),
             )
@@ -147,6 +151,11 @@ impl DoculaPipeline {
     /// A scanned page with a little digital text on it, such as a stamp, is read by OCR; one with hidden text goes to
     /// review. A picture beside a lot of digital text, such as a receipt pasted into a report, is not read, and
     /// nothing says so. The same holds for a picture that covers less than a tenth of the page, beside any text.
+    ///
+    /// # Errors
+    /// Every extraction needs a model: without a backend it fails with [`LlmError::NotConfigured`], and with one
+    /// that cannot run a model yet with [`LlmError::NotImplemented`]. A remote backend of your own fails with
+    /// [`LlmError::EgressDenied`] unless the configuration allows data to leave. Reading errors come first.
     pub async fn process<T>(
         &self,
         source: &DocumentSource,
@@ -362,19 +371,20 @@ impl DoculaPipeline {
     where
         T: DocuValidate + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        self.config.check_backend(self.llm_backend.as_ref())?;
+        let backend = self.llm_backend.as_deref().ok_or(LlmError::NotConfigured)?;
+        self.config.check_backend(backend)?;
         let system_prompt = "You are a precise document extraction engine. Return strictly valid JSON matching the schema.";
         let mut user_prompt = prompt_context.to_string();
         let mut final_json = String::new();
         let mut last_parsed: Option<T> = None;
         let mut domain_errors = Vec::new();
-        let mut attempts = 0;
+        let mut repairs = 0;
         let mut strict_passed = false;
 
-        for step in 0..self.config.max_repair_attempts {
-            attempts = step + 1;
-            let generated = self
-                .llm_backend
+        // The first question is not a repair, so it is asked whatever the setting says.
+        for step in 0..=self.config.max_repair_attempts {
+            repairs = step;
+            let generated = backend
                 .generate_constrained(system_prompt, &user_prompt, schema)
                 .await?;
             final_json = generated.clone();
@@ -431,6 +441,6 @@ impl DoculaPipeline {
             ValidationMode::Soft | ValidationMode::Permissive => last_parsed,
         };
 
-        Ok((outcome, final_data, final_json, attempts, domain_errors))
+        Ok((outcome, final_data, final_json, repairs, domain_errors))
     }
 }

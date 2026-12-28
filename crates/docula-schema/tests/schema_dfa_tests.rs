@@ -96,6 +96,32 @@ fn test_masking_disallows_illegal_tokens() {
     assert_eq!(valid_indices, vec![0, 4]);
 }
 
+/// The token that may not follow has the highest score in every step.
+#[test]
+fn greedy_sampling_never_picks_a_masked_token() {
+    let schema = schemars::schema_for!(LineItem);
+    let masker = DfaLogitsMasker::new(SchemaDfa::compile(&schema).unwrap());
+    let sentence = [
+        "{\n",
+        "  \"description\": \"Paper\",\n",
+        "  \"quantity\": 2,\n",
+        "  \"unit_price\": 4.5\n",
+        "}",
+    ];
+    let mut vocab: Vec<String> = sentence.iter().map(ToString::to_string).collect();
+    vocab.push("not_a_token\n".to_string());
+
+    let mut text = String::new();
+    for step in 0..sentence.len() {
+        let mut logits = vec![0.0; vocab.len()];
+        logits[step] = 10.0;
+        logits[sentence.len()] = 20.0;
+        assert_eq!(masker.sample_greedy(&text, &logits, &vocab), Some(step));
+        text.push_str(&vocab[step]);
+    }
+    assert!(masker.dfa().is_accepted(&text), "{text}");
+}
+
 #[test]
 fn test_complete_token_sequence_yields_valid_json() {
     let schema = schemars::schema_for!(Invoice);

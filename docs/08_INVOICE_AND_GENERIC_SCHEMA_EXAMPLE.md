@@ -134,6 +134,9 @@ The macro automatically synthesizes:
 
 ## 3. Practical Usage Examples
 
+> **These examples show the planned interface and do not run yet.** `CandleBackend` returns `LlmError::NotImplemented` until
+> DOC-1201. Today, use `DoculaPipeline` with your own `LlmBackend`, see [Module 20](20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md).
+
 ### Example A: Extracting from a PDF File (With Optional Validation)
 
 ```rust

@@ -51,6 +51,10 @@ sequenceDiagram
 
 ### 3.1 Generic Pipeline Interface
 
+> **`extract_structure` is the planned interface and does not exist yet.** Today, use `DoculaPipeline` with your own
+> `LlmBackend`, see [Module 20](20_ERGONOMIC_EXTRACTION_AND_ID_INFERENCE.md). No backend of `docula` runs a model yet
+> (DOC-1201).
+
 The user interacts with a single high-level typed function:
 
 ```rust
@@ -117,6 +121,9 @@ pub struct ValidationError {
 ```
 
 #### How the Optional Self-Repair Flow Works
+
+In `DoculaPipeline` the model is asked once, and then at most `max_repair_attempts` times more (default 2). The code below is
+the planned interface.
 
 ```rust
 /// Extracts a struct, and if it implements DocuValidate, performs optional integrity checks.

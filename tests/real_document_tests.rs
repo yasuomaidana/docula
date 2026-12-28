@@ -692,7 +692,7 @@ async fn test_real_pdf_end_to_end_pipeline_extraction(
     // The file has a second page, and the pipeline reads the first one only.
     assert_eq!(result.triage_reasons, ["1 page was not read: page 2"]);
     assert_eq!(result.confidence, 0.0);
-    assert_eq!(result.repair_attempts, 1);
+    assert_eq!(result.repair_attempts, 0);
 }
 
 #[tokio::test]

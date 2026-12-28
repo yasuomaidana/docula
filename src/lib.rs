@@ -55,8 +55,8 @@ mod tests {
         let dfa = schema::SchemaDfa::compile_json(r#"{"type":"object"}"#).unwrap();
         assert_eq!(dfa.root_type(), "object");
 
-        let mock_llm = llm::MockLlmBackend::new();
-        let _ = mock_llm;
+        let backend = llm::CandleBackend::new("model.gguf");
+        let _ = backend;
 
         let retriever = rag::RagRetriever::default();
         let _ = retriever;
