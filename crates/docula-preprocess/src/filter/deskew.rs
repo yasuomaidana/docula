@@ -53,9 +53,6 @@ const STRIP_WIDTH: u32 = 250;
 /// believed when level shows, and that of faint print only when it shows both in the rows and in the columns: the stripes of
 /// a table line up in one direction only.
 const SHOWS: f64 = 1.02;
-/// Dark print may show in its rows only, but then it stands out less than this many times more there than in its columns.
-/// Stripes and hatching stand out more.
-const STRIPED: f64 = 3.0;
 /// So many of the longest lines count no more than the next one: the four edges of a sheet on a table, the frame of a
 /// photograph or a few slanted edges in it say little about the print.
 const LONG_LINES: usize = 4;
@@ -75,8 +72,8 @@ const LEAST_DRIFT: f32 = 2.5;
 ///
 /// Two kinds of tilted page are often turned to the wrong angle: one with a slanted stamp or label and up to about a dozen
 /// short lines, and one that holds only a chart with many parallel sloping lines. A level page with a slanted stamp is
-/// turned only when it has hardly any other print. A sheet on a table with stripes, with dark or faint print, is now and then
-/// turned to the stripes.
+/// turned only when it has hardly any other print. A sheet on a table with strong stripes can be turned to them, most of
+/// all when its print is fainter than the stripes.
 #[derive(Debug, Clone)]
 pub struct HoughDeskewFilter {
     /// Maximum skew angle in degrees to correct (default 45.0, of which 43.9 can be told).
@@ -210,11 +207,12 @@ fn tilt_of(edges: &GrayImage, print: Print) -> Result<Option<f32>, LineError> {
     let Some(best) = peak(&fit, NEAR_LEVEL, SHARPNESS).or_else(|| far_peak(&fit)) else {
         return Ok(None);
     };
-    if looks_striped(
-        standing_out(&columns, best),
-        standing_out(&rows, best),
-        print,
-    ) {
+    // Not asked of dark print: ruled lines and small type show in their rows only, just like stripes.
+    if print == Print::Faint
+        && [&columns, &rows]
+            .iter()
+            .any(|one| standing_out(one, best) < SHOWS)
+    {
         return Ok(None);
     }
     // The last test looks at the whole page: it asks whether there is print, not where its rows are.
@@ -282,12 +280,6 @@ fn peak(fit: &[f64], most: usize, sharpness: f64) -> Option<usize> {
 fn far_peak(fit: &[f64]) -> Option<usize> {
     peak(fit, MAX_TILT, FAR_SHARPNESS)
         .filter(|best| best.abs_diff(LEVEL) > NEAR_LEVEL && standing_out(fit, LEVEL) < SHOWS)
-}
-
-/// Whether edges that stand out so much along and across a tilt are those of stripes instead of print.
-fn looks_striped(columns: f64, rows: f64, print: Print) -> bool {
-    let (less, more) = (columns.min(rows), columns.max(rows));
-    less < SHOWS && (print == Print::Faint || more >= STRIPED * less)
 }
 
 /// How many times better the tilt at `at` fits than those [`REACH`] steps away.
