@@ -2,6 +2,7 @@
 
 Needs reportlab, fpdf2 and Pillow. The PDFs named after a program hold one receipt with raised cents and sideways text
 beside it. The files named quantities have a quantity and a smaller price one blank apart, each word placed by itself.
+without-dollars.png has raised cents of 0.7 of the size, once without a currency and once with "€" behind.
 """
 
 import base64
@@ -21,6 +22,7 @@ TITLE = "TIENDA LA ESQUINA"
 ROWS = [("Coffee", "3", "50"), ("Bread", "12", "25"), ("Butter", "4", "99"), ("Total", "20", "74")]
 SIDE = "Original 77.10"
 QUANTITIES = [("Milk", "2", "12.50"), ("Table", "4", "12.50"), ("No.", "3", "1,250.00")]
+WITHOUT_DOLLARS = [("Te", "2,", "10", ""), ("Pan", "5,", "20", ""), ("Agua", "7", "10", ""), ("Leche", "7", "10", " €")]
 # Size and rise of the cents, in parts of the size of the amount.
 SMALL, RISE = 0.55, 0.32
 
@@ -117,5 +119,23 @@ def quantities():
     image.save(HERE / "quantities.png", optimize=True)
 
 
-for write in (reportlab, fpdf, chrome, picture, quantities):
+def without_dollars():
+    image = Image.new("L", (700, 370), 255)
+    draw = ImageDraw.Draw(image)
+    large, small = (ImageFont.truetype(FONT, size) for size in (34, 24))
+    draw.text((60, 60), TITLE, font=large, anchor="ls")
+    for i, (name, whole, cents, currency) in enumerate(WITHOUT_DOLLARS):
+        y = 130 + 60 * i
+        draw.text((60, y), name, font=large, anchor="ls")
+        left = 560 - draw.textlength(cents, font=large if whole.endswith(",") else small)
+        draw.text((left, y), whole, font=large, anchor="rs")
+        if whole.endswith(","):
+            draw.text((left, y), cents, font=large, anchor="ls")
+        else:
+            draw.text((left + 1, y - 7), cents, font=small, anchor="ls")
+        draw.text((560, y), currency, font=large, anchor="ls")
+    image.save(HERE / "without-dollars.png", optimize=True)
+
+
+for write in (reportlab, fpdf, chrome, picture, quantities, without_dollars):
     write()

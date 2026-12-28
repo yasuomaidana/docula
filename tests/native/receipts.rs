@@ -3,7 +3,7 @@
 //! Needs the models (`docula ocr-models download`), so the tests are ignored by default.
 
 use docula::domains::line_items::{ParsedReceipt, Reconciliation, UnparsedReason, parse_receipt};
-use docula::ocr::{ModelStore, NativeOcrEngine};
+use docula::ocr::{ModelStore, NativeOcrEngine, SpatialLayoutMap};
 use docula::{DoculaPipeline, DocumentSource};
 use docula_llm::MockLlmBackend;
 use rstest::rstest;
@@ -90,6 +90,28 @@ fn a_quantity_is_no_part_of_the_price_beside_it() {
         (UnparsedReason::UnclearAmount, "No. 3 1,250.00"),
     ];
     assert_eq!(rows, expected);
+}
+
+/// "7" and a raised "10" were read as "710", with a confidence of 1.00.
+#[rstest]
+#[case::bare("Agua", "7,10")]
+#[case::currency_behind("Leche", "7,10 €")]
+#[ignore = "needs the OCR models"]
+fn raised_cents_without_a_currency_in_front_are_read_or_marked(
+    #[case] name: &str,
+    #[case] price: &str,
+) {
+    let picture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/two_sizes/without-dollars.png"
+    );
+    let image = image::open(picture).expect("fixture").to_rgb8();
+    let spans = ENGINE.read(&image).expect("read").level_spans();
+    let layout = SpatialLayoutMap::from_spans(spans, image.dimensions());
+    let mut rows = layout.lines.iter();
+    let row = rows.find(|line| line.text.starts_with(name)).expect("row");
+    let is_marked = row.spans.iter().any(|span| span.confidence < 0.85);
+    assert!(row.text.ends_with(price) || is_marked, "{row:?}");
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
