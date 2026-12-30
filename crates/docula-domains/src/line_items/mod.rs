@@ -128,3 +128,18 @@ pub struct ParsedReceipt {
     /// Rows a person or a model has to look at.
     pub unparsed: Vec<UnparsedRow>,
 }
+
+impl ParsedReceipt {
+    /// Everything that says where it was printed.
+    fn printed_mut(&mut self) -> impl Iterator<Item = &mut Printed> {
+        let single = self.subtotal.iter_mut().chain(&mut self.total);
+        let stated = single.chain(&mut self.taxes).chain(&mut self.payments);
+        let texts = self.folio.iter_mut().chain(&mut self.date);
+        let items = self.items.iter_mut().map(|item| &mut item.printed);
+        items
+            .chain(stated.map(|stated| &mut stated.printed))
+            .chain(texts.map(|text| &mut text.printed))
+            .chain(self.unparsed.iter_mut().map(|row| &mut row.printed))
+            .chain(&mut self.other)
+    }
+}
