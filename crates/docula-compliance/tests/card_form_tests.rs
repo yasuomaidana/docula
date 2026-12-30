@@ -446,3 +446,20 @@ fn no_card_in_its_own_groups_is_released() {
         assert!(REDACTOR.censors(&line), "{line}");
     }
 }
+
+/// Text on its side beside the page is a line of its own for the model, so it does not mix the rows here either.
+#[rstest]
+#[case::boxes("Total|37.00\n4111|1111|1111|1111\nFecha|12/27\nCaja|3")]
+#[case::two_parts("Total|37.00\n4111 1111|1111 1111\nFecha|12/27\nCaja|3")]
+#[case::two_rows("Total\n4111 1111\n1111 1111\nGracias")]
+fn sideways_text_does_not_hide_a_card(#[case] rows: &str, #[values(0.01, 0.95)] left: f32) {
+    let upright = page(rows);
+    let bbox = BoundingBox::from_coords_clamped(left, 0.08, left + 0.02, 0.4);
+    let margin = "Folio fiscal A-4500 de la sucursal".to_string();
+    let mut spans = upright.clone();
+    spans.push(SpatialSpan::new(margin, bbox, 0, 0.99).expect("span"));
+    let judged = REDACTOR.judge_page(&spans);
+    assert!(judged.iter().any(|judged| judged.is_censored));
+    assert_eq!(judged[..upright.len()], REDACTOR.judge_page(&upright));
+    assert_eq!(judged[upright.len()], Judgement::default());
+}

@@ -87,6 +87,19 @@ impl Quad {
         ])
     }
 
+    /// The part of the quad between two fractions of its height.
+    #[must_use]
+    pub fn slice_across(&self, from: f32, to: f32) -> Self {
+        self.turned_down().slice(from, to).turned()
+    }
+
+    /// Whether the text runs more up or down than to the right.
+    #[must_use]
+    pub fn is_sideways(&self) -> bool {
+        let [tl, tr, ..] = self.0;
+        (tr.1 - tl.1).abs() > (tr.0 - tl.0).abs()
+    }
+
     /// The same region read bottom to top.
     #[must_use]
     pub fn turned(&self) -> Self {

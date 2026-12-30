@@ -1,6 +1,6 @@
 //! Where the spans of a page stand: on one row, below each other, in the columns of a table.
 
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, SpatialSpan, find_sideways};
 use std::collections::BTreeMap;
 
 fn middle(span: &SpatialSpan) -> f32 {
@@ -33,19 +33,26 @@ pub(crate) fn is_in_column(other: &SpatialSpan, span: &SpatialSpan) -> bool {
         && span.bbox.top_left.x < other.bbox.bottom_right.x
 }
 
-/// The spans in the rows that the model gets as lines, page by page from the top, each from left to right.
+/// The spans in the rows that the model gets as lines, page by page from the top, each from left to right. Text on its
+/// side is high enough to stand on many rows. Each such span is a row of its own, behind the others of its page.
 pub(crate) fn rows(page: &[SpatialSpan]) -> Vec<Vec<usize>> {
-    let mut pages: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let is_sideways = find_sideways(page);
+    let mut pages: BTreeMap<usize, [Vec<usize>; 2]> = BTreeMap::new();
     for (at, span) in page.iter().enumerate() {
-        pages.entry(span.page_index).or_default().push(at);
+        let spans = pages.entry(span.page_index).or_default();
+        spans[usize::from(is_sideways[at])].push(at);
     }
-    let rows_of = |spans: &Vec<usize>| {
+    let rows_of = |spans: &[usize]| -> Vec<Vec<usize>> {
         let boxes: Vec<_> = spans.iter().map(|&at| page[at].bbox).collect();
         let rows = BoundingBox::rows(&boxes).into_iter();
         rows.map(|row| row.iter().map(|&at| spans[at]).collect())
-            .collect::<Vec<_>>()
+            .collect()
     };
-    pages.values().flat_map(rows_of).collect()
+    let rows = pages.values().flat_map(|[upright, sideways]| {
+        let alone = rows_of(sideways).into_iter().flatten().map(|at| vec![at]);
+        rows_of(upright).into_iter().chain(alone)
+    });
+    rows.collect()
 }
 
 /// The spans that stand below each other, from the top. A span can be in several columns.

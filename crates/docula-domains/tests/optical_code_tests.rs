@@ -123,7 +123,7 @@ fn a_cfdi_code_does_not_change_the_currency(cfdi: MexicanSatCfdiPayload, #[case]
 #[rstest]
 fn the_printed_values_win_over_a_cfdi_code_and_the_contradiction_is_reported(
     mut cfdi: MexicanSatCfdiPayload,
-    #[values(0.0, 1160.01)] total: f64,
+    #[values(1159.0, 1160.01)] total: f64,
 ) {
     cfdi.total = total;
     let mut invoice = invoice("MXN", 1160.0, None);
@@ -201,7 +201,7 @@ fn the_folio_of_a_cfdi_is_completed_or_compared(
 /// The code may hold up to six decimals, the document two.
 #[rstest]
 fn a_total_rounded_to_cents_is_no_contradiction(mut cfdi: MexicanSatCfdiPayload) {
-    cfdi.total = 1159.995_001;
+    cfdi.total = 1_159.995_001;
     let mut invoice = invoice("MXN", 1160.0, None);
     assert_eq!(invoice.apply_sat_cfdi(&cfdi), []);
     assert_eq!(invoice.total_amount, 1160.0);
@@ -285,4 +285,41 @@ fn empty_fields_are_completed_from_the_code(swiss: SwissQrPayload) {
     assert_eq!(payment.iban.as_deref(), Some(IBAN));
     assert_eq!(payment.beneficiary_name.as_deref(), Some("Acme GmbH"));
     assert_eq!(payment.reference.as_deref(), Some("RF18539007547034"));
+}
+
+/// An IBAN or RFC is shown in part, and another way of writing it is no contradiction.
+#[rstest]
+#[case::same("IBAN CH64 3196 1000 0044 2155 7", "")]
+#[case::other(
+    "DE71110220330123456789",
+    "The invoice already holds DE71…6789, and an optical code says CH64…1557"
+)]
+fn an_iban_is_shown_in_part(epc: SepaEpcPayload, #[case] iban: &str, #[case] expected: &str) {
+    let payment = payment(iban, "bhbldehh", "Acme GmbH", "Invoice 7");
+    let found = invoice("EUR", 1160.0, payment).apply_sepa_epc(&epc);
+    let messages: Vec<_> = found.iter().map(|c| c.error_message.as_str()).collect();
+    assert_eq!(messages.concat(), expected);
+}
+
+#[rstest]
+#[case::hyphens("VISM-990101-474", "")]
+#[case::other(
+    "AAA010101AAA",
+    "The invoice already holds AAA0…1AAA, and an optical code says VISM…1474"
+)]
+fn an_rfc_is_shown_in_part(cfdi: MexicanSatCfdiPayload, #[case] rfc: &str, #[case] expected: &str) {
+    let mut invoice = invoice("MXN", 1160.0, None);
+    invoice.vendor_tax_id = some(rfc);
+    let found = invoice.apply_sat_cfdi(&cfdi);
+    let messages: Vec<_> = found.iter().map(|c| c.error_message.as_str()).collect();
+    assert_eq!(messages.concat(), expected);
+}
+
+/// The code of a payment receipt always says 0, while the document shows what was paid.
+#[rstest]
+fn a_cfdi_over_0_says_nothing_about_the_total(mut cfdi: MexicanSatCfdiPayload) {
+    cfdi.total = 0.0;
+    let mut invoice = invoice("MXN", 1160.0, None);
+    assert_eq!(paths(&invoice.apply_sat_cfdi(&cfdi)), Vec::<&str>::new());
+    assert_eq!(invoice.total_amount, 1160.0);
 }

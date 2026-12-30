@@ -1,4 +1,4 @@
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, JoinedSpan, SpatialSpan, find_sideways, join_split_amounts};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -92,32 +92,32 @@ pub struct SpatialLayoutMap {
 
 impl SpatialLayoutMap {
     /// Constructs a `SpatialLayoutMap` by clustering unordered spans into reading order.
+    ///
+    /// The parts of an amount printed in two sizes are joined, or marked with confidence 0 when it is not certain that
+    /// they are one ([`join_split_amounts`]). Sideways text beside upright rows gets lines of its own
+    /// ([`find_sideways`]).
     #[must_use]
     pub fn from_spans(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
-        if spans.is_empty() {
-            return Self {
-                lines: Vec::new(),
-                page_dimensions,
+        let is_sideways = find_sideways(&spans);
+        let (mut sideways, mut upright) = (Vec::new(), Vec::new());
+        for JoinedSpan { span, sources } in join_split_amounts(spans) {
+            let lines = if is_sideways[sources[0]] {
+                &mut sideways
+            } else {
+                &mut upright
             };
+            lines.push(span);
         }
 
-        let boxes: Vec<_> = spans.iter().map(|span| span.bbox).collect();
-        let rows = BoundingBox::rows(&boxes).into_iter();
-        let mut spans: Vec<_> = spans.into_iter().map(Some).collect();
-        let mut lines: Vec<_> = rows
-            .filter_map(|row| {
-                TextLine::from_spans(row.iter().filter_map(|&at| spans[at].take()).collect())
-            })
+        // Each line with the height at which it is read
+        let mut lines: Vec<(f32, TextLine)> = cluster(upright)
+            .into_iter()
+            .filter_map(TextLine::from_spans)
+            .map(|line| (line.bbox.top_left.y, line))
+            .chain(sideways_lines(sideways))
             .collect();
-
-        // Sort lines top to bottom by their bounding box top_left.y
-        lines.sort_by(|a, b| {
-            a.bbox
-                .top_left
-                .y
-                .partial_cmp(&b.bbox.top_left.y)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let lines = lines.into_iter().map(|(_, line)| line).collect();
 
         Self {
             lines,
@@ -177,4 +177,39 @@ impl SpatialLayoutMap {
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
+}
+
+/// Groups upright spans into horizontal lines, each from left to right.
+fn cluster(spans: Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>> {
+    let boxes: Vec<_> = spans.iter().map(|span| span.bbox).collect();
+    let mut spans: Vec<_> = spans.into_iter().map(Some).collect();
+    let rows = BoundingBox::rows(&boxes).into_iter();
+    rows.map(|row| row.iter().filter_map(|&at| spans[at].take()).collect())
+        .collect()
+}
+
+/// A line for each sideways span, with the height at which it is read. Spans side by side are the lines of one text: they
+/// are read at the height of the highest one, from left to right.
+fn sideways_lines(mut spans: Vec<SpatialSpan>) -> Vec<(f32, TextLine)> {
+    spans.sort_by(|a, b| a.bbox.top_left.y.total_cmp(&b.bbox.top_left.y));
+    let mut texts: Vec<Vec<SpatialSpan>> = Vec::new();
+    for span in spans {
+        let is_beside = |text: &&mut Vec<SpatialSpan>| {
+            let first = &text[0].bbox;
+            span.bbox.top_left.y < first.bottom_right.y
+        };
+        match texts.last_mut().filter(is_beside) {
+            Some(text) => text.push(span),
+            None => texts.push(vec![span]),
+        }
+    }
+    let lines = texts.into_iter().flat_map(|mut text| {
+        let top = text[0].bbox.top_left.y;
+        text.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));
+        let lines = text
+            .into_iter()
+            .filter_map(|span| TextLine::from_spans(vec![span]));
+        lines.map(move |line| (top, line))
+    });
+    lines.collect()
 }
