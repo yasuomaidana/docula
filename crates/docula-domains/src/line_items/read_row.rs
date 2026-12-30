@@ -64,11 +64,7 @@ impl<'a> ReadRow<'a> {
             kind,
             label,
             amounts,
-            printed: Printed {
-                text: row.text(spans),
-                confidence: row.confidence(spans),
-                spans: row.0.clone(),
-            },
+            printed: row.printed(spans),
             price_line: None,
             after_times,
         }

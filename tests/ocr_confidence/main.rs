@@ -12,6 +12,7 @@ mod pdf;
 mod pdf_fixture;
 mod pictures;
 mod text_layer;
+mod two_sizes;
 
 use common::{Doc, page, png};
 use docula::ocr::{MockOcrEngine, OcrEngine, OcrError};
