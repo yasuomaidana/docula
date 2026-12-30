@@ -1,5 +1,7 @@
+use docula_core::Doubt;
 use docula_core::error::GeometryError;
 use docula_core::geometry::{BoundingBox, PixelRect, Point, Polygon, SpatialSpan};
+use rstest::rstest;
 
 #[test]
 fn test_point_creation_and_bounds() {
@@ -232,5 +234,26 @@ fn test_spatial_span_creation_and_confidence() {
     let clamped_span = SpatialSpan::with_clamped_confidence("Test", bbox, 0, 1.5);
     assert_eq!(clamped_span.confidence, 1.0);
     let unknown = SpatialSpan::with_clamped_confidence("Test", bbox, 0, f32::NAN);
-    assert_eq!(unknown.confidence, 0.0);
+    assert_eq!(
+        (unknown.confidence, unknown.doubt),
+        (0.0, Some(Doubt::NoConfidence))
+    );
+}
+
+/// A score that is none is a cause of its own, unless there is another one.
+#[rstest]
+#[case::score(0.3, None, None)]
+#[case::zero(0.0, None, None)]
+#[case::nan(f32::NAN, None, Some(Doubt::NoConfidence))]
+#[case::per_cent(97.0, None, Some(Doubt::NoConfidence))]
+#[case::other_cause(f32::NAN, Some(Doubt::SmallCents), Some(Doubt::SmallCents))]
+fn a_confidence_that_is_none_is_a_cause(
+    #[case] confidence: f32,
+    #[case] doubt: Option<Doubt>,
+    #[case] expected: Option<Doubt>,
+) {
+    let bbox = BoundingBox::from_coords(0.1, 0.1, 0.5, 0.2).expect("box");
+    let mut span = SpatialSpan::new("890", bbox, 0, 1.0).expect("span");
+    (span.confidence, span.doubt) = (confidence, doubt);
+    assert_eq!(span.known_doubt(), expected);
 }

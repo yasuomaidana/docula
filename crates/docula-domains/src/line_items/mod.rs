@@ -18,6 +18,8 @@ mod read_row;
 mod reconcile;
 mod rows;
 
+use docula_core::Doubt;
+
 pub use amount::Money;
 pub use parser::parse_receipt;
 pub use reconcile::Reconciliation;
@@ -29,6 +31,8 @@ pub struct Printed {
     pub text: String,
     /// Confidence of the least certain span of the row.
     pub confidence: f32,
+    /// Why a person has to compare the row with the paper, if it is not only a low score.
+    pub doubt: Option<Doubt>,
     /// Indices of the row's spans in the slice given to [`parse_receipt`].
     pub spans: Vec<usize>,
 }

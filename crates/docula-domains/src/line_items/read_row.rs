@@ -153,6 +153,7 @@ impl<'a> ReadRow<'a> {
             printed: Printed {
                 text: format!("{} {}", name.text, price.text),
                 confidence: name.confidence.min(price.confidence),
+                doubt: name.doubt.or(price.doubt),
                 spans: name.spans.into_iter().chain(price.spans).collect(),
             },
             price_line: Some(quantity),

@@ -60,11 +60,11 @@ impl Reading {
 pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans.retain(|span| !span.text.trim().is_empty());
     for span in &mut spans {
-        span.confidence = span.known_confidence();
+        (span.confidence, span.doubt) = (span.known_confidence(), span.known_doubt());
     }
     for JoinedSpan { span, sources } in join_split_amounts(spans.clone()) {
         if let [source] = sources[..] {
-            spans[source].confidence = span.confidence;
+            (spans[source].confidence, spans[source].doubt) = (span.confidence, span.doubt);
         }
     }
     spans

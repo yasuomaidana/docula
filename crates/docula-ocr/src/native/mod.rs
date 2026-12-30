@@ -37,7 +37,7 @@ pub use page::{OcrLine, OcrPage, OcrWord};
 use crate::engine::OcrEngine;
 use crate::error::OcrError;
 use detect::SideLimits;
-use docula_core::SpatialSpan;
+use docula_core::{Doubt, SpatialSpan};
 use image::{DynamicImage, Rgb, RgbImage, RgbaImage};
 use recognize::Glyph;
 use rten::Model;
@@ -57,6 +57,8 @@ struct Reading {
     parts: Vec<(Vec<Glyph>, Quad)>,
     /// It has small cents, or digits of several sizes that cannot be told apart.
     has_small_cents: bool,
+    /// Why the text cannot be trusted.
+    doubt: Option<Doubt>,
 }
 
 /// Reads printed text, and handwriting with less success, in Latin and CJK scripts.
@@ -115,10 +117,16 @@ impl NativeOcrEngine {
             let Reading {
                 parts,
                 has_small_cents,
+                doubt,
             } = self.read_parts(image, quad)?;
             for (glyphs, quad) in parts {
                 match OcrLine::from_glyphs(&glyphs, quad) {
-                    Some(line) => lines.push((line, has_small_cents)),
+                    Some(mut line) => {
+                        if let Some(doubt) = doubt {
+                            line.distrust(doubt);
+                        }
+                        lines.push((line, has_small_cents));
+                    }
                     None => blanks.push(quad),
                 }
             }
@@ -129,7 +137,7 @@ impl NativeOcrEngine {
     /// Reads a region. If digits of two sizes touch in it, each part is read on its own, because the network does not
     /// see that the "99" of "$1" and a raised "99" are cents. When that is not possible the line gets the score 0.
     fn read_parts(&self, image: &RgbImage, quad: Quad) -> Result<Reading, OcrError> {
-        let (mut glyphs, quad) = self.read_region(image, quad)?;
+        let (glyphs, quad) = self.read_region(image, quad)?;
         let mut parts = Vec::new();
         let mut is_cents = true;
         match sizes::measure(image, &quad, &glyphs) {
@@ -137,6 +145,7 @@ impl NativeOcrEngine {
                 return Ok(Reading {
                     parts: vec![(glyphs, quad)],
                     has_small_cents: false,
+                    doubt: None,
                 });
             }
             Sizes::Unclear => {}
@@ -155,14 +164,17 @@ impl NativeOcrEngine {
             return Ok(Reading {
                 parts,
                 has_small_cents: is_cents,
+                doubt: None,
             });
-        }
-        for glyph in &mut glyphs {
-            glyph.score = 0.0;
         }
         Ok(Reading {
             parts: vec![(glyphs, quad)],
             has_small_cents: true,
+            doubt: Some(if is_cents {
+                Doubt::SmallCents
+            } else {
+                Doubt::SplitAmount
+            }),
         })
     }
 

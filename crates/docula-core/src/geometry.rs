@@ -1,3 +1,4 @@
+use crate::doubt::Doubt;
 use crate::error::GeometryError;
 use serde::{Deserialize, Serialize};
 
@@ -401,6 +402,9 @@ pub struct SpatialSpan {
     pub page_index: usize,
     /// Recognition or extraction confidence score $[0.0, 1.0]$; see [`SpatialSpan::known_confidence`].
     pub confidence: f32,
+    /// Why the confidence was set to 0, if it was not the score of an engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<Doubt>,
 }
 
 impl SpatialSpan {
@@ -422,6 +426,7 @@ impl SpatialSpan {
             bbox,
             page_index,
             confidence,
+            doubt: None,
         })
     }
 
@@ -434,6 +439,19 @@ impl SpatialSpan {
         } else {
             0.0
         }
+    }
+
+    /// The cause of the doubt; [`Doubt::NoConfidence`] if there is none and the confidence is not between 0 and 1.
+    #[must_use]
+    pub fn known_doubt(&self) -> Option<Doubt> {
+        let is_score = (0.0..=1.0).contains(&self.confidence);
+        self.doubt.or((!is_score).then_some(Doubt::NoConfidence))
+    }
+
+    /// Sets the confidence to 0, so that a person looks at the text. An earlier cause stays.
+    pub fn distrust(&mut self, doubt: Doubt) {
+        self.confidence = 0.0;
+        self.doubt.get_or_insert(doubt);
     }
 
     /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0.
@@ -452,6 +470,7 @@ impl SpatialSpan {
             } else {
                 confidence.clamp(0.0, 1.0)
             },
+            doubt: confidence.is_nan().then_some(Doubt::NoConfidence),
         }
     }
 }

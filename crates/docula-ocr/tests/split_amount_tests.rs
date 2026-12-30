@@ -4,7 +4,7 @@
 #[path = "../../docula-core/tests/common/print.rs"]
 mod print;
 
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, Doubt, SpatialSpan};
 use docula_ocr::SpatialLayoutMap;
 use print::{SIZE, parts, right, text};
 use rstest::rstest;
@@ -188,7 +188,27 @@ fn only_the_doubtful_amount_is_marked() {
     let spans = &layout.lines[0].spans;
     let doubts: Vec<_> = spans
         .iter()
-        .map(|s| (s.text.as_str(), s.confidence))
+        .map(|s| (s.text.as_str(), s.confidence, s.doubt))
         .collect();
-    assert_eq!(doubts, [("Coffee", 1.0), ("7", 0.0), ("49", 0.0)]);
+    let split = Some(Doubt::SplitAmount);
+    assert_eq!(
+        doubts,
+        [("Coffee", 1.0, None), ("7", 0.0, split), ("49", 0.0, split)]
+    );
+}
+
+/// The parts can come with a doubt of the engine. It is more exact than what the layout finds.
+#[rstest]
+#[case::joined("$1", 0)]
+#[case::joined_with_doubtful_cents("$1", 1)]
+#[case::not_joined("1", 0)]
+fn the_cause_of_a_part_stays(#[case] whole: &'static str, #[case] doubtful: usize) {
+    let mut spans = parts(300.0, 100.0, &[(whole, 1.0, 0.0), ("99", 0.55, UP)]);
+    spans[doubtful].distrust(Doubt::SmallCents);
+    let layout = SpatialLayoutMap::from_spans(spans, (600, 800));
+    let weakest = layout.lines[0].weakest_span().expect("span");
+    assert_eq!(
+        (weakest.confidence, weakest.doubt),
+        (0.0, Some(Doubt::SmallCents))
+    );
 }

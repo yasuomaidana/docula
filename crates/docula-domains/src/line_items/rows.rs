@@ -72,6 +72,7 @@ impl Row {
         Printed {
             text: self.text(spans),
             confidence: self.confidence(spans),
+            doubt: self.0.iter().find_map(|&i| spans[i].known_doubt()),
             spans: self.0.clone(),
         }
     }
