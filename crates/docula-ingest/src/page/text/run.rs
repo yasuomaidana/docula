@@ -19,6 +19,8 @@ pub(crate) struct Run {
     words: Vec<(usize, Rect)>,
     /// Whether a reader of the page can see it.
     pub is_visible: bool,
+    /// Whether an opaque picture was painted over it. One that is clipped can still leave it visible.
+    pub is_covered: bool,
     /// Characters that are not blank, known or not.
     pub characters: usize,
     /// How many of them are not known.
@@ -38,6 +40,7 @@ impl Run {
             area,
             words: Vec::new(),
             is_visible,
+            is_covered: false,
             characters: 0,
             unread: 0,
             is_doubtful: false,

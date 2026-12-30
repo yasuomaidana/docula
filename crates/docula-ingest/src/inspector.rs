@@ -1,6 +1,6 @@
 use crate::error::IngestError;
 use crate::page::{PageContent, PdfReader, Run};
-use crate::types::RouterConfig;
+use crate::types::{PicturePlace, RouterConfig};
 use docula_core::SpatialSpan;
 use lopdf::{Document, Object, ObjectId};
 
@@ -28,6 +28,8 @@ pub struct PageInspection {
     pub spatial_spans: Vec<SpatialSpan>,
     /// Text of annotations and form fields that is missing in a picture of the page, with confidence 0.
     pub undrawn_text: Vec<SpatialSpan>,
+    /// Where pictures lie whose text is not in `spatial_spans`.
+    pub pictures: Vec<PicturePlace>,
 }
 
 /// Low-level PDF object tree inspector built on `lopdf`.
@@ -67,9 +69,7 @@ impl PdfInspector {
         // 2. Read what the page draws, and look for text that is there but not shown
         let mut content = reader.read_page(page_id);
         let is_picture_page = content.picture_share() >= config.min_picture_share;
-        if is_picture_page {
-            reader.hide_text_below_pictures(&mut content);
-        }
+        reader.mark_text_below_pictures(&mut content, is_picture_page);
         reader.read_annotations(page_id, &mut content);
         let has_images = content.has_inline_picture || reader.has_picture(page_id);
         let mut runs = content.runs.iter();
@@ -98,6 +98,7 @@ impl PdfInspector {
             is_annotated_scan,
             spatial_spans,
             undrawn_text: Self::spatial_spans(&content.undrawn, page_index),
+            pictures: content.picture_places(config),
         })
     }
 

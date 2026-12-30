@@ -10,6 +10,7 @@ pub mod code_routing;
 pub mod config;
 pub mod error;
 pub mod exemplars;
+mod pictures;
 mod prompt;
 mod reading;
 pub mod sanitize;
@@ -149,8 +150,11 @@ impl DoculaPipeline {
     /// pages, slides and workbook sheets are not read; a document that has any goes to review.
     ///
     /// A scanned page with a little digital text on it, such as a stamp, is read by OCR; one with hidden text goes to
-    /// review. A picture beside a lot of digital text, such as a receipt pasted into a report, is not read, and
-    /// nothing says so. The same holds for a picture that covers less than a tenth of the page, beside any text.
+    /// review. A picture beside digital text, such as a receipt pasted into a report, is read by OCR and its text put in
+    /// its place. A PDF with a picture that may hold text goes to review when there is no OCR engine, or when the
+    /// picture cannot be drawn. A picture smaller than
+    /// [`RouterConfig::min_read_picture_share`](docula_ingest::RouterConfig::min_read_picture_share) is neither read nor
+    /// reported, nor is doubtful text without a digit in a logo. Pictures in office files are not read.
     ///
     /// # Errors
     /// Every extraction needs a model: without a backend it fails with [`LlmError::NotConfigured`], and with one

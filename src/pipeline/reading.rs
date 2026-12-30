@@ -6,7 +6,7 @@
 
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::{BoundingBox, DocumentSource, JoinedSpan, SpatialSpan, join_split_amounts};
-use docula_ingest::{DocumentRoutingReport, PageRoute};
+use docula_ingest::{DocumentRoutingReport, PageRoute, PicturePlace};
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
 
@@ -29,6 +29,8 @@ pub(super) struct Unread {
     pages: Vec<String>,
     /// Names the pages in it that have values of form fields, or notes, which no picture of the page shows.
     undrawn: Vec<String>,
+    /// Names the pictures beside digital text that were not read.
+    pictures: Vec<String>,
 }
 
 impl Unread {
@@ -51,34 +53,52 @@ impl Unread {
         }
     }
 
+    /// Adds the pictures that were not read of a page.
+    fn add_pictures(&mut self, page_index: usize, pictures: &[PicturePlace]) {
+        let per_cent = |share: f32| (share * 100.0).round();
+        self.pictures.extend(pictures.iter().map(|picture| {
+            let corner = picture.bbox.top_left;
+            format!(
+                "on page {}, {} % from the left and {} % from the top, {} % of the page",
+                page_index + 1,
+                per_cent(corner.x),
+                per_cent(corner.y),
+                per_cent(picture.share),
+            )
+        }));
+    }
+
     /// Adds what is unread of another document, called `document`.
     pub fn add(&mut self, other: Self, document: &str) {
         let named = |page: String| format!("{page} of {document}");
         self.pages.extend(other.pages.into_iter().map(named));
         self.undrawn.extend(other.undrawn.into_iter().map(named));
+        self.pictures.extend(other.pictures.into_iter().map(named));
     }
 
     fn is_empty(&self) -> bool {
-        self.pages.is_empty() && self.undrawn.is_empty()
+        self.pages.is_empty() && self.undrawn.is_empty() && self.pictures.is_empty()
     }
 
     /// Never quotes the text: it may be a secret.
     fn reasons(&self) -> impl Iterator<Item = String> {
-        let pages = match self.pages.as_slice() {
+        let counted = |names: &[String], noun: &str| match names {
             [] => None,
-            [page] => Some(format!("1 page was not read: {page}")),
+            [name] => Some(format!("1 {noun} was not read: {name}")),
             [first, ..] => Some(format!(
-                "{} pages were not read, the first is {first}",
-                self.pages.len()
+                "{} {noun}s were not read, the first is {first}",
+                names.len()
             )),
         };
+        let pages = counted(&self.pages, "page");
+        let pictures = counted(&self.pictures, "picture");
         let undrawn = (!self.undrawn.is_empty()).then(|| {
             format!(
                 "Values of form fields or notes are not in the picture that was read: {}",
                 self.undrawn.join(", ")
             )
         });
-        pages.into_iter().chain(undrawn)
+        pages.into_iter().chain(undrawn).chain(pictures)
     }
 }
 
@@ -166,19 +186,21 @@ fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
 }
 
 impl DoculaPipeline {
-    /// The first page and its text: from the file's own text layer when it has a usable one, else by OCR.
+    /// The first page and its text: from the file's own text layer when it has a usable one, else by OCR. Pictures beside
+    /// the text layer are read by OCR too.
     pub(super) fn read_first_page(
         &self,
         source: &DocumentSource,
     ) -> Result<Reading, DoculaPipelineError> {
         let report = self.router.route_source(source)?;
-        let unread = Unread::later_pages(&report);
-        let (text_layer, is_searchable_scan) = match report.routes.into_iter().next() {
+        let mut unread = Unread::later_pages(&report);
+        let (mut text, is_searchable_scan, pictures) = match report.routes.into_iter().next() {
             Some(PageRoute::BornDigital {
                 text_layer,
                 is_searchable_scan,
+                pictures,
                 ..
-            }) => (text_layer, is_searchable_scan),
+            }) => (text_layer, is_searchable_scan, pictures),
             route => {
                 let mut reading = self.read_buffer(self.render_or_load_source(source)?, unread)?;
                 if let Some(PageRoute::NeedsOcr { undrawn_text, .. }) = route {
@@ -191,11 +213,14 @@ impl DoculaPipeline {
             self.render_or_load_source(source)?
         } else {
             self.office_rasterizer
-                .render_spans(&text_layer, 0, self.config.dpi)?
+                .render_spans(&text, 0, self.config.dpi)?
         };
+        let of_pictures = self.read_pictures(&buffer, pictures)?;
+        text.extend(of_pictures.spans);
+        unread.add_pictures(0, &of_pictures.unread);
         Ok(Reading {
             is_searchable_scan,
-            ..Reading::new(buffer, text_layer, unread)
+            ..Reading::new(buffer, text, unread)
         })
     }
 

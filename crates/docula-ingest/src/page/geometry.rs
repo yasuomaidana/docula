@@ -4,6 +4,7 @@
 use super::lookup::{Ancestry, numbers};
 use docula_core::BoundingBox;
 use lopdf::{Document, Object};
+use std::ops::Range;
 
 /// US Letter, for a page that states no size.
 const DEFAULT_BOX: [f32; 4] = [0.0, 0.0, 612.0, 792.0];
@@ -167,8 +168,7 @@ impl Rect {
     }
 
     pub fn has_centre_of(self, other: Self) -> bool {
-        let across = (other.left + other.right) / 2.0;
-        let down = (other.top + other.bottom) / 2.0;
+        let (across, down) = other.centre();
         (self.left..=self.right).contains(&across) && (self.top..=self.bottom).contains(&down)
     }
 
@@ -200,6 +200,36 @@ impl Rect {
         }
     }
 
+    /// The points of a grid of `count` by `count` over the page that lie in it, as columns and rows. The first point is
+    /// half a step from the edge of the page.
+    pub fn grid_points(self, count: usize) -> (Range<usize>, Range<usize>) {
+        let index = |edge: f32| (edge.clamp(0.0, 1.0) * count as f32 + 0.5) as usize;
+        let between = |from, to| index(from).min(count)..index(to).min(count);
+        (
+            between(self.left, self.right),
+            between(self.top, self.bottom),
+        )
+    }
+
+    /// The rectangle that reaches one step of such a grid beyond these points, so that it holds all that covers them.
+    pub fn around_grid_points(columns: Range<usize>, rows: Range<usize>, count: usize) -> Self {
+        let before = |point: usize| (point as f32 - 0.5) / count as f32;
+        let after = |end: usize| (end as f32 + 0.5) / count as f32;
+        Self {
+            left: before(columns.start),
+            top: before(rows.start),
+            right: after(columns.end),
+            bottom: after(rows.end),
+        }
+    }
+
+    pub fn centre(self) -> (f32, f32) {
+        (
+            (self.left + self.right) / 2.0,
+            (self.top + self.bottom) / 2.0,
+        )
+    }
+
     pub fn touches(self, other: Self) -> bool {
         self.right > other.left
             && self.left < other.right
@@ -216,23 +246,4 @@ impl Rect {
     pub fn bounding_box(self) -> BoundingBox {
         BoundingBox::from_coords_clamped(self.left, self.top, self.right, self.bottom)
     }
-}
-
-/// The share of the page, from 0 to 1, that lies under at least one of the rectangles. It is counted on a grid of
-/// points, so the strips and tiles many scanners write add up, and overlaps count once.
-pub(super) fn covered_share(areas: impl Iterator<Item = Rect>) -> f32 {
-    const POINTS: usize = 100;
-    // The points of the grid between two edges; the first lies half a step from the edge of the page.
-    let between = |from: f32, to: f32| {
-        let index = |edge: f32| (edge.clamp(0.0, 1.0) * POINTS as f32 + 0.5) as usize;
-        index(from).min(POINTS)..index(to).min(POINTS)
-    };
-    let mut covered = vec![[false; POINTS]; POINTS];
-    for area in areas {
-        for row in &mut covered[between(area.top, area.bottom)] {
-            row[between(area.left, area.right)].fill(true);
-        }
-    }
-    let count = covered.iter().flatten().filter(|point| **point).count();
-    count as f32 / (POINTS * POINTS) as f32
 }

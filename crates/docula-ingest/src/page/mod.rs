@@ -7,6 +7,7 @@
 
 mod annotation;
 mod budget;
+mod coverage;
 mod font;
 mod geometry;
 mod known;
@@ -15,7 +16,9 @@ mod lookup;
 mod reader;
 mod text;
 
-use geometry::{Matrix, Rect, covered_share};
+use crate::types::{PicturePlace, RouterConfig};
+use coverage::Coverage;
+use geometry::{Matrix, Rect};
 use lookup::Ancestry;
 use lopdf::{Dictionary, Object, ObjectId};
 use reader::PageReader;
@@ -26,6 +29,10 @@ pub(crate) use text::Run;
 
 /// So many comparisons of a picture with a run of text cost one unit.
 const COMPARISONS_PER_UNIT: usize = 8;
+
+/// A picture with fewer pixels holds no text: the smallest digits that can be read are six pixels high, and an amount has
+/// four of them. Pictures of a single pixel fill areas with a colour.
+const MIN_PIXELS: usize = 200;
 
 /// What a page draws.
 #[derive(Debug, Default)]
@@ -47,6 +54,8 @@ struct Picture {
     area: Rect,
     /// Nothing below it can be seen.
     is_opaque: bool,
+    /// Its own size, `usize::MAX` if the file does not say it.
+    pixels: usize,
     /// How many runs of text were painted before it.
     runs_below: usize,
 }
@@ -54,7 +63,43 @@ struct Picture {
 impl PageContent {
     /// The share of the page that pictures cover, from 0 to 1.
     pub fn picture_share(&self) -> f32 {
-        covered_share(self.pictures.iter().map(|picture| picture.area))
+        self.coverage().share()
+    }
+
+    fn coverage(&self) -> Coverage {
+        Coverage::of(self.pictures.iter().map(|picture| picture.area))
+    }
+
+    /// Where pictures lie that can hold text which the page has nowhere else. Pictures that touch are one place. Left out
+    /// is what is too small or has too few pixels, and what has invisible text on it, as OCR software writes it.
+    pub fn picture_places(&self, config: &RouterConfig) -> Vec<PicturePlace> {
+        let patches = self.coverage().patches().into_iter();
+        patches
+            .filter(|patch| patch.share >= config.min_read_picture_share)
+            .filter(|patch| {
+                let pictures = self.pictures.iter();
+                let pixels = pictures
+                    .filter(|picture| patch.area.touches(picture.area))
+                    .fold(0_usize, |sum, picture| sum.saturating_add(picture.pixels));
+                pixels >= MIN_PIXELS
+            })
+            .filter_map(|patch| {
+                let on_it = |run: &&Run| patch.area.touches(run.area) && run.characters > 0;
+                let hidden = self.runs.iter().filter(on_it);
+                let hidden = hidden.filter(|run| !run.is_visible);
+                let hidden: usize = hidden.map(|run| run.characters).sum();
+                if hidden >= config.min_text_chars.max(1) {
+                    return None;
+                }
+                let text = self.runs.iter().chain(&self.annotations).filter(on_it);
+                let text = text.filter(|run| run.is_visible && !run.is_covered);
+                Some(PicturePlace {
+                    bbox: patch.area.bounding_box(),
+                    share: patch.share,
+                    text_on_it: text.map(Run::bounding_box).collect(),
+                })
+            })
+            .collect()
     }
 
     fn has_picture(&self) -> bool {
@@ -83,9 +128,9 @@ impl<'a> PdfReader<'a> {
         PageReader::new(self).read_annotations(page_id, content);
     }
 
-    /// Marks text as not visible that an opaque picture was painted over. If there are too many of both to compare,
-    /// the page counts as not read to its end.
-    pub fn hide_text_below_pictures(&mut self, content: &mut PageContent) {
+    /// Marks text that an opaque picture was painted over; with `is_hiding` it is not visible either. If there are too
+    /// many of both to compare, the page counts as not read to its end.
+    pub fn mark_text_below_pictures(&mut self, content: &mut PageContent, is_hiding: bool) {
         for picture in content.pictures.iter().filter(|picture| picture.is_opaque) {
             let runs = picture.runs_below.min(content.runs.len());
             if !self.budget.spend(runs / COMPARISONS_PER_UNIT) {
@@ -93,7 +138,8 @@ impl<'a> PdfReader<'a> {
                 return;
             }
             for run in &mut content.runs[..runs] {
-                run.is_visible &= !picture.area.has_centre_of(run.area);
+                run.is_covered |= picture.area.has_centre_of(run.area);
+                run.is_visible &= !(run.is_covered && is_hiding);
             }
         }
     }
