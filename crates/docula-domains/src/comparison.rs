@@ -54,7 +54,7 @@ struct Field<'a> {
 
 struct Comparison<'a> {
     fields: Vec<Field<'a>>,
-    /// Every IBAN of the document, wherever it stands and whosoever it is.
+    /// What stands in the fields for an IBAN, wherever they are and whosoever it is.
     ibans: Vec<&'a str>,
     standard: PaymentStandard,
     found: Vec<ValidationError>,
@@ -63,9 +63,17 @@ struct Comparison<'a> {
 /// How a message shows the two values.
 type Show = fn(&str, &str) -> (String, String);
 
-/// In one line, whatever the model wrote.
 fn in_full(read: &str, code: &str) -> (String, String) {
-    (read.escape_debug().to_string(), code.to_string())
+    (one_line(read), code.to_string())
+}
+
+/// The text without line breaks and control characters, whatever the model wrote.
+fn one_line(text: &str) -> String {
+    let escaped = |c: char| match c {
+        '\'' | '"' => c.to_string(),
+        _ => c.escape_debug().to_string(),
+    };
+    text.chars().map(escaped).collect()
 }
 
 impl<'a> Comparison<'a> {
@@ -74,7 +82,7 @@ impl<'a> Comparison<'a> {
         let is_part = part.is_empty() || PARTS.contains(&part);
         for (key, value) in value.as_object().into_iter().flatten() {
             let name = names::plain(key);
-            let path = format!("{parent}{key}");
+            let path = format!("{parent}{}", one_line(key));
             if !value.is_object() {
                 self.fields.push(Field {
                     path,
@@ -117,7 +125,7 @@ impl<'a> Comparison<'a> {
         self.text(INVOICE_NUMBER, &cfdi.uuid, is_same_folio, in_full);
     }
 
-    /// Whether the account of the document is known to be that of the one who is paid.
+    /// `false` when the bare `iban` seems to be the account of somebody else than the one who is paid.
     fn payment(&mut self, currency: Option<&str>, amount: Option<f64>, iban: &str) -> bool {
         let is_same = |read: &str, code: &str| !is_other_currency(read, code);
         let same_currency = currency.is_none_or(|code| self.text(CURRENCY, code, is_same, in_full));
@@ -125,9 +133,11 @@ impl<'a> Comparison<'a> {
             self.number(&[DUE, TOTAL], amount);
         }
         let names = if self.values(CREDITOR_IBAN, text_of).is_empty() {
-            // Beside another account nobody knows whose this one is.
-            let one = self.ibans.first().copied().unwrap_or_default();
-            if !self.ibans.iter().all(|other| is_same_id(other, one)) {
+            // The code asks to pay to another account that the document names, so this one may be that of the payer.
+            let is_paid = |read: &str| is_same_id(read, iban);
+            let bare = self.values(IBAN, text_of);
+            let is_bare_paid = bare.is_empty() || bare.iter().any(|(_, read)| is_paid(read));
+            if !is_bare_paid && self.ibans.iter().any(|other| is_paid(other)) {
                 return false;
             }
             IBAN
@@ -230,9 +240,7 @@ fn collect_ibans<'a>(value: &'a Value, is_iban: bool, ibans: &mut Vec<&'a str>) 
                 collect_ibans(item, is_iban, ibans);
             }
         }
-        value if is_iban => {
-            ibans.extend(text_of(value).filter(|text| values::may_be_iban(text)));
-        }
+        value if is_iban => ibans.extend(text_of(value)),
         _ => {}
     }
 }

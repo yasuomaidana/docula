@@ -25,6 +25,7 @@ pub(super) const CREDITOR_IBAN: &[&str] = &[
     "beneficiaryiban",
     "vendoriban",
     "selleriban",
+    "supplieriban",
 ];
 /// May also be the account of the payer.
 pub(super) const IBAN: &[&str] = &["iban"];

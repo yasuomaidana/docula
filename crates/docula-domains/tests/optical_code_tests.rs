@@ -123,7 +123,7 @@ fn a_cfdi_code_does_not_change_the_currency(cfdi: MexicanSatCfdiPayload, #[case]
 #[rstest]
 fn the_printed_values_win_over_a_cfdi_code_and_the_contradiction_is_reported(
     mut cfdi: MexicanSatCfdiPayload,
-    #[values(0.0, 1160.01)] total: f64,
+    #[values(1159.0, 1160.01)] total: f64,
 ) {
     cfdi.total = total;
     let mut invoice = invoice("MXN", 1160.0, None);
@@ -313,4 +313,13 @@ fn an_rfc_is_shown_in_part(cfdi: MexicanSatCfdiPayload, #[case] rfc: &str, #[cas
     let found = invoice.apply_sat_cfdi(&cfdi);
     let messages: Vec<_> = found.iter().map(|c| c.error_message.as_str()).collect();
     assert_eq!(messages.concat(), expected);
+}
+
+/// The code of a payment receipt always says 0, while the document shows what was paid.
+#[rstest]
+fn a_cfdi_over_0_says_nothing_about_the_total(mut cfdi: MexicanSatCfdiPayload) {
+    cfdi.total = 0.0;
+    let mut invoice = invoice("MXN", 1160.0, None);
+    assert_eq!(paths(&invoice.apply_sat_cfdi(&cfdi)), Vec::<&str>::new());
+    assert_eq!(invoice.total_amount, 1160.0);
 }

@@ -235,8 +235,8 @@ difference, so `totalAmount` and `Total Amount` are `total_amount`.
 | Total | all | `total`, `total_amount`, `grand_total`, `invoice_total`, `amount_total`, `importe_total`, `monto_total` |
 | Amount to pay | SEPA, Swiss | `amount_due`, `total_due`, `balance_due`, `amount_payable`, `total_a_pagar`; it is enough when one of these or the total agrees |
 | Currency | SEPA, Swiss | `currency`, `currency_code`, `moneda`, `divisa` |
-| IBAN | SEPA, Swiss | `creditor_iban`, `beneficiary_iban`, `vendor_iban`, `seller_iban`; without one of these `iban`, if the result holds no other IBAN |
-| BIC | SEPA | `bic`, `swift`, `swift_code`, `swift_bic`, `bic_swift`, unless the `iban` was left out because of another one |
+| IBAN | SEPA, Swiss | `creditor_iban`, `beneficiary_iban`, `vendor_iban`, `seller_iban`, `supplier_iban`; without one of these `iban` |
+| BIC | SEPA | `bic`, `swift`, `swift_code`, `swift_bic`, `bic_swift`, unless the `iban` was left out (see below) |
 | RFC of the issuer | CFDI | `rfc_issuer`, `issuer_rfc`, `rfc_emisor`, `emisor_rfc`, `vendor_rfc`, `vendor_tax_id`, `issuer_tax_id`, `supplier_tax_id`, `merchant_tax_id` |
 | RFC of the receiver | CFDI | `rfc_receiver`, `receiver_rfc`, `rfc_receptor`, `receptor_rfc`, `customer_rfc`, `customer_tax_id`, `buyer_tax_id` |
 | Folio | CFDI | `folio_fiscal`, `fiscal_folio`, `cfdi_uuid`; `uuid` inside `factura` or `comprobante`; `invoice_number` when it has the form of a UUID |
@@ -249,11 +249,11 @@ with names of one row hold a value, those nearest to the top are compared, and i
 **What counts as the same value:**
 
 - IBAN, BIC, RFC and UUID: the letters and digits, without upper case and without a label in front such as `IBAN` or `RFC`.
-- The general RFCs `XAXX010101000` (sale to the public) and `XEXX010101000` (customer abroad) name nobody. They contradict nothing,
-  in the code or in the result.
-- A currency contradicts only when it is a code of three letters or a known sign or word: `€`, `$`, `£`, `¥`, `Euro`, `Fr.`. Any other
-  text, such as `n/a`, says nothing, and the totals are still compared.
-- An amount may be a text with separators and a currency: `1,160.00`, `1.160,00 €`, `CHF 1'160.-`. A text with two sensible
+- The general RFCs `XAXX010101000` (sale to the public) and `XEXX010101000` (customer abroad) name nobody. In the code they
+  contradict nothing. In the result, beside a real RFC in the code, they are reported.
+- A currency contradicts only when it is a code of ISO 4217, one of the signs `€`, `$`, `£`, `¥`, or names euro, franc, dollar, pound
+  or peso. Any other text, such as `n/a` or `TBD`, says nothing, and the totals are still compared.
+- An amount may be a text with separators and a currency: `1,160.00`, `1.160,00 €`, `CHF 1'160.-`. `1160.00-` and `(1160.00)` are negative. A text with two sensible
   readings, such as `1.160`, agrees when one of them is the amount of the code.
 - Amounts may differ by less than one cent.
 
@@ -261,8 +261,9 @@ with names of one row hold a value, those nearest to the top are compared, and i
 
 - fields with other names, in other parts, or in lists, whose rows have totals of their own;
 - a field that was not extracted (`null` or empty), or a total that is a text but no amount, such as `about 1,000`;
-- a bare `iban` beside another IBAN, because it may be the account of the payer, and a bare `uuid`, which may be a number of
-  your own system;
+- a bare `iban`, and the BIC with it, when it is not the account of the code and another field for an IBAN holds that account: the bare
+  one may be that of the payer;
+- a bare `uuid`, which may be a number of your own system;
 - a currency that stands only in the text of an amount;
 - a total of 0 in the code: a CFDI payment receipt always says 0, and a Swiss bill with 0.00 is not to be paid;
 - a value that the code does not hold: a CFDI code has no currency, and an amount that cannot be read is `None`;
@@ -276,6 +277,7 @@ with names of one row hold a value, those nearest to the top are compared, and i
 
 - a bill with a part payment, when the schema has no field for the amount that is left to pay;
 - a page with several bills: every code is compared with the one result, so the codes of the other bills contradict it;
+- a `total` at the top that is a number of something else, such as `{"total": 3, "totals": {"grand_total": 1160.35}}`;
 - totals kept in whole cents (`116035` for 1160.35), and totals of type `f32` from about 262,144, which cannot hold the cents. Use
   `f64`.
 

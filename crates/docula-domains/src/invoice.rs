@@ -398,7 +398,8 @@ macro_rules! docula_invoice {
                 completion.total(
                     (&mut self.currency, &mut self.total_amount),
                     None,
-                    Some(cfdi.total),
+                    // The code of a payment receipt says 0, while the document shows what was paid.
+                    Some(cfdi.total).filter(|total| *total != 0.0),
                 );
                 completion.rfc("vendor_tax_id", &mut self.vendor_tax_id, &cfdi.rfc_issuer);
                 completion.folio("invoice_number", &mut self.invoice_number, &cfdi.uuid);

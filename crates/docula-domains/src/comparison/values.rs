@@ -44,21 +44,16 @@ pub(crate) fn is_same_bic(read: &str, code: &str) -> bool {
     is_same_id(&main(read), &main(code))
 }
 
-/// Whether two RFCs are the same, or one of them is a general one, which names nobody.
+/// Whether two RFCs are the same, or that of the code is a general one, which names nobody.
 pub(crate) fn is_same_rfc(read: &str, code: &str) -> bool {
     let is_general = |rfc: &str| GENERAL_RFCS.iter().any(|general| is_same_id(rfc, general));
-    is_same_id(read, code) || is_general(read) || is_general(code)
+    is_same_id(read, code) || is_general(code)
 }
 
 pub(crate) fn has_form_of_uuid(text: &str) -> bool {
     let id = plain_id(text);
     let id = without_labels(&id);
     id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-/// Whether the text has the length of an IBAN.
-pub(super) fn may_be_iban(text: &str) -> bool {
-    (15..=34).contains(&without_labels(&plain_id(text)).len())
 }
 
 /// An IBAN or RFC as a message may show it: `CH64…1557`. Messages are stored in places that hold no such value
@@ -89,16 +84,17 @@ pub(crate) fn masked_pair(read: &str, code: &str) -> (String, String) {
     (read, format!("{code}{note}"))
 }
 
-/// Whether a currency is known to be another one than that of the code. That needs a code of three letters or a known
-/// sign; any other text, such as `n/a`, says nothing.
+/// Whether a currency is known to be another one than that of the code. That needs a code of ISO 4217, a sign, or the
+/// name of a common currency; any other text, such as `n/a`, says nothing.
 pub(crate) fn is_other_currency(read: &str, code: &str) -> bool {
     let words: Vec<&str> = words(read).collect();
     let is_only_word = words.len() == 1;
-    let letters = words
-        .iter()
-        .filter(|word| is_only_word || is_upper_case(word))
-        .filter_map(|word| currency_of_word(word));
-    let known: Vec<String> = letters
+    // Beside other words, `all` is no currency of Albania.
+    let is_code = |word: &str| is_only_word || !word.contains(char::is_lowercase);
+    let named = words.iter().filter_map(|word| {
+        currency_of_name(word).or_else(|| currency_code(word).filter(|_| is_code(word)))
+    });
+    let known: Vec<String> = named
         .chain(read.chars().filter_map(currency_of_sign))
         .collect();
     let code = code.trim().to_uppercase();
@@ -110,18 +106,32 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
     words.filter(|word| !word.is_empty())
 }
 
-fn is_upper_case(word: &str) -> bool {
-    !word.contains(char::is_lowercase)
+/// The codes of ISO 4217 that are money in use.
+const CURRENCIES: &str = "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD CAD \
+    CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL \
+    HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA \
+    MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB \
+    RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU \
+    UZS VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG";
+
+fn currency_code(word: &str) -> Option<String> {
+    let word = word.to_uppercase();
+    let is_known = CURRENCIES.split_whitespace().any(|code| code == word);
+    is_known.then_some(word)
 }
 
-/// Euro and franc are the currencies of the codes; for others only the code of three letters is known.
-fn currency_of_word(word: &str) -> Option<String> {
-    let word = word.to_uppercase();
-    match word.as_str() {
-        "EURO" | "EUROS" => Some("EUR".to_string()),
-        "FR" | "SFR" => Some("CHF".to_string()),
-        _ => (word.len() == 3 && word.is_ascii()).then_some(word),
-    }
+/// The currencies of the payment codes, and those that are most often beside them. `$` stands for all dollars and pesos.
+fn currency_of_name(word: &str) -> Option<String> {
+    let code = match word.to_lowercase().as_str() {
+        "euro" | "euros" => "EUR",
+        "fr" | "sfr" | "franken" | "franc" | "francs" | "franco" | "francos" | "franchi" => "CHF",
+        "dollar" | "dollars" | "dólar" | "dólares" | "dolar" | "dolares" | "peso" | "pesos" => {
+            "$"
+        }
+        "pound" | "pounds" => "GBP",
+        _ => return None,
+    };
+    Some(code.to_string())
 }
 
 /// `$` stands for many currencies, none of which a payment code can hold.
@@ -149,7 +159,7 @@ pub(crate) fn amounts(text: &str) -> Vec<f64> {
     if !is_beside_amount(before) || !is_beside_amount(after) {
         return Vec::new();
     }
-    let sign = if before.contains(['-', '−']) {
+    let sign = if is_negative(before, after) {
         -1.0
     } else {
         1.0
@@ -163,6 +173,14 @@ pub(crate) fn amounts(text: &str) -> Vec<f64> {
         .collect()
 }
 
+/// A minus stands in front of the number or directly behind it, unlike in the Swiss `1160.-`; brackets around the number
+/// mean the same.
+fn is_negative(before: &str, after: &str) -> bool {
+    let has_minus = before.contains(['-', '−']) || after.starts_with(['-', '−']);
+    let has_brackets = before.contains('(') && !before.contains(')') && after.contains(')');
+    has_minus || has_brackets
+}
+
 fn is_beside_amount(text: &str) -> bool {
     let is_mark = |c: char| {
         c.is_alphabetic()
@@ -171,7 +189,11 @@ fn is_beside_amount(text: &str) -> bool {
             || matches!(c, '.' | ',' | '-' | '−' | '–' | '—' | '(' | ')')
     };
     // `M.N.` is moneda nacional, the peso.
-    let is_known = |word| currency_of_word(word).is_some() || matches!(word, "M" | "N" | "MN");
+    let is_known = |word: &str| {
+        currency_of_name(word).is_some()
+            || currency_code(word).is_some()
+            || matches!(word, "M" | "N" | "MN")
+    };
     text.chars().all(is_mark) && words(text).all(is_known)
 }
 

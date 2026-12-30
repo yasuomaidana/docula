@@ -62,6 +62,7 @@ fn contradicting(extracted: &Value, code: &FinancialQrPayload) -> String {
 #[case::uuid_of_a_comprobante(json!({"comprobante": {"uuid": "11111111-81CD-4557-8719-26632D2FA434"}}), "comprobante.uuid")]
 #[case::issuer_in_its_part(json!({"emisor": {"rfc": "AAA010101AAA"}}), "emisor.rfc")]
 #[case::total_with_its_currency(json!({"total": {"amount": 1.0, "currency": "MXN"}}), "total.amount")]
+#[case::general_rfc_on_paper(json!({"customer_tax_id": "XAXX010101000"}), "customer_tax_id")]
 #[case::the_top_decides(json!({"total": 999.0, "summary": {"total": 1160.0}}), "total")]
 #[case::nothing_readable_at_the_top(json!({"total": "see below", "summary": {"total": 999.0}}), "summary.total")]
 #[case::several(json!({"total": 1.0, "rfc_emisor": "AAA010101AAA"}), "total rfc_emisor")]
@@ -91,7 +92,6 @@ fn a_field_with_a_known_name_is_compared_with_a_cfdi(
 #[case::uuid_with_a_label(json!({"invoice_number": format!("Folio fiscal: {UUID}")}))]
 #[case::rfc_with_hyphens(json!({"vendor_tax_id": "VISM-990101-474"}))]
 #[case::rfc_with_a_label(json!({"vendor_tax_id": "RFC: VISM990101474"}))]
-#[case::general_rfc_on_paper(json!({"customer_tax_id": "XAXX010101000"}))]
 #[case::the_lower_total_differs(json!({"total": 1160.0, "summary": {"total": 999.0}}))]
 #[case::no_object(json!("text"))]
 fn nothing_is_reported_when_nothing_contradicts_a_cfdi(#[case] extracted: Value) {
@@ -107,6 +107,11 @@ fn nothing_is_reported_when_nothing_contradicts_a_cfdi(#[case] extracted: Value)
 #[case::account(json!({"payment_info": {"iban": "DE71110220330123456789", "bic": "TESTDEFF"}}), "payment_info.iban payment_info.bic")]
 #[case::other_currency(json!({"total": 1.0, "currency": "USD"}), "currency")]
 #[case::other_symbol(json!({"total": 400.0, "currency": "$"}), "currency")]
+#[case::other_word(json!({"total": 400.0, "currency": "francs"}), "currency")]
+#[case::other_words(json!({"total": 400.0, "currency": "Schweizer Franken"}), "currency")]
+#[case::dollars(json!({"total": 400.0, "currency": "US Dollar"}), "currency")]
+#[case::pounds(json!({"total": 400.0, "currency": "pounds"}), "currency")]
+#[case::pesos(json!({"total": 400.0, "currency": "Pesos mexicanos"}), "currency")]
 fn extracted_values_are_compared_with_a_sepa_code(
     #[case] extracted: Value,
     #[case] expected: &str,
@@ -140,8 +145,8 @@ fn a_total_is_compared_with_a_swiss_code(
 #[case::full_stop("currency", "EUR.")]
 #[case::word("currency", "Euro")]
 #[case::not_available("currency", "n/a")]
-#[case::other_word("currency", "francs")]
-#[case::other_words("currency", "Schweizer Franken")]
+#[case::to_be_done("currency", "TBD")]
+#[case::other_words("currency", "local currency")]
 #[case::code_among_words("currency", "all prices in EUR")]
 fn another_way_of_writing_is_no_contradiction(#[case] name: &str, #[case] read: &str) {
     assert_eq!(contradicting(&json!({ name: read }), &sepa()), "");
@@ -168,7 +173,12 @@ fn an_unknown_currency_does_not_hide_the_total() {
 #[case::large("1,234,567.89", &[1_234_567.89])]
 #[case::two_readings("1.160", &[1160.0, 1.16])]
 #[case::two_readings_with_a_comma("1,160", &[1160.0, 1.16])]
+#[case::pesos("1,160.00 pesos", &[1160.0])]
 #[case::negative("-1160.00", &[-1160.0])]
+#[case::minus_behind("1160.00-", &[-1160.0])]
+#[case::minus_behind_and_currency("1.160,00- EUR", &[-1160.0])]
+#[case::in_brackets("(1160.00)", &[-1160.0])]
+#[case::currency_in_brackets("1160.00 (MXN)", &[1160.0])]
 fn an_amount_written_as_text_is_compared(#[case] read: &str, #[case] amounts: &[f64]) {
     let extracted = json!({"fields": {"total": read}});
     let code = |total: f64| match cfdi() {
@@ -180,12 +190,15 @@ fn an_amount_written_as_text_is_compared(#[case] read: &str, #[case] amounts: &[
     for amount in amounts {
         assert_eq!(contradicting(&extracted, &code(*amount)), "", "{amount}");
     }
-    assert_eq!(contradicting(&extracted, &code(11600.0)), "fields.total");
+    for other in [11600.0, -amounts[0]] {
+        assert_eq!(contradicting(&extracted, &code(other)), "fields.total");
+    }
 }
 
 #[rstest]
 #[case::words("about 1,000")]
 #[case::percent("16 %")]
+#[case::pieces("3 pcs")]
 #[case::two_numbers("1000.00 / 1160.00")]
 #[case::mixed_up("1.160.00")]
 #[case::wrong_groups("11,60,0")]
@@ -224,9 +237,26 @@ const OTHER_IBAN: &str = "DE71110220330123456789";
 #[rstest]
 #[case::the_only_one(json!({"iban": OTHER_IBAN, "bic": "TESTDEFF"}), "iban bic")]
 #[case::beside_that_of_the_payer(
-    json!({"iban": OTHER_IBAN, "bic": "TESTDEFF", "payer": {"iban": "ES9121000418450200051332"}}), ""
+    json!({"iban": OTHER_IBAN, "bic": "TESTDEFF", "customer_iban": "ES9121000418450200051332"}), "iban bic"
 )]
-#[case::beside_one_in_a_list(json!({"iban": OTHER_IBAN, "accounts": [{"IBAN": "ES9121000418450200051332"}]}), "")]
+#[case::beside_the_part_of_the_payer(
+    json!({"iban": OTHER_IBAN, "customer": {"iban": "ES9121000418450200051332"}}), "iban"
+)]
+#[case::beside_one_in_a_list(
+    json!({"iban": OTHER_IBAN, "bank_accounts": [{"iban": "ES9121000418450200051332"}]}), "iban"
+)]
+#[case::beside_the_name_of_a_bank(json!({"iban": OTHER_IBAN, "iban_bank_name": "Deutsche Bank Frankfurt"}), "iban")]
+#[case::twice_with_a_label(
+    json!({"iban": format!("IBAN {OTHER_IBAN}"), "payment": {"iban": OTHER_IBAN}}), "iban"
+)]
+#[case::the_code_names_another_one_of_the_document(
+    json!({"iban": OTHER_IBAN, "bic": "TESTDEFF", "bank_accounts": [{"iban": "IBAN CH64 3196 1000 0044 2155 7"}]}), ""
+)]
+#[case::right_beside_another(
+    json!({"iban": "CH6431961000004421557", "bic": "TESTDEFF", "customer_iban": OTHER_IBAN}), "bic"
+)]
+#[case::of_the_supplier(json!({"supplier_iban": OTHER_IBAN}), "supplier_iban")]
+#[case::in_the_part_of_the_supplier(json!({"supplier": {"iban": OTHER_IBAN}}), "supplier.iban")]
 #[case::the_same_twice(json!({"iban": OTHER_IBAN, "account": {"iban": "DE71 1102 2033 0123 4567 89"}}), "iban")]
 #[case::beside_a_mark(json!({"iban": OTHER_IBAN, "iban_checked": "yes"}), "iban")]
 #[case::named(json!({"vendor_iban": OTHER_IBAN, "iban": "ES9121000418450200051332"}), "vendor_iban")]
@@ -247,6 +277,13 @@ fn message(extracted: &Value, code: &FinancialQrPayload) -> String {
 )]
 #[case::amount_as_it_was_read(
     json!({"total": "1,160.00"}), "The extracted `total` is 1,160.00, but a SEPA payment code says 400"
+)]
+#[case::apostrophe(
+    json!({"total": "1'160.00"}), "The extracted `total` is 1'160.00, but a SEPA payment code says 400"
+)]
+#[case::name_with_control_characters(
+    json!({"fields": {"\u{1b}total\n": 1160.0}}),
+    "The extracted `fields.\\u{1b}total\\n` is 1160, but a SEPA payment code says 400"
 )]
 #[case::iban_in_part(
     json!({"iban": "IBAN DE71 1102 2033 0123 4567 89"}),
