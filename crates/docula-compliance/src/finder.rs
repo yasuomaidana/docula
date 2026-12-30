@@ -7,7 +7,7 @@
 use crate::article::names_a_card;
 use crate::business::{ibans, is_clabe, names_a_clabe, uuids};
 use crate::card::{CARD_LENGTHS, CARD_PREFIX, is_ean, passes_luhn};
-use crate::digits::{Edges, Group, Link, groups};
+use crate::digits::{Edges, Group, Link, groups, is_digit};
 use regex::Regex;
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -24,10 +24,10 @@ static ISSUED: LazyLock<Regex> = LazyLock::new(|| {
         (13, format!("4|{maestro}")),
         (14, format!("3[0689]|{maestro}")),
         (15, format!("3[47]|{maestro}")),
-        (16, format!("4|5|2[2-7]|{long}")),
-        (17, long.to_string()),
-        (18, long.to_string()),
-        (19, format!("4|{long}")),
+        (16, format!("4|5|2[2-7]|8[12]|9792|{long}")),
+        (17, format!("220[0-4]|{long}")),
+        (18, format!("220[0-4]|{long}")),
+        (19, format!("4|220[0-4]|{long}")),
     ];
     let ways = by_length.map(|(length, first)| format!("{length}:(?:{first})"));
     Regex::new(&format!("^(?:{})", ways.join("|"))).expect("static regex is valid")
@@ -40,7 +40,7 @@ pub(crate) struct Found {
     pub is_sure: bool,
     /// It begins like a card of its length and passes the check of card numbers.
     pub passes: bool,
-    /// It stands in one group or in the groups of a card.
+    /// It stands in one group, in the groups of a card, or each digit on its own.
     pub is_usual: bool,
     /// No other digits stand directly before or behind it.
     pub is_whole: bool,
@@ -53,14 +53,19 @@ pub(crate) fn is_card_number(digits: &str) -> bool {
 
 /// The card numbers in the text, sure and doubtful ones.
 pub(crate) fn find(text: &str) -> Vec<Found> {
+    find_near(text, false)
+}
+
+/// Like [`find`]. `is_card_named` says whether the name of a card stands near the text.
+pub(crate) fn find_near(text: &str, is_card_named: bool) -> Vec<Found> {
     // At most half of the digits are read as letters.
-    let digits = text.bytes().filter(u8::is_ascii_digit).count();
+    let digits = text.chars().filter(|c| is_digit(*c)).count();
     if 2 * digits < *CARD_LENGTHS.start() {
         return Vec::new();
     }
     let others = [uuids(text), ibans(text)].concat();
     let names = Names {
-        card: names_a_card(text),
+        card: is_card_named || names_a_card(text),
         clabe: names_a_clabe(text),
     };
     let mut found = Vec::new();
@@ -72,9 +77,28 @@ pub(crate) fn find(text: &str) -> Vec<Found> {
     }
     found.retain(|number| !others.iter().any(|other| contains(other, &number.range)));
     let sure = found.iter().filter(|number| number.is_sure);
-    let sure: Vec<_> = sure.map(|number| number.range.clone()).collect();
-    found.retain(|number| number.is_sure || !sure.iter().any(|sure| overlaps(sure, &number.range)));
+    let sure = in_order(sure.map(|number| number.range.clone()).collect());
+    found.retain(|number| number.is_sure || !holds_part_of(&sure, &number.range));
     found
+}
+
+/// The ranges from first to last, those that overlap as one.
+fn in_order(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|range| range.start);
+    let mut joined: Vec<Range<usize>> = Vec::new();
+    for range in ranges {
+        match joined.last_mut() {
+            Some(last) if overlaps(last, &range) => last.end = last.end.max(range.end),
+            _ => joined.push(range),
+        }
+    }
+    joined
+}
+
+/// Whether one of these ranges, which are [`in_order`], overlaps `range`.
+fn holds_part_of(ranges: &[Range<usize>], range: &Range<usize>) -> bool {
+    let next = ranges.partition_point(|other| other.end <= range.start);
+    ranges.get(next).is_some_and(|other| overlaps(other, range))
 }
 
 pub(crate) fn contains(outer: &Range<usize>, inner: &Range<usize>) -> bool {
@@ -104,7 +128,7 @@ fn find_in_run(run: &[Group], names: &Names, found: &mut Vec<Found>) {
                 && let Some(number) = judge(&run[first..=last], &digits, names)
             {
                 found.push(Found {
-                    is_whole: first == 0 && last + 1 == run.len(),
+                    is_whole: !is_joined(run.get(first)) && !is_joined(run.get(last + 1)),
                     ..number
                 });
             }
@@ -112,9 +136,17 @@ fn find_in_run(run: &[Group], names: &Names, found: &mut Vec<Found>) {
     }
 }
 
+/// Whether this group belongs to the one before it.
+fn is_joined(group: Option<&Group>) -> bool {
+    !matches!(
+        group.and_then(|group| group.link),
+        None | Some(Link::Weak(_))
+    )
+}
+
 fn judge(groups: &[Group], digits: &str, names: &Names) -> Option<Found> {
     let form = Form::of(groups);
-    let is_account = form.is_solid && is_clabe(digits);
+    let is_account = (form.is_solid || form.is_in_boxes) && is_clabe(digits);
     let passes = is_card_number(digits);
     let is_named_account = is_account && names.clabe && !(passes && names.card);
     let is_card = if passes {
@@ -140,9 +172,13 @@ struct Form {
     /// In one piece.
     is_solid: bool,
     is_in_card_groups: bool,
+    /// Each digit on its own.
+    is_in_boxes: bool,
     has_one_separator: bool,
     misread: usize,
     is_glued: bool,
+    /// With signs that stand between other numbers too.
+    is_weak: bool,
 }
 
 impl Form {
@@ -150,14 +186,16 @@ impl Form {
         Self {
             is_solid: groups.len() == 1,
             is_in_card_groups: has_card_groups(groups),
+            is_in_boxes: groups.len() > 1 && groups.iter().all(|group| group.digits.len() == 1),
             has_one_separator: has_one_separator(groups),
             misread: groups.iter().map(|group| group.misread).sum(),
             is_glued: groups.iter().any(|group| group.is_glued),
+            is_weak: links(groups).any(|link| matches!(link, Some(Link::Weak(_)))),
         }
     }
 
     fn is_usual(&self) -> bool {
-        self.is_solid || self.is_in_card_groups
+        self.is_solid || self.is_in_card_groups || self.is_in_boxes
     }
 
     /// Whether a number that passes the check of card numbers can be one in this form.
@@ -168,7 +206,8 @@ impl Form {
 
     /// Whether a number that fails the check may be a card number all the same.
     fn is_of_a_misread_card(&self, names: &Names) -> bool {
-        self.misread <= MAX_MISREAD && (self.is_in_card_groups || self.is_solid && names.card)
+        let is_named = names.card && (self.is_solid || self.is_in_boxes);
+        self.misread <= MAX_MISREAD && (is_named || self.is_in_card_groups && !self.is_weak)
     }
 
     /// Whether nothing in the form speaks for another number.
@@ -186,9 +225,14 @@ fn has_card_groups(groups: &[Group]) -> bool {
     )
 }
 
-/// A list of amounts has commas between its groups too, so they do not count.
+fn links(groups: &[Group]) -> impl Iterator<Item = Option<Link>> {
+    groups.iter().skip(1).map(|group| group.link)
+}
+
+/// A list of amounts has commas between its groups too, so they do not count, and neither do weak signs.
 fn has_one_separator(groups: &[Group]) -> bool {
-    let mut links = groups.iter().skip(1).map(|group| group.link);
+    let mut links = links(groups);
     let first = links.next().flatten();
-    first != Some(Link::Sign(',')) && links.all(|link| link == first)
+    let is_strong = !matches!(first, Some(Link::Sign(',') | Link::Weak(_)));
+    is_strong && links.all(|link| link == first)
 }

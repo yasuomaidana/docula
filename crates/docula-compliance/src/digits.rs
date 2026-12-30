@@ -5,8 +5,8 @@ use crate::article::{is_amount, is_price, names_a_card};
 use crate::card::is_date;
 use std::ops::Range;
 
-/// Blanks of any width, but not the end of a line.
-pub(crate) const BLANKS: &str = r"\p{Zs}\t\x{200B}\x{2060}\x{FEFF}";
+/// Blanks of any width and characters that nobody sees, but not the end of a line.
+pub(crate) const BLANKS: &str = r"\p{Zs}\t\p{Cf}";
 /// The hyphen, dashes of any length, the soft hyphen and the minus sign.
 pub(crate) const DASHES: &str = r"\p{Pd}\x{AD}\x{2212}";
 
@@ -17,6 +17,8 @@ pub(crate) enum Link {
     Dash,
     /// A point, comma, slash, underscore or the side of a box.
     Sign(char),
+    /// Another sign, which stands between numbers that have nothing to do with each other too: `12:30`, `4500 + 1200`.
+    Weak(char),
 }
 
 /// A group of digits.
@@ -55,10 +57,35 @@ struct Edge {
     behind: bool,
 }
 
-/// The digit that OCR takes for this letter.
+/// The zeros of other scripts, each followed by its other digits: full-width, Arabic, Persian, Devanagari, Bengali,
+/// Thai.
+const ZEROS: [char; 6] = [
+    '\u{FF10}', '\u{660}', '\u{6F0}', '\u{966}', '\u{9E6}', '\u{E50}',
+];
+
+/// The digit from 0 to 9 that this character is in any script.
+fn digit(c: char) -> Option<char> {
+    let of_script = |zero: &char| {
+        let value = u32::from(c).checked_sub(u32::from(*zero))?;
+        char::from_digit(value, 10)
+    };
+    if c.is_ascii() {
+        c.is_ascii_digit().then_some(c)
+    } else {
+        ZEROS.iter().find_map(of_script)
+    }
+}
+
+pub(crate) fn is_digit(c: char) -> bool {
+    digit(c).is_some()
+}
+
+/// The digit that this character is, or that OCR takes for this letter.
 fn look_alike(letter: char) -> Option<char> {
+    if let Some(digit) = digit(letter) {
+        return Some(digit);
+    }
     Some(match letter {
-        '0'..='9' => letter,
         'O' | 'o' | 'Q' | 'D' => '0',
         'l' | 'I' | 'i' => '1',
         'Z' | 'z' => '2',
@@ -113,13 +140,24 @@ fn link(between: &str) -> Option<Link> {
     if is_dash(first) {
         signs.all(is_dash).then_some(Link::Dash)
     } else {
-        let is_sign = matches!(first, '.' | ',' | '/' | '_' | '|' | '·' | '•' | '∙');
-        (is_sign && signs.all(|c| c == first)).then_some(Link::Sign(first))
+        let is_bracket = |c: char| matches!(c, '(' | ')' | '[' | ']');
+        let link = match first {
+            '.' | ',' | '/' | '_' | '|' | '·' | '•' | '∙' => Link::Sign(first),
+            ':' | ';' | '*' | '~' | '=' | '+' | '\'' | '’' | '\\' => Link::Weak(first),
+            _ if is_bracket(first) => Link::Weak('('),
+            _ => return None,
+        };
+        let is_same = |c| c == first || is_bracket(first) && is_bracket(c);
+        signs.all(is_same).then_some(link)
     }
 }
 
 fn is_blank(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '\u{200B}' | '\u{2060}' | '\u{FEFF}')
+    c.is_whitespace()
+        || matches!(
+            c,
+            '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+        )
 }
 
 fn is_dash(c: char) -> bool {
@@ -177,7 +215,7 @@ fn token(text: &str, range: Range<usize>, edges: Edges) -> Token {
         before: digits.start > 0,
         behind: digits.end < word.len(),
     };
-    let is_letter = |c: &char| !c.is_ascii_digit();
+    let is_letter = |c: &char| !is_digit(*c);
     let group = Group {
         misread: word[digits.clone()].chars().filter(is_letter).count(),
         range: range.start + digits.start..range.start + digits.end,
@@ -191,20 +229,20 @@ fn token(text: &str, range: Range<usize>, edges: Edges) -> Token {
 /// From the first to the last digit of the word, with the letters beside them that look like digits when the edges are
 /// read so. A word of zeros or ones only can be all letters.
 fn place_of_digits(word: &str, edges: Edges) -> Option<Range<usize>> {
-    let is_digit = |c: char| c.is_ascii_digit();
     let is_read = edges == Edges::Digits;
     let (Some(first), Some(last)) = (word.find(is_digit), word.rfind(is_digit)) else {
         let is_row = word.len() > 2 && word.chars().all(|c| matches!(c, 'O' | 'o' | 'l' | 'I'));
         return (is_read && is_row).then_some(0..word.len());
     };
-    let (before, behind) = (&word[..first], &word[last + 1..]);
+    let last = last + word[last..].chars().next().map_or(0, char::len_utf8);
+    let (before, behind) = (&word[..first], &word[last..]);
     let is_other = |c: char| look_alike(c).is_none();
     if is_read {
         let start = before.char_indices().rfind(|&(_, c)| is_other(c));
         let start = start.map_or(0, |(at, c)| at + c.len_utf8());
         let end = behind.find(is_other).unwrap_or(behind.len());
-        Some(start..last + 1 + end)
+        Some(start..last + end)
     } else {
-        Some(first..last + 1)
+        Some(first..last)
     }
 }

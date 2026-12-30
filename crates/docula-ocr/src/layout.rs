@@ -93,7 +93,7 @@ pub struct SpatialLayoutMap {
 impl SpatialLayoutMap {
     /// Constructs a `SpatialLayoutMap` by clustering unordered spans into reading order.
     #[must_use]
-    pub fn from_spans(mut spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+    pub fn from_spans(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
         if spans.is_empty() {
             return Self {
                 lines: Vec::new(),
@@ -101,50 +101,14 @@ impl SpatialLayoutMap {
             };
         }
 
-        // Sort spans primarily by vertical Y, secondarily by horizontal X
-        spans.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
-
-        // Cluster spans into horizontal lines
-        let mut clustered_lines: Vec<Vec<SpatialSpan>> = Vec::new();
-
-        for span in spans {
-            let span_mid_y = (span.bbox.top_left.y + span.bbox.bottom_right.y) * 0.5;
-            let mut added_to_line = false;
-
-            for line_spans in &mut clustered_lines {
-                if let Some(first) = line_spans.first() {
-                    let first_mid_y = (first.bbox.top_left.y + first.bbox.bottom_right.y) * 0.5;
-                    let line_height = first.bbox.height().max(span.bbox.height());
-
-                    // Vertical overlap tolerance
-                    if (span_mid_y - first_mid_y).abs() <= line_height * 0.65 {
-                        line_spans.push(span.clone());
-                        added_to_line = true;
-                        break;
-                    }
-                }
-            }
-
-            if !added_to_line {
-                clustered_lines.push(vec![span]);
-            }
-        }
-
-        // For each line, sort constituent spans horizontally by X and construct TextLine
-        let mut lines = Vec::with_capacity(clustered_lines.len());
-        for mut line_spans in clustered_lines {
-            line_spans.sort_by(|a, b| {
-                a.bbox
-                    .top_left
-                    .x
-                    .partial_cmp(&b.bbox.top_left.x)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-
-            if let Some(text_line) = TextLine::from_spans(line_spans) {
-                lines.push(text_line);
-            }
-        }
+        let boxes: Vec<_> = spans.iter().map(|span| span.bbox).collect();
+        let rows = BoundingBox::rows(&boxes).into_iter();
+        let mut spans: Vec<_> = spans.into_iter().map(Some).collect();
+        let mut lines: Vec<_> = rows
+            .filter_map(|row| {
+                TextLine::from_spans(row.iter().filter_map(|&at| spans[at].take()).collect())
+            })
+            .collect();
 
         // Sort lines top to bottom by their bounding box top_left.y
         lines.sort_by(|a, b| {

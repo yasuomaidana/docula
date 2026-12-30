@@ -79,6 +79,22 @@ async fn a_card_number_in_digital_text_is_censored(#[case] show: &str, #[case] r
     assert_eq!(result.triage_reasons, reasons);
 }
 
+/// The boxes of a form have one digit each. Narrow ones reach the page as one text, wide ones as 16.
+#[rstest]
+#[tokio::test]
+async fn a_card_number_in_boxes_of_one_digit_is_censored(
+    #[values(6, 7, 9, 12, 15, 17, 22, 28)] width: usize,
+    #[values("Tarjeta VISA", "Acme invoice")] above: &str,
+) {
+    let resources = format!("/Font << /F1 {HELVETICA} >>");
+    let boxes = format!("(4) Tj{}", format!(" {width} 0 Td (1) Tj").repeat(15));
+    let content = format!("BT /F1 10 Tf 72 700 Td ({above}) Tj 0 -14 Td {boxes} ET");
+    let source = DocumentSource::from_pdf_bytes(pdf(&resources, &content, &[]));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    let lines: Vec<_> = result.formatted_text.lines().collect();
+    assert!(lines.len() == 1 && lines[0].ends_with(above), "{lines:?}");
+}
+
 const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";
 const STAMP: &str = "BT /F1 18 Tf 400 760 Td (RECEIVED 12 DEC 2026) Tj ET";
 

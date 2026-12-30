@@ -83,6 +83,19 @@ fn cards_with_other_separators_are_censored(
 
 #[rstest]
 #[case::commas("4111,1111,1111,1111", false)]
+#[case::colons("4111:1111:1111:1111", false)]
+#[case::stars("4111*1111*1111*1111", false)]
+#[case::brackets("(4111)(1111)(1111)(1111)", false)]
+#[case::joiners("4111\u{200D}1111\u{200C}1111\u{200D}1111", false)]
+#[case::direction_marks("4111\u{200E}1111\u{200E}1111\u{2062}1111", false)]
+#[case::direction_mark_at_each_digit(
+    "4\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1\u{200E}1",
+    false
+)]
+#[case::full_width_digits("４１１１.１１１１.１１１１.１１１１", false)]
+#[case::arabic_digits("٤١١١.١١١١.١١١١.١١١١", false)]
+#[case::rupay("8100.0000.0000.0002", false)]
+#[case::troy("9792.0000.0000.0003", false)]
 #[case::mixed("4111.1111 1111-1111", false)]
 #[case::name_before("VISA4111111111111111", false)]
 #[case::name_before_groups("Tarjeta4111 1111 1111 1111", false)]
@@ -122,6 +135,8 @@ fn other_forms_are_censored_and_go_to_review_when_in_doubt(
 
 /// Numbers that a business needs. Those marked with a number of one line below it are in a table.
 #[rstest]
+#[case::time_and_numbers("4500:1200 3400:2100")]
+#[case::sum("4500 + 1200 + 3400 = 9100")]
 #[case::clabe("012180001234567899")]
 #[case::named_clabe_that_begins_like_a_card("CLABE 646180111800000059")]
 #[case::named_clabe_that_passes_both_checks("CLABE: 646180111800000017")]
@@ -208,6 +223,22 @@ fn kept(spans: &[SpatialSpan]) -> String {
 )]
 #[case::rows_with_a_date_below("4111 1111\n1111 1111\n12/27", "12/27", true)]
 #[case::rows_with_a_code_below("Tarjeta\n4111 1111\n1111 1111\n123", "Tarjeta|123", false)]
+#[case::name_above_unusual_parts("Tarjeta VISA\n411|1111111|111111|12", "Tarjeta VISA|12", true)]
+#[case::name_above_misread_boxes(
+    "Tarjeta VISA\n4|1|1|1|1|1|1|1|1|1|1|1|1|1|1|2",
+    "Tarjeta VISA",
+    true
+)]
+#[case::card_in_a_table_with_a_name(
+    "VISA|411111|1111111111\nVISA|512345|4500123456",
+    "VISA|VISA|512345|4500123456",
+    true
+)]
+#[case::card_in_a_table_with_a_name_behind(
+    "411111|1111111111|VISA\n512345|4500123456|Otro\n612345|4500123457|Otro",
+    "VISA|512345|4500123456|Otro|612345|4500123457|Otro",
+    true
+)]
 #[case::one_digit_above_the_rest("3\n6100000000006 Banco 37.00", "", true)]
 fn a_card_in_several_spans_is_censored(
     #[case] rows: &str,
@@ -245,12 +276,84 @@ fn a_card_in_several_spans_is_censored(
 #[case::integers_that_pass("3|45012|6001|1234|28|37.00")]
 #[case::size_above("7501055300075 JABON 400 GR 37.00\n7501055300075 COCA COLA 37.00")]
 #[case::clabe("CLABE|012180001234567899")]
+#[case::two_columns("411111|1111111111\n412345|4500123456\n498765|4500123457")]
+#[case::two_columns_with_a_date("4111111|12/10/2026|111111111\n4123456|12/10/2026|450012345")]
 fn numbers_side_by_side_stay(#[case] rows: &str) {
     let spans = page(rows);
     assert_eq!(
         REDACTOR.judge_page(&spans),
         vec![Judgement::default(); spans.len()]
     );
+}
+
+/// One digit in each box, with other numbers beside them.
+#[rstest]
+#[case::nothing_beside(None)]
+#[case::date_beside(Some("12/27"))]
+#[case::code_beside(Some("123"))]
+fn a_card_in_boxes_of_one_digit_is_censored(
+    #[case] beside: Option<&str>,
+    #[values(0.013, 0.02, 0.035)] step: f32,
+    #[values("Tarjeta VISA", "Datos")] above: &str,
+) {
+    let small = |text: &str, x: f32| {
+        let bbox = BoundingBox::from_coords_clamped(x, 0.14, x + 0.01, 0.16);
+        SpatialSpan::new(text.to_string(), bbox, 0, 0.99).expect("span")
+    };
+    let mut numbers = Numbers(11);
+    for _ in 0..200 {
+        let number = card(&numbers.digits("4", 15));
+        let mut spans = vec![cell(above, 0.05, 0.0)];
+        let digits = number.char_indices();
+        spans.extend(digits.map(|(at, digit)| small(&digit.to_string(), 0.05 + step * at as f32)));
+        spans.extend(beside.map(|text| small(text, 0.05 + step * 18.0)));
+        let judged = REDACTOR.judge_page(&spans);
+        assert!(
+            judged[1..17].iter().all(|judged| judged.is_censored),
+            "{number}"
+        );
+        assert!(!judged[0].is_censored);
+    }
+}
+
+/// OCR cuts a number at any place. The parts nearly touch, also when the lines of a table stand around them.
+#[test]
+fn a_card_that_ocr_cut_in_two_is_censored_in_a_table_too() {
+    let part = |text: &str, left: f32, row: usize| {
+        let top = 0.1 + 0.03 * row as f32;
+        let right = left + 0.01 * text.len() as f32;
+        let bbox = BoundingBox::from_coords_clamped(left, top, right, top + 0.02);
+        SpatialSpan::new(text.to_string(), bbox, 0, 0.99).expect("span")
+    };
+    let mut numbers = Numbers(13);
+    for _ in 0..500 {
+        let cut = 2 + numbers.below(12);
+        let rows = 0..5;
+        let texts: Vec<_> = rows
+            .map(|row| {
+                if row == 2 {
+                    card(&numbers.digits("4", 15))
+                } else {
+                    numbers.digits("8", 16)
+                }
+            })
+            .collect();
+        let lines = texts.iter().enumerate();
+        let spans: Vec<_> = lines
+            .flat_map(|(row, text)| {
+                let (first, second) = text.split_at(cut);
+                [
+                    part(first, 0.1, row),
+                    part(second, 0.105 + 0.01 * cut as f32, row),
+                ]
+            })
+            .collect();
+        let judged = REDACTOR.judge_page(&spans);
+        let left = (4..6).filter(|&at| !judged[at].is_censored);
+        // The first or last 13 digits can be a card number on their own.
+        let left: usize = left.map(|at| spans[at].text.len()).sum();
+        assert!(left < 4, "{texts:?} {cut}");
+    }
 }
 
 /// Another page is another text.

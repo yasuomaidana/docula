@@ -146,10 +146,19 @@ strip_non_storing_fields = true     # Strip NonStored<T> fields during serializa
 | 13 to 16 digits with any blanks or dashes between them, also hard spaces and en dashes | always, except in the line of an article (below) and in a UUID |
 | 17 to 19 digits without separators | they begin like a card and pass the check of card numbers (Luhn) |
 | groups with points, slashes, commas, underscores or the sides of boxes between them | they stand in the groups of a card (4-4-4-4, 4-6-5, 4-6-4, and longer ones), or begin like a card, have one kind of separator and pass the check |
+| groups with other signs between them: `:`, `;`, `*`, `~`, `=`, `+`, `'`, `\` and brackets | they stand in the groups of a card, begin like a card and pass the check |
 | letters directly at the number: `VISA4111111111111111` | it begins like a card and passes the check; or it has the groups of a card; or the line names a kind of card |
 | up to half of the digits read as letters: `41l1 1111 1111 1111` | as in the row above; when the check fails, two letters at most |
-| cut into spans on one row, such as the boxes of a form | the row read as one line has a card number, in the groups of a card or in two spans; when it fails the check, no other number may stand beside it, or a kind of card is named |
-| cut into rows below each other | it passes the check, no other number stands directly above or below, and the rows are not a table with prices; or a kind of card is named on it or on the row above |
+| cut into spans on one row | the row read as one line has a card number, in the groups of a card or in two spans; when it fails the check, no other number may stand beside it. Or a kind of card is named on the row or on the row above |
+| one digit in each span, as in the boxes of a form | it passes the check, and the gaps beside the number are wider than those between its digits; or a kind of card is named on the row or on the row above |
+| cut into rows below each other | it passes the check, no other number stands directly above or below, and the rows are not a table; or a kind of card is named on it or on the row above |
+
+Characters that nobody sees, such as a zero-width joiner or a mark for the direction of the text, count as blanks. Full-width, Arabic,
+Persian, Devanagari, Bengali and Thai digits count as digits. Rows are the lines that the model gets.
+
+**Columns of a table.** Two numbers side by side are not joined when another row has numbers of the same lengths in the same columns
+and most of those are no card numbers together. This does not hold for the groups of a card, for parts that nearly touch (less than 0.6
+of their height apart, as when OCR cuts a number), and on a page that names a card anywhere.
 
 A number that begins like a card and is 17 to 19 digits long, in one piece, but fails the check is only censored when the line names a
 kind of card. So a CLABE, a parcel number or an order number stays nine times in ten or more. A CLABE with the right check digit
@@ -187,13 +196,21 @@ such as `SHAMPOO 400`, `Folio 4521` or `C.P. 06600`; and any other number of 13 
 receipt, nine times in ten. Of the numbers that begin like a card, one in ten passes the check by chance: a parcel or order number of
 that length, a CLABE that begins with 646 or 638 without its name, and, without prices, the codes of a few articles below each other
 when they have 13 to 19 digits together. So do four columns of whole
-numbers with four digits each, when the first begins like a card.
+numbers with four digits each, when the first begins like a card, and one in three pages with ten rows of 16 digits in boxes.
 
 **What can still leak:**
 
 - a number of 17 to 19 digits in one piece, or with letters that name no card, that has a misread digit;
 - a card with more than two digits read as letters that fails the check, or with other look-alikes than `O o D Q l I i Z z S s G b B g q`;
 - a card with different separators in unusual groups, such as `411.111/1111 11-1111`;
+- a card in two columns of a table, in other groups than those of a card, when the page names no kind of card and most other
+  rows hold no cards in these columns;
+- a card of issuers that are rare: Maestro with 13 to 15 digits outside of `5018`, `5020`, `5038`, `5893`, `6304`, `6759` and `6761` to
+  `6763`, UnionPay with 14 or 15 digits, Visa with 18, UATP (`1`) and old JCB (`2131`, `1800`), in the forms that need the first digits
+  of a card. With blanks or dashes, or in one piece of 13 to 16 digits, they are censored;
+- a card with an `x`, or with superscript digits, between or in its groups;
+- a card number in a QR code or bar code: the prompt gets the content of a code as it is (DOCULA-94);
+- a card number in an example of the pool: the prompt gets its text and its answer as they are (DOCULA-94);
 - a card cut into rows with a misread digit, or with words between its parts, when no kind of card is named near it.
 
 And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first
@@ -202,7 +219,8 @@ other way. A card behind an article number can also pass when three or more misr
 sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the cards that were misread so badly).
 
 A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` has the same rules, also for
-spans that hold parts of one number and for numbers in JSON, and masks article numbers too.
+spans that hold parts of one number and for numbers in JSON, and masks article numbers too. It does not see a number that is cut over
+several JSON strings (DOCULA-95).
 
 ---
 

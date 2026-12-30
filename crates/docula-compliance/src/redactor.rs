@@ -1,7 +1,8 @@
 use crate::business::{is_clabe, names_a_clabe};
 use crate::card;
 use crate::directive::ActionDirective;
-use crate::page::{self, split_cards};
+use crate::page::rows::stands_before;
+use crate::page::split_cards;
 use crate::pattern::CensorPattern;
 use docula_core::{BoundingBox, SpatialSpan};
 use image::{Rgba, RgbaImage};
@@ -139,7 +140,7 @@ impl ComplianceRedactor {
         self.spares_article(&span.text)
             && page
                 .iter()
-                .filter(|other| page::stands_before(other, span))
+                .filter(|other| stands_before(other, span))
                 .any(|other| card::may_begin_a_card(&other.text, &span.text))
     }
 
@@ -204,8 +205,7 @@ impl ComplianceRedactor {
 
 /// The text of the span. A CLABE gets its name before it when that stands in another span, as in a form.
 fn with_name_of_account<'a>(span: &'a SpatialSpan, page: &[SpatialSpan]) -> Cow<'a, str> {
-    let is_name =
-        |other: &SpatialSpan| names_a_clabe(&other.text) && page::stands_before(other, span);
+    let is_name = |other: &SpatialSpan| names_a_clabe(&other.text) && stands_before(other, span);
     if is_clabe(span.text.trim()) && page.iter().any(is_name) {
         Cow::Owned(format!("CLABE {}", span.text))
     } else {
