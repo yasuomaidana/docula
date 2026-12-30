@@ -82,28 +82,22 @@ impl Unread {
 
     /// Never quotes the text: it may be a secret.
     fn reasons(&self) -> impl Iterator<Item = String> {
-        let pages = match self.pages.as_slice() {
+        let counted = |names: &[String], noun: &str| match names {
             [] => None,
-            [page] => Some(format!("1 page was not read: {page}")),
+            [name] => Some(format!("1 {noun} was not read: {name}")),
             [first, ..] => Some(format!(
-                "{} pages were not read, the first is {first}",
-                self.pages.len()
+                "{} {noun}s were not read, the first is {first}",
+                names.len()
             )),
         };
+        let pages = counted(&self.pages, "page");
+        let pictures = counted(&self.pictures, "picture");
         let undrawn = (!self.undrawn.is_empty()).then(|| {
             format!(
                 "Values of form fields or notes are not in the picture that was read: {}",
                 self.undrawn.join(", ")
             )
         });
-        let pictures = match self.pictures.as_slice() {
-            [] => None,
-            [picture] => Some(format!("A picture was not read: {picture}")),
-            [first, ..] => Some(format!(
-                "{} pictures were not read, the first is {first}",
-                self.pictures.len()
-            )),
-        };
         pages.into_iter().chain(undrawn).chain(pictures)
     }
 }

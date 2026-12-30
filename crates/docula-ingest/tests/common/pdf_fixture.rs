@@ -29,10 +29,21 @@ pub fn packed_stream(entries: &str, data: &str) -> String {
 
 /// A grey picture of one pixel, with more dictionary entries.
 pub fn picture(entries: &str) -> String {
-    let form = "/Type /XObject /Subtype /Image /Width 1 /Height 1";
+    picture_of(1, 1, entries)
+}
+
+/// A picture of grey stripes with this size in pixels, and with more dictionary entries.
+pub fn picture_of(width: usize, height: usize, entries: &str) -> String {
+    let data: String = "x ".chars().cycle().take(width * height).collect();
+    grey_picture(width, height, entries, &data)
+}
+
+/// A picture with a character for each pixel: a blank is dark and `~` is light.
+pub fn grey_picture(width: usize, height: usize, entries: &str, data: &str) -> String {
+    let form = format!("/Type /XObject /Subtype /Image /Width {width} /Height {height}");
     stream(
         &format!("{form} /ColorSpace /DeviceGray /BitsPerComponent 8 {entries}"),
-        "x",
+        data,
     )
 }
 

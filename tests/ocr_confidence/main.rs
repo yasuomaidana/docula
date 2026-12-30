@@ -10,6 +10,7 @@ mod form_fields;
 mod pdf;
 #[path = "../../crates/docula-ingest/tests/common/pdf_fixture.rs"]
 mod pdf_fixture;
+mod pictures;
 mod text_layer;
 
 use common::{Doc, page, png};
