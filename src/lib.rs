@@ -7,9 +7,10 @@ pub mod pipeline;
 pub use docula_compliance as compliance;
 pub use docula_composer as composer;
 pub use docula_composer::{
-    ComposerError, DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter,
-    PairwiseAlignment, ReconstructedDocument, ReconstructionConfig, RegistrationMethod,
-    Segmentation, SegmentationConfig, SegmentedSubDocument, StitchMode, SubDocumentIdentity,
+    ComposerError, DocumentReconstructor, DroppedRegions, JoinReason, JoinedDocument,
+    MultiDocumentSegmenter, PairwiseAlignment, ReconstructedDocument, ReconstructionConfig,
+    RegistrationMethod, Segmentation, SegmentationConfig, SegmentedSubDocument, StitchMode,
+    SubDocumentIdentity,
 };
 pub use docula_core::*;
 pub use docula_domains as domains;

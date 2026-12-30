@@ -1,6 +1,7 @@
 //! Tells a page from a table. Both can be a bright region with others inside it: a page has boxes printed on it, and on
 //! a bright table can lie a dark mat with receipts.
 
+use crate::joined::{self, JoinReason};
 use crate::regions::Region;
 use image::{GrayImage, Luma};
 use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
@@ -16,7 +17,7 @@ const MIN_PRINT: usize = 20;
 /// The text of a receipt is a block: in both directions it is longer than this share of the picture, 22 mm on a scanned
 /// A4 page. A field on a form holds a few lines.
 const BLOCK_SHARE: f64 = 0.09;
-/// The rows of a form are flatter than this. A receipt that lies on its side can be too, but it has text.
+/// The rows of a form are flatter than this.
 const FLAT_ROW: u32 = 6;
 /// Faint ink and small letters are grey in a photo. They are darker than this share of the paper around them.
 const INK_SHARE: f64 = 0.7;
@@ -69,7 +70,7 @@ enum Side {
     Open,
 }
 
-type Corners = (u32, u32, u32, u32);
+pub(crate) type Corners = (u32, u32, u32, u32);
 
 /// A bright region, and what lies within it.
 ///
@@ -87,6 +88,8 @@ pub(crate) struct Sheet {
     pub is_page: bool,
     /// The regions that lie in its holes.
     pub parts: HashSet<Corners>,
+    /// For a page: why it may be a table with several receipts after all.
+    pub joined: Option<JoinReason>,
 }
 
 impl Sheet {
@@ -103,16 +106,23 @@ impl Sheet {
             return Self {
                 is_page: true,
                 parts: within.iter().map(|other| other.corners).collect(),
+                joined: None,
             };
         };
         let window = Window::new(region, paper, labels);
         let boxes = window.boxes(&within);
         let has_mat = boxes.values().any(|found| found.is_mat(labels));
-        let is_page = !has_mat
-            && (window.count_print(&boxes) >= MIN_PRINT
-                || (!boxes.is_empty() && boxes.values().all(Hole::is_printed)));
+        let has_print = window.count_print(&boxes) >= MIN_PRINT;
+        let is_page =
+            !has_mat && (has_print || (!boxes.is_empty() && boxes.values().all(Hole::is_printed)));
+        let joined = if is_page {
+            joined::reason(paper, has_print, boxes.values(), labels)
+        } else {
+            None
+        };
         Self {
             is_page,
+            joined,
             parts: boxes
                 .values()
                 .flat_map(|found| found.parts.iter().map(|part| part.corners))
@@ -122,29 +132,43 @@ impl Sheet {
 }
 
 /// A hole in the paper with regions inside.
-struct Hole<'a> {
-    parts: Vec<&'a Region>,
+pub(crate) struct Hole<'a> {
+    pub parts: Vec<&'a Region>,
     /// On at least two sides nothing wider than a line is dark between the paper and what is in the box. The other sides
     /// can be a dark table head, foot or column. A mat is seen around the receipts, but one can lie near its edge.
-    has_lines: bool,
+    pub has_lines: bool,
+    /// `(x_min, y_min, x_max, y_max)` of the hole in the picture, all inclusive.
+    pub bounds: Corners,
+}
+
+/// Whether the print on a region is a block of text, as on a receipt.
+pub(crate) fn has_block_of_text(part: &Region, labels: &Labels) -> bool {
+    let (width, height) = part.size();
+    let block = BLOCK_SHARE * (labels.of_pixels.len() as f64).sqrt();
+    // A block does not fit on what is smaller, and most cells of a ruled table are.
+    let is_large = f64::from(width.min(height)) > block;
+    let label = part.label.filter(|_| is_large);
+    label.is_some_and(|label| Window::with_ink(part, label, labels).has_block_of_text())
+}
+
+/// The rows of a form are flat. A receipt that lies on its side can be too, but it has text.
+pub(crate) fn is_flat_row(part: &Region) -> bool {
+    let (width, height) = part.size();
+    width > FLAT_ROW * height
 }
 
 impl Hole<'_> {
     fn is_mat(&self, labels: &Labels) -> bool {
-        let has_text = |part: &&Region| {
-            part.label
-                .is_some_and(|label| Window::with_ink(part, label, labels).has_block_of_text())
-        };
-        !self.has_lines && self.parts.iter().any(has_text)
+        !self.has_lines
+            && self
+                .parts
+                .iter()
+                .any(|part| has_block_of_text(part, labels))
     }
 
     /// For a box that is no mat.
     fn is_printed(&self) -> bool {
-        let is_row = |part: &&Region| {
-            let (width, height) = part.size();
-            width > FLAT_ROW * height
-        };
-        self.has_lines || self.parts.iter().all(is_row)
+        self.has_lines || self.parts.iter().all(|part| is_flat_row(part))
     }
 }
 
@@ -236,9 +260,12 @@ impl<'a> Window<'a> {
             let count = |is: fn(&Side) -> bool| sides.iter().filter(|side| is(side)).count();
             // The fourth side can be cut off by the edge of the picture.
             let is_enclosed = count(|side| *side != Side::Open) >= 3;
+            let ((x, y, width, height), _) = self.sizes[hole as usize - 1];
+            let (left, top) = (self.left + x, self.top + y);
             let found = Hole {
                 parts: extent.parts.iter().map(|label| regions[label]).collect(),
                 has_lines: count(|side| *side == Side::Line) >= 2,
+                bounds: (left, top, left + width - 1, top + height - 1),
             };
             is_enclosed.then_some((hole, found))
         });

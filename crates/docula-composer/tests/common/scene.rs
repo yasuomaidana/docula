@@ -1,6 +1,8 @@
 //! Draws a picture and knows which documents are in it.
 
-use docula_composer::{DroppedRegions, MultiDocumentSegmenter, SegmentationConfig};
+use docula_composer::{
+    DroppedRegions, JoinReason, JoinedDocument, MultiDocumentSegmenter, SegmentationConfig,
+};
 use image::{Rgba, RgbaImage};
 
 pub const WIDTH: u32 = 640;
@@ -21,6 +23,8 @@ pub struct Scene {
     pub ink: u8,
     /// What has to be reported as left out.
     pub dropped: DroppedRegions,
+    /// Which documents have to be reported as several receipts that may be joined. None, if nothing is set.
+    pub joined: Vec<JoinedDocument>,
     /// The table falls apart into bright spots, and nobody can say how many are left out as too small.
     pub has_spots: bool,
     /// The table falls apart into strips, and only that it is left out matters, not how it is counted.
@@ -35,6 +39,7 @@ impl Scene {
             documents: Vec::new(),
             ink: DARK,
             dropped: DroppedRegions::default(),
+            joined: Vec::new(),
             has_spots: false,
             is_table_in_strips: false,
         }
@@ -91,6 +96,11 @@ impl Scene {
     /// Like [`Scene::document`], with a few lines of text.
     pub fn receipt(&mut self, rect: Rect) {
         self.document(rect);
+        self.lines(rect);
+    }
+
+    /// A few lines of text from the left to the right of `rect`.
+    pub fn lines(&mut self, rect: Rect) {
         for line in 0..rect.3 / 40 {
             self.print((rect.0 + 10, rect.1 + 15 + 40 * line), (rect.2 - 20) / 7);
         }
@@ -99,6 +109,12 @@ impl Scene {
     /// The whole picture has to be the document.
     pub fn expect_whole(&mut self) {
         self.documents.push((0, 0, WIDTH, HEIGHT));
+    }
+
+    /// The whole picture has to be the document, and reported as receipts that may be joined.
+    pub fn expect_joined(&mut self, reason: JoinReason) {
+        self.expect_whole();
+        self.joined.push(JoinedDocument { index: 0, reason });
     }
 
     /// Turns the picture around its middle.
@@ -124,7 +140,7 @@ impl Scene {
 
     #[track_caller]
     pub fn check(mut self) {
-        let (mut found, dropped) = segment(&self.canvas);
+        let (mut found, dropped, joined) = segment(&self.canvas);
         found.sort_unstable();
         self.documents.sort_unstable();
         let is_near = |a: &Rect, b: &Rect| {
@@ -141,6 +157,7 @@ impl Scene {
                 .all(|rect| found.iter().any(|other| is_near(rect, other)));
         let expected = &self.documents;
         assert!(are_same, "found {found:?}, not {expected:?}; {dropped:?}");
+        assert_eq!(joined, self.joined, "found {found:?}");
         let counts = |d: DroppedRegions| [d.too_small, d.too_large, d.wrong_shape, d.over_limit];
         if self.has_spots {
             self.dropped.too_small = dropped.too_small;
@@ -153,7 +170,7 @@ impl Scene {
     }
 }
 
-fn segment(canvas: &RgbaImage) -> (Vec<Rect>, DroppedRegions) {
+fn segment(canvas: &RgbaImage) -> (Vec<Rect>, DroppedRegions, Vec<JoinedDocument>) {
     let config = SegmentationConfig {
         scan_optical_codes: false,
         preprocess_subdocs: false,
@@ -167,7 +184,7 @@ fn segment(canvas: &RgbaImage) -> (Vec<Rect>, DroppedRegions) {
         (x as u32, y as u32, document.width, document.height)
     };
     let documents = segmentation.documents.iter().map(rect).collect();
-    (documents, segmentation.dropped)
+    (documents, segmentation.dropped, segmentation.joined)
 }
 
 /// A number from 0 to 1 that looks random and is the same for the same place in every run.
