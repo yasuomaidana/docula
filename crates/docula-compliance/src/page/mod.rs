@@ -60,7 +60,8 @@ pub(crate) fn split_cards(page: &[SpatialSpan]) -> Vec<Option<bool>> {
                 || joined.is_card_named_at(parts)
                 || joined.is_card_on_a_row(&number, parts)
             {
-                mark(&mut cards, parts, number.is_sure);
+                let is_sure = number.is_sure && joined.is_whole_in_boxes(&number, parts);
+                mark(&mut cards, parts, is_sure);
             }
         }
         let near_name = is_named.then(|| find_near(&joined.text, true));
@@ -82,7 +83,7 @@ pub(crate) fn split_cards(page: &[SpatialSpan]) -> Vec<Option<bool>> {
             }
             let is_named = joined.is_card_named_at(parts);
             let has_prices = parts.iter().all(|part| has_price[part.row]);
-            if is_named || !has_prices && joined.is_card_in_rows(&number, parts) {
+            if is_named || !has_prices && Joined::is_card_in_rows(&number) {
                 mark(&mut cards, parts, is_named && number.is_sure);
             }
         }
@@ -147,12 +148,12 @@ impl<'a> Joined<'a> {
     }
 
     /// Without the name of a card, a number in the groups of a card has to pass the check of card numbers, or no other
-    /// digits stand beside it. One digit in each span has to pass, and the gaps beside the number are wider than those
-    /// within. Other groups fill two spans that are no columns of a table.
+    /// digits stand beside it. One digit in each span has to pass, and the number begins at the first box or behind a wider
+    /// gap: the boxes of a date or a security code can follow it. Other groups fill two spans that are no columns of a table.
     fn is_card_on_a_row(&self, number: &Found, parts: &[Part]) -> bool {
         let digits = |part: &Part| count_digits(&self.span(part).text);
         if parts.iter().all(|part| digits(part) == 1) {
-            number.passes && (number.is_whole || self.stands_apart(parts))
+            number.passes && (self.is_card_on_page || number.is_whole || self.starts_apart(parts))
         } else if number.is_usual {
             number.passes || number.is_whole
         } else {
@@ -160,10 +161,17 @@ impl<'a> Joined<'a> {
         }
     }
 
-    /// Without the name of a card, a number in several rows has to pass the check, no other digits stand directly before
-    /// or behind it, and it is not made of the columns of a table.
-    fn is_card_in_rows(&self, number: &Found, parts: &[Part]) -> bool {
-        number.passes && number.is_whole && !self.is_in_table(parts)
+    /// Whether no more digits follow a number with one digit in each span. If some do, it may be the start of another
+    /// number.
+    fn is_whole_in_boxes(&self, number: &Found, parts: &[Part]) -> bool {
+        let is_box = |part: &Part| count_digits(&self.span(part).text) == 1;
+        number.is_whole || !parts.iter().all(is_box) || self.ends_apart(parts)
+    }
+
+    /// Without the name of a card, a number in several rows has to pass the check, and no other digits stand directly before
+    /// or behind it. The columns of a table mostly have some there.
+    fn is_card_in_rows(number: &Found) -> bool {
+        number.passes && number.is_whole
     }
 
     fn span(&self, part: &Part) -> &SpatialSpan {
@@ -175,31 +183,39 @@ impl<'a> Joined<'a> {
         self.span(&pair[1]).bbox.top_left.x - self.span(&pair[0]).bbox.bottom_right.x
     }
 
-    fn stands_apart(&self, parts: &[Part]) -> bool {
-        let widest = parts
-            .windows(2)
-            .map(|pair| self.gap(pair))
-            .fold(0.0, f32::max);
-        let place = |part: &Part| self.parts.iter().position(|other| other.span == part.span);
-        let (Some(first), Some(last)) = (place(&parts[0]), place(&parts[parts.len() - 1])) else {
-            return false;
-        };
-        let is_wide =
-            |pair: Option<&[Part]>| pair.is_none_or(|pair| self.gap(pair) > WIDER * widest);
-        is_wide(
-            first
-                .checked_sub(1)
-                .and_then(|before| self.parts.get(before..=first)),
-        ) && is_wide(self.parts.get(last..last + 2))
+    /// Whether no digits stand before these parts, or the gap to them is wider than those between the parts.
+    fn starts_apart(&self, parts: &[Part]) -> bool {
+        let first = self.place(&parts[0]);
+        first == 0 || self.is_apart(first - 1, parts)
     }
 
-    /// Whether these parts are columns of a table: in another row, numbers with as many digits stand above or below each
-    /// of them, and most of those are no card numbers together. Parts that nearly touch are one number that was cut. Where the page names a card, nothing is taken for a table.
+    /// Whether no digits stand behind these parts, or the gap to them is wider than those between the parts.
+    fn ends_apart(&self, parts: &[Part]) -> bool {
+        let last = self.place(&parts[parts.len() - 1]);
+        last + 1 == self.parts.len() || self.is_apart(last, parts)
+    }
+
+    fn place(&self, part: &Part) -> usize {
+        let place = self.parts.iter().position(|other| other.span == part.span);
+        place.expect("the part is one of these")
+    }
+
+    /// Whether the part at this place and the next one, of which one belongs to `parts`, are no digits in the same boxes.
+    fn is_apart(&self, at: usize, parts: &[Part]) -> bool {
+        let gaps = parts.windows(2).map(|pair| self.gap(pair));
+        let pair = &self.parts[at..=at + 1];
+        let has_digits = |part: &Part| count_digits(&self.span(part).text) > 0;
+        !pair.iter().all(has_digits) || self.gap(pair) > WIDER * gaps.fold(0.0, f32::max)
+    }
+
+    /// Whether these parts of one row are columns of a table: in two other rows or more, numbers with as many digits stand
+    /// above or below each of them, and most of those are no card numbers together. Parts that nearly touch are one number
+    /// that was cut. Where the page names a card, nothing is taken for a table.
     fn is_in_table(&self, parts: &[Part]) -> bool {
         let height = self.span(&parts[0]).bbox.height();
         let is_cut = parts
             .windows(2)
-            .all(|pair| pair[0].row == pair[1].row && self.gap(pair) < MAX_CUT * height);
+            .all(|pair| self.gap(pair) < MAX_CUT * height);
         let peers = |part: &Part| -> Vec<&SpatialSpan> {
             let span = self.span(part);
             let digits = count_digits(&span.text);
@@ -217,9 +233,6 @@ impl<'a> Joined<'a> {
         }
         let columns: Vec<_> = parts.iter().map(peers).collect();
         let (first, others) = (&columns[0], &columns[1..]);
-        if parts.iter().any(|part| part.row != parts[0].row) {
-            return columns.iter().all(|column| !column.is_empty());
-        }
         let numbers = first.iter().filter_map(|start| {
             let mut digits = start.text.clone();
             for column in others {
@@ -231,6 +244,6 @@ impl<'a> Joined<'a> {
             Some(digits.chars().filter(|c| is_digit(*c)).collect::<String>())
         });
         let (cards, codes): (Vec<_>, Vec<_>) = numbers.partition(|digits| is_card_number(digits));
-        codes.len() > cards.len()
+        codes.len() > cards.len().max(1)
     }
 }

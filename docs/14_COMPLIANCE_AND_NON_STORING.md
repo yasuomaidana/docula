@@ -150,14 +150,14 @@ strip_non_storing_fields = true     # Strip NonStored<T> fields during serializa
 | letters directly at the number: `VISA4111111111111111` | it begins like a card and passes the check; or it has the groups of a card; or the line names a kind of card |
 | up to half of the digits read as letters: `41l1 1111 1111 1111` | as in the row above; when the check fails, two letters at most |
 | cut into spans on one row | the row read as one line has a card number, in the groups of a card or in two spans; when it fails the check, no other number may stand beside it. Or a kind of card is named on the row or on the row above |
-| one digit in each span, as in the boxes of a form | it passes the check, and the gaps beside the number are wider than those between its digits; or a kind of card is named on the row or on the row above |
-| cut into rows below each other | it passes the check, no other number stands directly above or below, and the rows are not a table; or a kind of card is named on it or on the row above |
+| one digit in each span, as in the boxes of a form | it passes the check and begins at the first box or behind a wider gap; or it passes the check and a kind of card, `CVV` or `CVC` is named on the page; or a kind of card is named on the row or on the row above |
+| cut into rows below each other | it passes the check, and no other number stands directly above or below; or a kind of card is named on it or on the row above |
 
 Characters that nobody sees, such as a zero-width joiner or a mark for the direction of the text, count as blanks. Full-width, Arabic,
 Persian, Devanagari, Bengali and Thai digits count as digits. Rows are the lines that the model gets. Text on its side is a row of its
 own, so a note at the margin does not hide a card.
 
-**Columns of a table.** Two numbers side by side are not joined when another row has numbers of the same lengths in the same columns
+**Columns of a table.** Two numbers side by side are not joined when two other rows have numbers of the same lengths in the same columns
 and most of those are no card numbers together. This does not hold for the groups of a card, for parts that nearly touch (less than 0.6
 of their height apart, as when OCR cuts a number), and on a page that names a card anywhere.
 
@@ -197,7 +197,8 @@ such as `SHAMPOO 400`, `Folio 4521` or `C.P. 06600`; and any other number of 13 
 receipt, nine times in ten. Of the numbers that begin like a card, one in ten passes the check by chance: a parcel or order number of
 that length, a CLABE that begins with 646 or 638 without its name, and, without prices, the codes of a few articles below each other
 when they have 13 to 19 digits together. So do four columns of whole
-numbers with four digits each, when the first begins like a card, and one in three pages with ten rows of 16 digits in boxes.
+numbers with four digits each, when the first begins like a card, one in three pages with ten rows of 16 digits in boxes, and one
+row in ten with 18 digits or more in boxes, such as an account number or a tax number with a date.
 
 **What can still leak:**
 
@@ -209,6 +210,8 @@ numbers with four digits each, when the first begins like a card, and one in thr
 - a card of issuers that are rare: Maestro with 13 to 15 digits outside of `5018`, `5020`, `5038`, `5893`, `6304`, `6759` and `6761` to
   `6763`, UnionPay with 14 or 15 digits, Visa with 18, UATP (`1`) and old JCB (`2131`, `1800`), in the forms that need the first digits
   of a card. With blanks or dashes, or in one piece of 13 to 16 digits, they are censored;
+- a card in boxes of two digits each, when no kind of card is named near it;
+- a card in boxes of one digit behind other boxes with digits in the same step, when the page names no kind of card;
 - a card with an `x`, or with superscript digits, between or in its groups;
 - a card number in a QR code or bar code: the prompt gets the content of a code as it is (DOCULA-94);
 - a card number in an example of the pool: the prompt gets its text and its answer as they are (DOCULA-94);
