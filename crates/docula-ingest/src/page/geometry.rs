@@ -60,6 +60,25 @@ impl Matrix {
             .then_some(inverse)
     }
 
+    /// Fits a form into the rectangle between two `corners`, the lower left one first: the form has these `bounds`,
+    /// and its own matrix comes first. `None` if the form has no size.
+    pub fn fitting(bounds: [f32; 4], form: Self, corners: [f32; 4]) -> Option<Self> {
+        let [x0, y0, x1, y1] = bounds;
+        let form = Rect::enclosing(form, (x0, y0), (x1, y1));
+        let [left, low, right, high] = corners;
+        let across = (right - left) / (form.right - form.left);
+        let up = (high - low) / (form.bottom - form.top);
+        let fit = Self::translation(-form.left, -form.top)
+            .then(Self::scaling(across, up))
+            .then(Self::translation(left, low));
+        fit.0.iter().all(|part| part.is_finite()).then_some(fit)
+    }
+
+    /// How high a point is on the page, for the matrix of a page.
+    pub fn height_of_point(self) -> f32 {
+        self.0[1].abs().max(self.0[3].abs())
+    }
+
     /// Where the matrix puts the origin.
     pub const fn origin(self) -> (f32, f32) {
         (self.0[4], self.0[5])
@@ -151,6 +170,41 @@ impl Rect {
         let across = (other.left + other.right) / 2.0;
         let down = (other.top + other.bottom) / 2.0;
         (self.left..=self.right).contains(&across) && (self.top..=self.bottom).contains(&down)
+    }
+
+    /// Whether `other` stands on it: they touch, and the middle of `other` is between the left and the right edge.
+    pub fn is_under(self, other: Self) -> bool {
+        let across = (other.left + other.right) / 2.0;
+        self.touches(other) && (self.left..=self.right).contains(&across)
+    }
+
+    pub fn has_size(self) -> bool {
+        self.right > self.left && self.bottom > self.top
+    }
+
+    /// Row `i` of `count` rows of this `height`, or less if they need more than there is. The first row is at the top,
+    /// or all rows together are in the middle.
+    pub fn row(self, i: usize, count: usize, height: f32, is_in_middle: bool) -> Self {
+        let space = self.bottom - self.top;
+        let height = height.min(space / count as f32);
+        let above = if is_in_middle {
+            (space - height * count as f32) / 2.0
+        } else {
+            0.0
+        };
+        let top = self.top + above + height * i as f32;
+        Self {
+            top,
+            bottom: top + height,
+            ..self
+        }
+    }
+
+    pub fn touches(self, other: Self) -> bool {
+        self.right > other.left
+            && self.left < other.right
+            && self.bottom > other.top
+            && self.top < other.bottom
     }
 
     /// Whether any part of it is on the page.

@@ -23,6 +23,8 @@ tiff = { version = "0.10", default-features = false }
 png = "0.18"
 gif = { version = "0.13", default-features = false, features = ["std"] }
 image-webp = "0.2"
+# `lopdf` uses it too.
+unicode-normalization = "0.1.25"
 
 [dev-dependencies]
 rstest = "0.28.0"
