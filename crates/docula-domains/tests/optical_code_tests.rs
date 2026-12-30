@@ -201,7 +201,7 @@ fn the_folio_of_a_cfdi_is_completed_or_compared(
 /// The code may hold up to six decimals, the document two.
 #[rstest]
 fn a_total_rounded_to_cents_is_no_contradiction(mut cfdi: MexicanSatCfdiPayload) {
-    cfdi.total = 1159.995_001;
+    cfdi.total = 1_159.995_001;
     let mut invoice = invoice("MXN", 1160.0, None);
     assert_eq!(invoice.apply_sat_cfdi(&cfdi), []);
     assert_eq!(invoice.total_amount, 1160.0);

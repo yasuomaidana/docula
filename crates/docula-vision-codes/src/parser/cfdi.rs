@@ -26,7 +26,7 @@ fn is_claim(content: &str, parameters: &Parameters) -> bool {
             .count()
             >= 2
     } else {
-        ["re", "rr", "tt"].iter().all(|key| has(&key))
+        ["re", "rr", "tt"].iter().all(has)
     };
     holds_an_invoice && !has(&"nr")
 }

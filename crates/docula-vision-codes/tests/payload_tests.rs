@@ -390,7 +390,7 @@ fn a_cfdi_code_without_the_end_of_the_seal_says_so(#[case] fe: Option<&str>) {
 /// A payment receipt (type P) has a total of zero, which is not the same as no total.
 #[rstest]
 #[case::zero("0", 0.0)]
-#[case::six_decimals("1234.560001", 1234.560_001)]
+#[case::six_decimals("1234.560001", 1_234.560_001)]
 #[case::large("999999999.999999", 999_999_999.999_999)]
 #[case::larger_without_cents("12345678901234.000000", 12_345_678_901_234.0)]
 fn a_cfdi_total_is_what_the_code_holds(#[case] total: &str, #[case] expected: f64) {
