@@ -3,12 +3,15 @@
 //! The network can read "8" and a small raised "90" as "890", and be sure of it. Where the print is blurred, or the font
 //! has figures of several heights, the sizes of the digits do not always show it. The other rows of the page do.
 
+use super::geometry::Quad;
 use super::page::OcrPage;
 use docula_core::BoundingBox;
 use docula_core::layout::CURRENCIES;
 
 /// So many other rows with small cents make a whole amount doubtful.
 const MIN_ROWS: usize = 2;
+/// Two lines with a smaller gap than this, in parts of the height of the second, have no blank between them.
+const TOUCHING: f32 = 0.2;
 
 /// The lines that end their row with an amount without cents, on a page where at least two other rows have small
 /// cents. `has_small_cents` says it for each line of the page, also when it is not certain.
@@ -40,7 +43,8 @@ pub(super) fn doubtful(page: &OcrPage, has_small_cents: &[bool]) -> Vec<usize> {
         let is_last = row
             .clone()
             .all(|other| x(other) < x(line) || is_currency(other));
-        is_last && (has_currency || row.next().is_some())
+        let has_whole = row.clone().any(|other| touches_cents(page, other, line));
+        is_last && !has_whole && (has_currency || row.next().is_some())
     };
     let has_other_rows = |line: usize| {
         let others = rows.iter().filter(|row| !is_beside(**row, line));
@@ -53,6 +57,17 @@ pub(super) fn doubtful(page: &OcrPage, has_small_cents: &[bool]) -> Vec<usize> {
             && has_other_rows(*line)
     };
     upright.iter().copied().filter(is_doubtful).collect()
+}
+
+/// Whether a line ends with a digit right before two digits, as an amount does before its small cents.
+fn touches_cents(page: &OcrPage, line: usize, next: usize) -> bool {
+    let (line, next) = (&page.lines[line], &page.lines[next]);
+    let left = |quad: &Quad| quad.center().0 - quad.width() / 2.0;
+    let gap = left(&next.quad) - left(&line.quad) - line.quad.width();
+    let digits = |text: &str| text.chars().filter(char::is_ascii_digit).count();
+    line.text.ends_with(|c: char| c.is_ascii_digit())
+        && digits(&next.text) == 2
+        && gap.abs() < TOUCHING * next.quad.height()
 }
 
 /// Whether the middle of one box is within the height of the other.
@@ -95,7 +110,6 @@ fn without_currency(text: &str) -> (&str, bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::geometry::Quad;
     use super::super::page::tests::line;
     use super::*;
     use rstest::rstest;
@@ -158,6 +172,27 @@ mod tests {
     #[case::parts_of_a_cut_amount(&[TEA, &["Milk", "+12", "+25"], &["Rice", "+7", "+10"]])]
     fn nothing_changes(#[case] rows: &[&[&str]]) {
         assert_eq!(marked(&page(rows, 0.0)), [""; 0]);
+    }
+
+    /// The detector can find small cents as a region of their own. They are joined to their amount later.
+    #[rstest]
+    #[case::touching("72", 1.0, &[])]
+    #[case::behind_a_blank("72", 8.0, &["72"])]
+    #[case::one_digit("2 €", 1.0, &["2 €"])]
+    fn cents_of_their_own_are_no_whole_amount(
+        #[case] cents: &str,
+        #[case] gap: f32,
+        #[case] expected: &[&str],
+    ) {
+        let mut lines = Vec::new();
+        for (y, price) in [(100.0, "3,50"), (160.0, "7,10")] {
+            lines.push((line("Tea", 80.0, y, 40.0, 0.0), false));
+            lines.push((line(price, 230.0, y, 40.0, 0.0), true));
+        }
+        lines.push((line("Bread", 80.0, 130.0, 60.0, 0.0), false));
+        lines.push((line("9", 230.0, 130.0, 12.0, 0.0), false));
+        lines.push((line(cents, 246.0 + gap, 126.0, 20.0, 0.0), false));
+        assert_eq!(marked(&OcrPage::new(lines, (400, 400))), expected);
     }
 
     /// Text that runs up beside all rows is in none of them.

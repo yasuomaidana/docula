@@ -180,6 +180,13 @@ struct Group {
     is_even: bool,
 }
 
+impl Group {
+    /// How much higher these digits end than the larger ones.
+    fn rise_over(&self, large: &Self) -> f32 {
+        (large.bottom - self.bottom) / large.height
+    }
+}
+
 impl<'a> Number<'a> {
     fn of(digits: &'a [Mark], glyphs: &'a [Glyph]) -> Self {
         Self { digits, glyphs }
@@ -264,7 +271,12 @@ impl<'a> Number<'a> {
         }
         // Two words that were read as one number.
         if self.gap(at) > WORD_GAP && small.height < SAME_SIZE * large.height {
-            return Some(Change::To(run));
+            let is_raised = !is_first && small.rise_over(&large) >= RAISED;
+            return Some(if is_raised && run.len() == 2 {
+                Change::Cents(run)
+            } else {
+                Change::To(run)
+            });
         }
         // Low ones in front are no cents, and they are common in fonts with old-style figures.
         if is_first || small.height > SMALL * large.height {
@@ -275,7 +287,7 @@ impl<'a> Number<'a> {
 
     /// Judges the smaller digits of `run` at the end of the number.
     fn change_behind(&self, run: Range<usize>, small: &Group, large: &Group) -> Option<Change> {
-        let rise = (large.bottom - small.bottom) / large.height;
+        let rise = small.rise_over(large);
         let is_raised = rise >= RAISED;
         let has_currency = self.has_currency();
         // A low digit behind a deep one looks raised in such a font: "750".
@@ -548,6 +560,7 @@ mod tests {
     #[rstest]
     #[case::raised_cents(&[ONE, RAISED[0], RAISED[1]], true)]
     #[case::quantity_and_price(&[("3", [30, 12, 26, 40]), ("4", [68, 24, 18, 28]), (".", [89, 46, 5, 5]), ("1", [97, 24, 10, 28]), ("0", [110, 24, 18, 28])], false)]
+    #[case::raised_cents_far_apart(&[ONE, ("9", [80, 12, 14, 22]), ("9", [98, 12, 14, 22])], true)]
     #[case::two_words_far_apart(&[ONE, ("9", [80, 30, 14, 22]), ("9", [98, 30, 14, 22])], false)]
     fn small_cents_are_told_from_a_smaller_number(
         #[case] printed: &[Printed],
