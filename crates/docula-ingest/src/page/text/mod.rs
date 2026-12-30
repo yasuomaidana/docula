@@ -13,7 +13,7 @@ use spacing::{End, Joint, Spacing, Start, WORD_GAP};
 use std::rc::Rc;
 
 pub(crate) use run::Run;
-pub(super) use run::join_touching;
+pub(super) use run::{is_blank, join_touching};
 
 /// Text of this rendering mode is neither filled nor stroked.
 const INVISIBLE: f32 = 3.0;

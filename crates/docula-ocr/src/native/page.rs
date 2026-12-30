@@ -2,6 +2,7 @@
 
 use super::geometry::Quad;
 use super::recognize::Glyph;
+use super::whole_amounts;
 use docula_core::{BoundingBox, SpatialSpan};
 
 /// Lines whose tilt is averaged around a line when a page is levelled.
@@ -64,6 +65,15 @@ impl OcrLine {
             words,
         })
     }
+
+    /// Sets every score to 0, so that a person looks at the line.
+    fn distrust(&mut self) {
+        self.confidence = 0.0;
+        self.mean_confidence = 0.0;
+        for word in &mut self.words {
+            word.confidence = 0.0;
+        }
+    }
 }
 
 /// The lowest score. NaN counts as 0.0; `f32::min` alone would skip it.
@@ -93,16 +103,23 @@ pub struct OcrPage {
 }
 
 impl OcrPage {
-    pub(super) fn new(mut lines: Vec<OcrLine>, (width, height): (u32, u32)) -> Self {
-        lines.sort_by(|a, b| {
+    /// The page with these lines. Each comes with whether it has small cents, or may have some. If others do, an
+    /// amount without cents gets confidence 0.
+    pub(super) fn new(mut lines: Vec<(OcrLine, bool)>, (width, height): (u32, u32)) -> Self {
+        lines.sort_by(|(a, _), (b, _)| {
             let ((ax, ay), (bx, by)) = (a.quad.center(), b.quad.center());
             ay.total_cmp(&by).then(ax.total_cmp(&bx))
         });
-        Self {
+        let (lines, has_small_cents): (Vec<_>, Vec<_>) = lines.into_iter().unzip();
+        let mut page = Self {
             lines,
             width,
             height,
+        };
+        for line in whole_amounts::doubtful(&page, &has_small_cents) {
+            page.lines[line].distrust();
         }
+        page
     }
 
     /// One span per line, with its box in the image.
@@ -195,7 +212,7 @@ impl OcrPage {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn glyphs(text: &str, scores: &[f32]) -> Vec<Glyph> {
@@ -217,7 +234,7 @@ mod tests {
     }
 
     /// A line of text `width` wide centred at `(x, y)`, on a page tilted by `slope`.
-    fn line(text: &str, x: f32, y: f32, width: f32, slope: f32) -> OcrLine {
+    pub(in crate::native) fn line(text: &str, x: f32, y: f32, width: f32, slope: f32) -> OcrLine {
         let (dx, dy) = (width / 2.0, width / 2.0 * slope);
         let quad = Quad([
             (x - dx, y - dy - 8.0),
@@ -240,7 +257,10 @@ mod tests {
         ]);
         let quad = corners.turned();
         let side = OcrLine { quad, ..side };
-        let page = OcrPage::new(vec![line("milk", 50.0, 200.0, 40.0, 0.0), side], (400, 400));
+        let page = OcrPage::new(
+            vec![(line("milk", 50.0, 200.0, 40.0, 0.0), false), (side, false)],
+            (400, 400),
+        );
         let spans = page.level_spans();
         let of_side = spans.iter().find(|span| span.text == "Original");
         let bbox = of_side.expect("span").bbox;
@@ -302,7 +322,14 @@ mod tests {
             row("eggs", "2.00", 120.0),
             row("rice", "3.00", 140.0),
         ];
-        let page = OcrPage::new(lines.into_iter().flatten().collect(), (400, 400));
+        let page = OcrPage::new(
+            lines
+                .into_iter()
+                .flatten()
+                .map(|line| (line, false))
+                .collect(),
+            (400, 400),
+        );
         let y_of = |spans: &[SpatialSpan], text: &str| {
             let span = spans.iter().find(|s| s.text == text).expect("span");
             span.bbox.centroid().y * 400.0

@@ -81,9 +81,13 @@ impl DoculaPipeline {
                 is_searchable_scan = is_scan;
                 text_layer
             }
-            _ => {
+            route => {
                 self.preprocess_buffer(&mut buffer, None)?;
-                self.ocr_engine.extract_spans(&buffer.image)?
+                let mut spans = self.ocr_engine.extract_spans(&buffer.image)?;
+                if let Some(PageRoute::NeedsOcr { undrawn_text, .. }) = route {
+                    spans.extend(undrawn_text);
+                }
+                spans
             }
         };
         let spans = usable_spans(spans);
