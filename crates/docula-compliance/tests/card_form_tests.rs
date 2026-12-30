@@ -453,7 +453,11 @@ fn no_card_in_its_own_groups_is_released() {
 #[case::two_parts("Total|37.00\n4111 1111|1111 1111\nFecha|12/27\nCaja|3")]
 #[case::two_rows("Total\n4111 1111\n1111 1111\nGracias")]
 fn sideways_text_does_not_hide_a_card(#[case] rows: &str, #[values(0.01, 0.95)] left: f32) {
-    let upright = page(rows);
+    let mut upright = page(rows);
+    for span in &mut upright {
+        // Upright text is told by its shape, so the boxes fit it.
+        span.bbox.bottom_right.x = span.bbox.top_left.x + 0.009 * span.text.len() as f32;
+    }
     let bbox = BoundingBox::from_coords_clamped(left, 0.08, left + 0.02, 0.4);
     let margin = "Folio fiscal A-4500 de la sucursal".to_string();
     let mut spans = upright.clone();
@@ -462,4 +466,55 @@ fn sideways_text_does_not_hide_a_card(#[case] rows: &str, #[values(0.01, 0.95)] 
     assert!(judged.iter().any(|judged| judged.is_censored));
     assert_eq!(judged[..upright.len()], REDACTOR.judge_page(&upright));
     assert_eq!(judged[upright.len()], Judgement::default());
+}
+
+/// A number of the same length anywhere in the column makes no table of a card that goes on in the next row.
+#[rstest]
+#[case::date_above("30/12/2026\n\n\n\n\n4111 1111\n1111 1111", 1)]
+#[case::folio_below("Pago con 4111 1111\n1111 1111 gracias\n\n\n\n\nFolio 12345678", 0)]
+#[case::four_rows("2026\n\n\n\n\n4111\n1111\n1111\n1111", 1)]
+#[case::two_rows_of_two("2026|2026\n\n\n\n\n4111|1111\n1111|1111", 2)]
+#[case::one_other_row("41111111|11111111\n\n\n\n\nTel 55123456|Fax 55123457", 0)]
+#[case::two_folios("411111|1111111111\n\n\n\n\n555555|5123456789", 0)]
+fn other_numbers_do_not_make_a_table_of_a_card(#[case] rows: &str, #[case] first: usize) {
+    let spans = page(rows);
+    let judged = REDACTOR.judge_page(&spans);
+    let is_part = |span: &SpatialSpan| span.text.contains("1111");
+    let parts = spans.iter().filter(|span| is_part(span)).count();
+    assert!(
+        judged[first..first + parts]
+            .iter()
+            .all(|judged| judged.is_censored),
+        "{judged:?}"
+    );
+}
+
+/// Boxes for the date or the security code follow in the same step, without the name of a card on the page.
+#[rstest]
+#[case::security_code("123")]
+#[case::date("1227")]
+#[case::date_and_code("1227123")]
+fn a_card_in_boxes_is_censored_when_more_boxes_follow(#[case] behind: &str) {
+    let mut numbers = Numbers(17);
+    let mut sure = 0;
+    for _ in 0..50 {
+        let number = card(&numbers.digits("4", 15));
+        let digits = format!("{number}{behind}");
+        let spans: Vec<_> = digits
+            .char_indices()
+            .map(|(at, digit)| {
+                let x = 0.05 + 0.02 * at as f32;
+                let bbox = BoundingBox::from_coords_clamped(x, 0.14, x + 0.01, 0.16);
+                SpatialSpan::new(digit.to_string(), bbox, 0, 0.99).expect("span")
+            })
+            .collect();
+        let judged = REDACTOR.judge_page(&spans);
+        assert!(
+            judged[..16].iter().all(|judged| judged.is_censored),
+            "{digits}"
+        );
+        sure += usize::from(!judged.iter().any(|judged| judged.is_doubtful));
+    }
+    // All 19 digits can be a card number too, one time in ten.
+    assert!(sure < 15, "{sure}");
 }
