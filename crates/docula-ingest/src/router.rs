@@ -5,7 +5,7 @@ use crate::loading;
 use crate::office::OfficeInspector;
 use crate::page::PdfReader;
 use crate::types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
-use docula_core::DocumentSource;
+use docula_core::{DocumentSource, SpatialSpan};
 use std::fs;
 
 /// Intelligent document routing orchestrator.
@@ -77,12 +77,17 @@ impl DocumentRouter {
             return Err(IngestError::EmptyPayload);
         }
         let routes = (0..count)
-            .map(|idx| PageRoute::NeedsOcr {
-                page_index: idx,
-                raster_job: RasterJob::new(idx, self.config.default_dpi),
-            })
+            .map(|idx| self.needs_ocr(idx, Vec::new()))
             .collect();
         Ok(DocumentRoutingReport::new(routes))
+    }
+
+    fn needs_ocr(&self, page_index: usize, undrawn_text: Vec<SpatialSpan>) -> PageRoute {
+        PageRoute::NeedsOcr {
+            page_index,
+            raster_job: RasterJob::new(page_index, self.config.default_dpi),
+            undrawn_text,
+        }
     }
 
     /// Evaluates raw PDF bytes, traversing all pages and classifying routing dispositions.
@@ -113,22 +118,14 @@ impl DocumentRouter {
             let inspection =
                 PdfInspector::inspect(&mut reader, &doc, page_idx, page, &self.config)?;
 
-            let route = if inspection.is_tounicode_corrupted {
-                PageRoute::NeedsOcr {
-                    page_index: page_idx,
-                    raster_job: RasterJob::new(page_idx, self.config.default_dpi),
-                }
-            } else if inspection.has_valid_text && !inspection.is_annotated_scan {
+            let route = if inspection.has_valid_text && !inspection.is_annotated_scan {
                 PageRoute::BornDigital {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,
                     is_searchable_scan: inspection.is_searchable_scan,
                 }
             } else {
-                PageRoute::NeedsOcr {
-                    page_index: page_idx,
-                    raster_job: RasterJob::new(page_idx, self.config.default_dpi),
-                }
+                self.needs_ocr(page_idx, inspection.undrawn_text)
             };
 
             routes.push(route);

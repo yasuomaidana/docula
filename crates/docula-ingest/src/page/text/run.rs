@@ -40,9 +40,21 @@ impl Run {
 
     /// Stands for what was not read of a page.
     pub(in crate::page) fn of_unread_rest() -> Self {
-        let mut rest = Self::new(Rect::FOOT, true);
-        rest.push(None, Rect::FOOT);
-        rest
+        Self::unread(Rect::FOOT)
+    }
+
+    /// Stands for something in `area` that was not read.
+    pub(in crate::page) fn unread(area: Rect) -> Self {
+        Self::of_text(UNREAD, area)
+    }
+
+    /// Text that is not painted, but stated in the file; U+FFFD stands for a character that is not known.
+    pub(in crate::page) fn of_text(text: &str, area: Rect) -> Self {
+        let mut run = Self::new(area, true);
+        for part in text.trim().split_inclusive(|_| true) {
+            run.push(Some(part).filter(|part| *part != UNREAD), area);
+        }
+        run
     }
 
     pub(super) fn push(&mut self, text: Option<&str>, area: Rect) {
@@ -85,7 +97,7 @@ impl Run {
 }
 
 /// Whether a character shows nothing.
-fn is_blank(c: char) -> bool {
+pub(in crate::page) fn is_blank(c: char) -> bool {
     c.is_whitespace()
         || c.is_control()
         || matches!(

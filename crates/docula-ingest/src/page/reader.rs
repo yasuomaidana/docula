@@ -1,5 +1,6 @@
 //! Follows the operators of a page, and of the forms it draws, with one graphics state.
 
+use super::annotation::Drawing;
 use super::font::Font;
 use super::geometry::{Matrix, Rect};
 use super::known::{Kind, PdfReader, Resource, Resources, StateEntries, is_see_through, parse};
@@ -15,7 +16,7 @@ const MAX_FORM_DEPTH: usize = 16;
 /// So many graphics states can be saved at once. The limit of old PDF readers was 28.
 const MAX_SAVED_STATES: usize = 1_000;
 /// A page has at most this many runs. Even a page of a newspaper has fewer words.
-const MAX_RUNS: usize = 20_000;
+pub(super) const MAX_RUNS: usize = 20_000;
 /// What a page, a run of text, a character and a picture cost.
 const PAGE_COST: usize = 1_000;
 const RUN_COST: usize = 16;
@@ -34,6 +35,16 @@ struct State {
 }
 
 impl State {
+    /// At the start of a page or of an annotation.
+    fn new(matrix: Matrix) -> Self {
+        Self {
+            matrix,
+            text: TextState::new(),
+            is_blended: false,
+            is_masked: false,
+        }
+    }
+
     /// Follows `gs` with these entries.
     fn set_from(&mut self, entries: &StateEntries) {
         self.text.opacity = entries.opacity.unwrap_or(self.text.opacity);
@@ -49,9 +60,11 @@ impl State {
 
 /// Reads the content of one page.
 pub(super) struct PageReader<'r, 'a> {
-    known: &'r mut PdfReader<'a>,
+    pub known: &'r mut PdfReader<'a>,
     content: PageContent,
     is_incomplete: bool,
+    /// Whether text was written with a font whose map is damaged.
+    has_damaged_font: bool,
     /// The forms that are being drawn, the innermost last.
     open_forms: Vec<*const Stream>,
 }
@@ -62,15 +75,17 @@ impl<'r, 'a> PageReader<'r, 'a> {
             known,
             content: PageContent::default(),
             is_incomplete: false,
+            has_damaged_font: false,
             open_forms: Vec::new(),
         };
         reader.read_page(page_id);
-        let mut content = reader.content;
+        let mut content = std::mem::take(&mut reader.content);
         content.runs.retain(|run| run.area.is_on_page());
         if reader.is_incomplete || content.runs.len() > MAX_RUNS {
             content.runs.truncate(MAX_RUNS);
             content.runs.push(Run::of_unread_rest());
         }
+        reader.read_annotations(page_id, &mut content);
         content
     }
 
@@ -81,19 +96,33 @@ impl<'r, 'a> PageReader<'r, 'a> {
         }
         let doc = self.known.doc;
         let page = Ancestry::of(doc, page_id);
-        let state = State {
-            matrix: Matrix::of_page(doc, &page),
-            text: TextState::new(),
-            is_blended: false,
-            is_masked: false,
-        };
+        let state = State::new(Matrix::of_page(doc, &page));
         let operations = self.page_operations(page_id);
         self.follow(&operations, &mut Resources::new(page.resources(doc)), state);
         self.content.runs = join_touching(std::mem::take(&mut self.content.runs));
     }
 
+    /// Draws a form that is no part of the page. `place` puts it there, and it uses `resources` if it has none.
+    pub fn draw_alone(
+        &mut self,
+        form: &'a Stream,
+        place: Matrix,
+        resources: &[&'a Dictionary],
+    ) -> Drawing {
+        self.content = PageContent::default();
+        (self.is_incomplete, self.has_damaged_font) = (false, false);
+        let mut resources = Resources::new(resources.to_vec());
+        self.draw_form(form, &mut resources, &State::new(place));
+        let content = std::mem::take(&mut self.content);
+        Drawing {
+            has_picture: content.has_picture(),
+            runs: join_touching(content.runs),
+            is_complete: !self.is_incomplete && !self.has_damaged_font,
+        }
+    }
+
     /// Whether there is enough left of the budget. If not, the page stays incomplete.
-    fn can_do(&mut self, units: usize) -> bool {
+    pub fn can_do(&mut self, units: usize) -> bool {
         let can_do = self.known.budget.spend(units);
         self.is_incomplete |= !can_do;
         can_do
@@ -175,6 +204,9 @@ impl<'r, 'a> PageReader<'r, 'a> {
                     self.content.runs.append(&mut cursor.runs);
                     self.draw(operator, operands, resources, &state);
                 }
+                "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s" | "sh" => {
+                    self.content.has_shapes = true;
+                }
                 _ => state.text.set(operator, operands),
             }
         }
@@ -192,6 +224,7 @@ impl<'r, 'a> PageReader<'r, 'a> {
             Resource::Font(font) => font,
             _ => Rc::new(Font::unknown()),
         };
+        self.has_damaged_font |= text.font.has_damaged_map;
         text.size = number(operands.get(1)).unwrap_or(0.0);
     }
 

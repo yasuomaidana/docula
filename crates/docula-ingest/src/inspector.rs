@@ -1,5 +1,5 @@
 use crate::error::IngestError;
-use crate::page::{PdfReader, Run};
+use crate::page::{PageContent, PdfReader, Run};
 use crate::types::RouterConfig;
 use docula_core::SpatialSpan;
 use lopdf::{Document, Object, ObjectId};
@@ -26,6 +26,9 @@ pub struct PageInspection {
     /// Extracted spatial text spans for born-digital routing. A span with U+FFFD and confidence 0 holds text that
     /// could not be read.
     pub spatial_spans: Vec<SpatialSpan>,
+    /// Text of annotations and form fields that is missing in a picture of the page, with confidence 0. Nothing else
+    /// reports it when the page is read by OCR.
+    pub undrawn_text: Vec<SpatialSpan>,
 }
 
 /// Low-level PDF object tree inspector built on `lopdf`.
@@ -78,9 +81,9 @@ impl PdfInspector {
             is_picture_page && !is_searchable_scan && characters < config.min_chars_on_picture;
 
         // 3. Check text quality, and construct spatial text spans if born-digital
-        let has_valid_text = !is_tounicode_corrupted && Self::has_valid_text(&content.runs, config);
+        let has_valid_text = !is_tounicode_corrupted && Self::has_valid_text(&content, config);
         let spatial_spans = if has_valid_text {
-            Self::spatial_spans(&content.runs, page_index)
+            Self::spatial_spans(content.runs.iter().chain(&content.annotations), page_index)
         } else {
             Vec::new()
         };
@@ -94,6 +97,7 @@ impl PdfInspector {
             is_searchable_scan,
             is_annotated_scan,
             spatial_spans,
+            undrawn_text: Self::spatial_spans(&content.undrawn, page_index),
         })
     }
 
@@ -111,17 +115,20 @@ impl PdfInspector {
     }
 
     /// Whether the page has enough characters, most of them known.
-    fn has_valid_text(runs: &[Run], config: &RouterConfig) -> bool {
-        let characters: usize = runs.iter().map(|run| run.characters).sum();
-        let unread: usize = runs.iter().map(|run| run.unread).sum();
+    fn has_valid_text(content: &PageContent, config: &RouterConfig) -> bool {
+        let characters: usize = content.deciding_runs().map(|run| run.characters).sum();
+        let unread: usize = content.deciding_runs().map(|run| run.unread).sum();
         characters >= config.min_text_chars.max(1)
             && unread as f32 / characters as f32 <= config.max_replacement_char_ratio
     }
 
     /// The runs as spans. One with a character that is not known, or with digits of which it is not certain that they
     /// belong together, has confidence 0, so that a person looks at it.
-    fn spatial_spans(runs: &[Run], page_index: usize) -> Vec<SpatialSpan> {
-        runs.iter()
+    fn spatial_spans<'r>(
+        runs: impl IntoIterator<Item = &'r Run>,
+        page_index: usize,
+    ) -> Vec<SpatialSpan> {
+        runs.into_iter()
             .filter(|run| run.characters > 0)
             .map(|run| {
                 let is_certain = run.unread == 0 && !run.is_doubtful;

@@ -205,6 +205,7 @@ fn test_route_scanned_receipt_pdf() {
         PageRoute::NeedsOcr {
             page_index,
             raster_job,
+            ..
         } => {
             assert_eq!(*page_index, 0);
             assert_eq!(raster_job.page_index, 0);
@@ -233,6 +234,7 @@ fn test_route_corrupt_tounicode() {
         PageRoute::NeedsOcr {
             page_index,
             raster_job,
+            ..
         } => {
             assert_eq!(*page_index, 0);
             assert_eq!(raster_job.dpi, 300);
@@ -253,6 +255,7 @@ fn test_route_image_document_source() {
         PageRoute::NeedsOcr {
             page_index,
             raster_job,
+            ..
         } => {
             assert_eq!(*page_index, 0);
             assert_eq!(raster_job.dpi, 150);

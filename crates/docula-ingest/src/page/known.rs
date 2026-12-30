@@ -172,8 +172,7 @@ impl<'a> PdfReader<'a> {
                 Resource::State(Rc::new(StateEntries::read(doc, entries)))
             }
             (Kind::XObject, Object::Stream(stream)) => {
-                let layer = stream.dict.get(b"OC");
-                if layer.is_ok_and(|layer| self.hidden_layers.hide(doc, layer)) {
+                if self.is_in_hidden_layer(&stream.dict) {
                     return Resource::Hidden;
                 }
                 let subtype = value(doc, &stream.dict, b"Subtype");
@@ -187,6 +186,12 @@ impl<'a> PdfReader<'a> {
             }
             _ => Resource::Nothing,
         }
+    }
+
+    /// Whether a form, a picture or an annotation with these entries belongs to a layer that is off.
+    pub(super) fn is_in_hidden_layer(&self, entries: &Dictionary) -> bool {
+        let layer = entries.get(b"OC");
+        layer.is_ok_and(|layer| self.hidden_layers.hide(self.doc, layer))
     }
 
     fn font(&mut self, font: &'a Dictionary) -> Rc<Font> {

@@ -39,18 +39,31 @@ pub(super) fn numbers<const N: usize>(objects: &[Object]) -> Option<[f32; N]> {
     Some(values)
 }
 
-/// A page and the nodes of the page tree above it, which it inherits from.
+/// A page and the nodes of the page tree above it, which it inherits from; or a field of a form and those above it.
 pub(super) struct Ancestry<'a>(Vec<&'a Dictionary>);
 
 impl<'a> Ancestry<'a> {
     pub fn of(doc: &'a Document, page_id: ObjectId) -> Self {
-        let page = doc.get_dictionary(page_id).ok();
+        Self::starting(doc, doc.get_dictionary(page_id).ok())
+    }
+
+    /// A field of a form and the fields above it.
+    pub fn above(doc: &'a Document, field: &'a Dictionary) -> Self {
+        Self::starting(doc, Some(field))
+    }
+
+    fn starting(doc: &'a Document, node: Option<&'a Dictionary>) -> Self {
         let parent = |node: &&'a Dictionary| dictionary(doc, node, b"Parent");
         Self(
-            std::iter::successors(page, parent)
+            std::iter::successors(node, parent)
                 .take(MAX_TREE_DEPTH)
                 .collect(),
         )
+    }
+
+    /// Whether there may be more nodes than are searched.
+    pub fn is_cut_off(&self) -> bool {
+        self.0.len() == MAX_TREE_DEPTH
     }
 
     pub fn attribute(&self, doc: &'a Document, key: &[u8]) -> Option<&'a Object> {
