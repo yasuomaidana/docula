@@ -1,0 +1,82 @@
+//! Finds lines of print in a picture without reading them, to tell a receipt from a logo when there is no OCR engine.
+
+use image::GrayImage;
+use oxipix::imgproc::components::{Connectivity, connected_components_with_stats};
+use oxipix::imgproc::morph::{close, gradient, top_hat};
+use oxipix::imgproc::threshold::{histogram, threshold_binary};
+
+/// The edge of a stroke is a step of brightness of more than this between neighbouring pixels.
+const MIN_STEP: u8 = 40;
+/// A line has no gap wider than this many inches. The blank between two words of 12 points is a third of it.
+const MAX_GAP: f32 = 0.14;
+/// A stroke across the line of more than this many inches is the edge of the paper or a rule of a table, not a letter. It
+/// would join the lines above each other. The letters of 25 points have strokes of this length.
+const MAX_STROKE: f32 = 0.25;
+/// The lowest print that can be read has letters of this many pixels.
+const MIN_HEIGHT: u32 = 4;
+/// Shorter print is a word or a sign.
+const MIN_ASPECT: f32 = 3.0;
+
+/// A line of print, or a piece of it between two wide gaps, along or across the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrintLine {
+    /// In pixels, from the first letter to the last one.
+    pub length: u32,
+    /// In pixels, with the parts of letters above and below the line.
+    pub height: u32,
+}
+
+impl PrintLine {
+    /// How many times as long as high it is. A line of 22 letters has about 12.
+    #[must_use]
+    pub fn aspect(&self) -> f32 {
+        self.length as f32 / self.height.max(1) as f32
+    }
+}
+
+/// The lines of print in a picture with so many dots per inch, those along the picture first. A photo, a drawing or a line
+/// of handwriting can give some too.
+#[must_use]
+pub fn lines_of_print(picture: &GrayImage, dpi: u32) -> Vec<PrintLine> {
+    let radius = |inches: f32| ((inches * dpi as f32 / 2.0) as u32).max(1);
+    let lines = |is_along: bool| {
+        // Only steps in the direction of the line, so that the lines above each other stay apart.
+        let turned = |along: u32, across: u32| {
+            if is_along {
+                (along, across)
+            } else {
+                (across, along)
+            }
+        };
+        let one = turned(1, 0);
+        let strokes = threshold_binary(&gradient(picture, one.0, one.1), MIN_STEP);
+        let tall = turned(0, radius(MAX_STROKE));
+        let letters = top_hat(&strokes, tall.0, tall.1);
+        let gap = turned(radius(MAX_GAP), 0);
+        let print = close(&letters, gap.0, gap.1);
+        let (_, stats) = connected_components_with_stats(&print, Connectivity::Four);
+        stats.into_iter().filter_map(move |part| {
+            let (.., width, height) = part.bbox;
+            let (length, height) = if is_along {
+                (width, height)
+            } else {
+                (height, width)
+            };
+            let line = PrintLine { length, height };
+            (height >= MIN_HEIGHT && line.aspect() >= MIN_ASPECT).then_some(line)
+        })
+    };
+    lines(true).chain(lines(false)).collect()
+}
+
+/// Whether the brightness is nearly the same everywhere, so that there is nothing to see.
+#[must_use]
+pub fn is_one_colour(picture: &GrayImage) -> bool {
+    const SPREAD: usize = 6;
+    let levels = histogram(picture.as_raw());
+    let darkest = levels.iter().position(|count| *count > 0);
+    let brightest = levels.iter().rposition(|count| *count > 0);
+    darkest
+        .zip(brightest)
+        .is_none_or(|(from, to)| to - from < SPREAD)
+}

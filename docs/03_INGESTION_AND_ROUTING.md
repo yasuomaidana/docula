@@ -112,14 +112,42 @@ Both are estimates. What follows from them:
 - A digital page with that much picture and that little text (a flyer, a very short invoice on a full-page background or under a
   wide banner) is read by OCR too. That costs time, and OCR can misread what the text layer had right; its confidence then says
   so. Without an OCR engine such a page fails with `NotConfigured`, as a scan does.
-- A picture **below** the first limit is never read and never reported, however little text is beside it: a page with one line
-  of text and a receipt of 60 by 90 mm (9 % of A4) is digital.
-- A picture beside 250 or more characters is not read or reported either, see `docs/05`.
+- A page whose pictures stay **below** the first limit is digital, however little text is beside them. So is a page with 250 or
+  more characters. Its pictures are read one by one, see below.
 - A picture painted with less than half opacity is a watermark and does not count.
 
 On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
 `is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode hides
 nothing. Clipping is not followed, so a clipped picture counts with its full area.
+
+#### Pictures beside digital text
+
+A receipt pasted into an expense report is no part of the text layer (DOCULA-88). `PageRoute::BornDigital::pictures` names each place
+with a picture that may hold text, and the pipeline reads it from the rendered page (`src/pipeline/pictures.rs`):
+
+- Pictures that touch are one place, so strips and tiles stay together. The places come from a grid of 100 by 100 points over the
+  page, so their number does not grow with that of the pictures.
+- Left out are places below `RouterConfig::min_read_picture_share` (0.005 of the page, 50 by 50 points on A4), pictures with fewer than
+  200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer, and
+  the page goes to review anyway.
+- Digital text on top of the picture is painted over before OCR, so that it is not read twice. What OCR reads gets its place
+  on the page and keeps its confidence, so a doubtful amount goes to review as on a scan.
+- The document goes to review, with a reason that says where the picture is, when there is no OCR engine, when the place shows
+  nothing but one colour although the file has a picture there, and for all but the 16 largest places of a page.
+
+**A logo must not send every letter to review.** A place counts as a decoration when few lines of print are seen in it (fewer than four, and none of
+14 times its height or more between the head and the foot of the page), and it is small (below 0.04 of the page), or low (below 0.12 of its height), or the
+paper that the letter is written on. Then doubtful text without a digit is left out, and without an engine nothing is reported. A
+doubtful digit always counts. So these are lost without a word:
+
+- a name that only the logo shows and that OCR reads with doubt;
+- without an engine, a short text in a small picture, such as "EUR 72.50", and a letterhead with up to three lines;
+- a picture in which OCR finds nothing, and pictures below the smallest share;
+- pictures in office files, which are not looked at.
+
+The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line
+with `oxipix`, and each connected part that is at least three times as long as high is one line. Upright edges of more than
+0.25 inches are taken out first: the edge of dark paper or the rule of a table would join all lines into one block.
 
 ### 3.3 Reading the text layer
 

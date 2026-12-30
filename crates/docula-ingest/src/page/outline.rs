@@ -40,6 +40,8 @@ struct Shape {
     curves: u32,
     /// Whether a part of it is neither upright nor level.
     is_slanted: bool,
+    /// The number of its path on the page.
+    path: usize,
 }
 
 impl Shape {
@@ -52,6 +54,7 @@ impl Shape {
             lines: 0,
             curves: 0,
             is_slanted: false,
+            path: 0,
         }
     }
 
@@ -92,6 +95,14 @@ impl Shape {
             ..self
         }
     }
+}
+
+/// Whether an operator paints the path that was built.
+pub(super) fn is_painting(operator: &str) -> bool {
+    matches!(
+        operator,
+        "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s"
+    )
 }
 
 /// The path that is being built.
@@ -147,6 +158,18 @@ impl Row {
         if shape.height().max(shape.width()) > *HEIGHT.end() {
             return Ok(()); // Paper, a frame or a rule around or below the text.
         }
+        // A frame around the letters, painted before them or after them.
+        let of_other_path = self.letters.last().filter(|last| last.path != shape.path);
+        if let Some(last) = of_other_path
+            && !(last.holds(&shape) && shape.holds(last))
+        {
+            if is_letter(&shape) && last.holds(&shape) {
+                return Err(shape);
+            }
+            if shape.holds(bounds) {
+                return Ok(());
+            }
+        }
         let height = bounds.height();
         let gap = (shape.left - bounds.right).max(bounds.left - shape.right);
         let is_small = shape.height() < SMALL * height;
@@ -169,10 +192,12 @@ impl Row {
             return Err(shape);
         }
         bounds.unite(&shape);
-        match self.letters.last_mut() {
-            // The hole in an "o".
-            Some(last) if last.holds(&shape) => {}
-            _ => self.letters.push(shape),
+        // The holes of an "8" come before or after the line around it. Painted twice, it is one letter too.
+        if !self.letters.last().is_some_and(|last| last.holds(&shape)) {
+            while self.letters.last().is_some_and(|last| shape.holds(last)) {
+                self.letters.pop();
+            }
+            self.letters.push(shape);
         }
         Ok(())
     }
@@ -253,6 +278,8 @@ impl OutlinedLine {
 #[derive(Debug, Default)]
 pub(super) struct Outlines {
     path: Path,
+    /// How many paths the page has had so far.
+    paths: usize,
     is_clip: bool,
     /// Text along the page, and text that runs up or down.
     rows: [Row; 2],
@@ -305,14 +332,17 @@ impl Outlines {
             "W" | "W*" => self.is_clip = true,
             // A picture or a gradient can fill the letters of a clipping path.
             "n" => self.finish_path(size, is_visible && self.is_clip),
-            _ => self.finish_path(size, is_visible),
+            _ if is_painting(operator) => self.finish_path(size, is_visible),
+            _ => {}
         }
     }
 
     fn finish_path(&mut self, size: (f32, f32), is_painted: bool) {
         self.is_clip = false;
+        self.paths += 1;
         let shapes = std::mem::take(&mut self.path.shapes);
-        for shape in shapes.into_iter().filter(|_| is_painted) {
+        for mut shape in shapes.into_iter().filter(|_| is_painted) {
+            shape.path = self.paths;
             for (is_turned, turned) in [(0, shape), (1, shape.turned())] {
                 if let Err(shape) = self.rows[is_turned].take(turned) {
                     self.finish_row(is_turned, size);

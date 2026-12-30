@@ -7,6 +7,7 @@ use super::known::{
     Kind, PdfReader, Resource, Resources, StateEntries, is_see_through, parse, pixels,
 };
 use super::lookup::{Ancestry, number};
+use super::outline::is_painting;
 use super::text::{Run, TextCursor, TextState, join_touching};
 use super::{PageContent, Picture};
 use lopdf::content::Operation;
@@ -216,22 +217,18 @@ impl<'r, 'a> PageReader<'r, 'a> {
                     self.content.runs.append(&mut cursor.runs);
                     self.draw(operator, operands, resources, &state);
                 }
-                "sh" => self.content.has_shapes = true,
-                "m" | "l" | "c" | "v" | "y" | "re" | "W" | "W*" | "n" => {
-                    self.trace(operator, operands, &state);
+                _ => {
+                    self.follow_path(operator, operands, &state);
+                    state.text.set(operator, operands);
                 }
-                "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s" => {
-                    self.content.has_shapes = true;
-                    self.trace(operator, operands, &state);
-                }
-                _ => state.text.set(operator, operands),
             }
         }
         cursor.finish_run();
         self.content.runs.append(&mut cursor.runs);
     }
 
-    fn trace(&mut self, operator: &str, operands: &[Object], state: &State) {
+    fn follow_path(&mut self, operator: &str, operands: &[Object], state: &State) {
+        self.content.has_shapes |= operator == "sh" || is_painting(operator);
         let is_visible = state.text.opacity >= MIN_OPACITY && !state.text.is_in_hidden_layer;
         let outlines = &mut self.content.outlines;
         outlines.trace(operator, operands, state.matrix, self.page_size, is_visible);
