@@ -156,31 +156,46 @@ pub struct SwissQrInvoice {
 
 ## 5. Standard Financial QR Code Parsers
 
-`docula-vision-codes` provides specialized standard payload parsers for structured financial QR standards:
+`parse_financial_payload` reads three payment codes into `FinancialQrPayload`: `SepaEpc`, `SwissQr` and `MexicanSatCfdi`.
+1D barcodes and all other codes have no payment fields, only `raw_content`.
 
-```rust
-pub enum FinancialQrPayload {
-    /// European EPC SEPA Credit Transfer (BCD format)
-    EpcSepa {
-        service_tag: String,
-        bic: String,
-        beneficiary_name: String,
-        iban: String,
-        amount_eur: Option<f64>,
-        remittance_info: String,
-    },
-    /// Swiss QR-bill (SPC)
-    SwissQr {
-        iban: String,
-        creditor_name: String,
-        amount: Option<f64>,
-        currency: String,
-        reference: String,
-    },
-    /// Generic or unparsed barcode payload
-    Raw(String),
-}
-```
+No field is ever filled in:
+
+- A field that the standard allows to be missing is `None` when it is missing or cannot be read.
+- A code that lacks a field its standard requires, or holds one that cannot be read, is refused:
+  `financial_payload` is `None`. `raw_content` still holds the text of the code.
+- A code is also refused when an optional field has a form that points to lines out of place: the BIC, the purpose and the
+  remittance fields of a SEPA code (see "lost lines"), and a street or building number of a Swiss code that is too long.
+
+| Code | Standard | The code is refused without | `None` when missing or not readable |
+|---|---|---|---|
+| SEPA | EPC069-12 version 3.1 (19 March 2024), section 2.2 | service tag `BCD`, version `001` or `002`, character set 1 to 8, `SCT`, name, IBAN, and the BIC in version `001` | BIC in version `002`, amount with its currency, purpose, both remittance fields |
+| Swiss QR-bill | SIX Implementation Guidelines QR-bill version 2.4 (24 February 2026), chapter 4.2.2, table 8 | `SPC`, version `0200`, coding 1, IBAN of 21 characters from CH or LI, creditor with address type, name, town and country, currency `CHF` or `EUR`, reference type, the reference for `QRR` and `SCOR`, trailer `EPD` | amount, message; the reference for `NON` |
+| CFDI | Anexo 20 of the RMF 2022 (DOF, 13 January 2022), section I.D | UUID, RFC of issuer and receiver, total | the end of the seal (`fe`) |
+
+- **SEPA, lost lines.** A program that leaves out an empty line moves all later fields. The code is refused when the amount
+  line does not begin with `EUR`, when the purpose is not 1 to 4 letters or digits, when the BIC does not have
+  8 or 11, when another line is longer than the standard allows, or when there are more than 12 lines. A short text in the
+  place of the reference cannot be noticed. An amount after `EUR` that is not a number from 0.01 to 999999999.99 is only missing.
+- **Swiss address.** Version 2.4 allows only the structured address (`S`). Bills from before may have two free lines (`K`,
+  version 2.2 of the guidelines) and are still read. An amount of 0.00 marks a bill that is not to be paid (chapter 4.4).
+- **CFDI.** A field that is given twice with different values cannot be read. `&` in an RFC may be written as `&`, `%26` or
+  `&amp;`. The standard asks for `fe` too. It only serves to query the invoice at the SAT and changes none of the other fields,
+  so a code without it is read, and says that it is missing.
+- **Amounts** are digits with an optional decimal point. They are `f64`, like the totals of the invoice schemas. A number with
+  more than 15 digits, which `f64` would round, is not read.
+- **Form.** The length of the fields, and the letters and digits of codes, IBANs, RFCs and references, are checked.
+- **Not checked:** check digits (IBAN, RFC, references), whether a BIC or country exists, whether both remittance fields of a
+  SEPA code are filled (the standard allows one), whether the Swiss reference type fits the IBAN, the Swiss fields that are
+  not read (debtor, billing information), and the web address of a CFDI code.
+
+The adapters of `docula_invoice!` (`apply_sepa_epc`, `apply_swiss_qr`, `apply_sat_cfdi`) complete an invoice from these fields.
+They set only what the invoice does not hold. When both exist and differ, the value of the invoice stays, and the adapter
+returns the contradiction as a `ValidationError` for a person to review: neither source is known to be right. A total of 0.0
+counts as not read, because `total_amount` is not optional.
+
+**The pipeline does not call these adapters.** `DoculaPipeline` does not compare a code with the extracted fields yet, and it does
+not report a payment code that was refused (DOCULA-81).
 
 ---
 
