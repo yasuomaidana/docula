@@ -54,3 +54,40 @@ async fn a_long_receipt_is_read_and_a_dropped_region_is_named(#[case] long: (i64
         ]
     );
 }
+
+/// Lines of words with letters of different widths.
+fn write(photo: &mut RgbaImage, (x, y, width, height): (u32, u32, u32, u32), ink: u8) {
+    for top in (y..y + height).step_by(22) {
+        let mut left = x;
+        for letter in 0_u32.. {
+            let wide = 6 + (letter * 7 + top) % 5;
+            if left + wide > x + width {
+                break;
+            }
+            for (x, y) in (top..top + 11).flat_map(|y| (left..left + wide).map(move |x| (x, y))) {
+                photo.put_pixel(x, y, Rgba([ink, ink, ink, 255]));
+            }
+            left += wide + if letter % 6 == 5 { 10 } else { 4 };
+        }
+    }
+}
+
+/// Black text on the dark table itself: a sheet as dark as the table looks like that.
+#[tokio::test]
+async fn text_beside_the_documents_sends_every_result_to_review() {
+    let mut photo = photo(&[(50, 100, 250, 500), (350, 100, 250, 500)]);
+    write(&mut photo, (680, 120, 250, 440), 110);
+    let batch = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]))
+        .segment_and_extract_batch::<Doc>(&png(&photo), None)
+        .await
+        .expect("extraction");
+    assert_eq!(batch.results.len(), 2);
+    for (_, result) in &batch.results {
+        assert!(result.routed_to_triage);
+        assert_eq!(
+            result.triage_reasons,
+            ["1 text in the photo was not read: it is in none of the documents that were found"]
+        );
+        assert!(result.confidence.abs() < 1e-6);
+    }
+}

@@ -3,6 +3,8 @@
 use crate::segment::{SegmentationConfig, SegmentedSubDocument};
 use crate::sheet::{Labels, Sheet};
 use crate::strip::is_blank_strip;
+use crate::text::Photo;
+use crate::unread::complete;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -39,42 +41,80 @@ pub struct DroppedRegions {
     /// Width and height in pixels of the largest of them. Bright spots are small: this tells whether a document may
     /// be among many regions that are too small.
     pub largest: Option<(u32, u32)>,
+    /// Texts of several lines that are in none of the documents, such as one on dark paper whose edge nobody can see.
+    pub unread_texts: usize,
+    /// Documents that may be several ones, with the table between them.
+    pub may_be_several: usize,
 }
 
 impl DroppedRegions {
+    /// The number of regions, without the texts and the documents that may be several.
     #[must_use]
     pub const fn total(&self) -> usize {
         self.too_small + self.too_large + self.wrong_shape + self.over_limit
     }
 
+    /// Why a person has to look at the photo: a document in it may not have been read. The other regions are most
+    /// often bright spots or the table.
+    #[must_use]
+    pub fn review_reasons(&self) -> Vec<String> {
+        let sentence = |count: usize, one: &str, many: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            n => Some(format!("{n} {many}")),
+        };
+        let reasons = [
+            sentence(
+                self.unread_texts,
+                "text in the photo was not read: it is in none of the documents that were found",
+                "texts in the photo were not read: they are in none of the documents that were found",
+            ),
+            sentence(
+                self.may_be_several,
+                "document may be several documents on a table",
+                "documents may each be several documents on a table",
+            ),
+            left_out(self.over_limit, &limit(), &limit()),
+        ];
+        reasons.into_iter().flatten().collect()
+    }
+
     /// A sentence for each reason that applies, and one with the size of the largest region.
     #[must_use]
     pub fn reasons(&self) -> Vec<String> {
-        let sentence = |count: usize, one: &str, many: &str| match count {
-            0 => None,
-            1 => Some(format!("1 region was left out: {one}")),
-            n => Some(format!("{n} regions were left out: {many}")),
-        };
-        let limit = format!("only the {MAX_DOCUMENTS} largest are kept");
-        [
-            sentence(self.too_small, "it is too small", "they are too small"),
-            sentence(
+        let regions = [
+            left_out(self.too_small, "it is too small", "they are too small"),
+            left_out(
                 self.too_large,
                 "it covers almost the whole picture",
                 "they cover almost the whole picture",
             ),
-            sentence(
+            left_out(
                 self.wrong_shape,
                 "it is too narrow or too flat for a document, or a long strip without text",
                 "they are too narrow or too flat for a document, or long strips without text",
             ),
-            sentence(self.over_limit, &limit, &limit),
-            self.largest
-                .map(|(width, height)| format!("the largest has {width} x {height} pixels")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect()
+        ];
+        let regions = regions.into_iter().flatten();
+        let largest = self
+            .largest
+            .map(|(width, height)| format!("the largest has {width} x {height} pixels"));
+        regions
+            .chain(self.review_reasons())
+            .chain(largest)
+            .collect()
+    }
+}
+
+fn limit() -> String {
+    format!("only the {MAX_DOCUMENTS} largest are kept")
+}
+
+fn left_out(count: usize, one: &str, many: &str) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(format!("1 region was left out: {one}")),
+        n => Some(format!("{n} regions were left out: {many}")),
     }
 }
 
@@ -103,6 +143,23 @@ impl Region {
     fn area(&self) -> f64 {
         let (width, height) = self.size();
         f64::from(width) * f64::from(height)
+    }
+
+    /// A document that was not found by its brightness.
+    pub fn of_corners(corners: (u32, u32, u32, u32), confidence: f64) -> Self {
+        Self {
+            corners,
+            confidence: confidence.clamp(0.0, 1.0),
+            is_too_small: false,
+            is_blank_strip: false,
+            label: None,
+        }
+    }
+
+    /// Whether size and shape are those of a document.
+    pub fn is_usable(&self, canvas_area: f64, config: &SegmentationConfig) -> bool {
+        self.fault(canvas_area, config, &mut DroppedRegions::default())
+            .is_none()
     }
 
     pub fn contains(&self, other: &Self) -> bool {
@@ -142,9 +199,11 @@ impl Region {
 pub(crate) fn select(
     mut regions: Vec<Region>,
     labels: &Labels,
-    canvas_area: f64,
+    photo: &Photo,
+    canvas: (u32, u32),
     config: &SegmentationConfig,
 ) -> (Vec<Region>, DroppedRegions) {
+    let canvas_area = f64::from(canvas.0) * f64::from(canvas.1);
     let mut unused = DroppedRegions::default();
     for region in &mut regions {
         let is_usable = region.fault(canvas_area, config, &mut unused).is_none();
@@ -178,11 +237,19 @@ pub(crate) fn select(
             documents.push(*region);
         }
     }
-    let mut dropped = DroppedRegions::default();
+    if !documents.is_empty() {
+        documents.splice(0..0, pages);
+    }
+    let unread = complete(&mut documents, photo, canvas, config);
+    documents.sort_by(|a, b| b.area().total_cmp(&a.area()));
+    let mut dropped = DroppedRegions {
+        unread_texts: unread.texts,
+        may_be_several: unread.may_be_several,
+        ..Default::default()
+    };
     if documents.is_empty() {
         return (documents, dropped);
     }
-    documents.splice(0..0, pages);
     let over_limit = documents.split_off(documents.len().min(MAX_DOCUMENTS));
 
     let is_lost = |region: &&Region| !documents.iter().any(|kept| kept.contains(region));

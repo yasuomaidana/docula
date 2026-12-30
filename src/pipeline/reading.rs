@@ -20,13 +20,15 @@ pub(super) struct Reading {
     spans: Vec<SpatialSpan>,
     unread: Vec<String>,
     is_searchable_scan: bool,
+    /// What may be missing beside this document, in sentences.
+    missing: Vec<String>,
 }
 
 /// Why the text of a reading needs a person, and the confidence of its weakest part.
 #[must_use]
 pub(super) struct Doubts {
     pub reasons: Vec<String>,
-    /// 0.0 when no text was read or a page was not read.
+    /// 0.0 when no text was read, or a page or a part of the photo was not read.
     pub confidence: f32,
 }
 
@@ -38,7 +40,13 @@ impl Reading {
             spans: usable_spans(spans),
             unread,
             is_searchable_scan: false,
+            missing: Vec::new(),
         }
+    }
+
+    /// `missing` says what of the photo with this document may not have been read.
+    pub fn with_missing(self, missing: Vec<String>) -> Self {
+        Self { missing, ..self }
     }
 
     /// The text as it was read.
@@ -196,8 +204,9 @@ impl DoculaPipeline {
             reasons.push(SEARCHABLE_SCAN.to_string());
         }
         reasons.extend(unread_reason(&reading.unread));
+        reasons.extend(reading.missing.iter().cloned());
 
-        let is_complete = reading.unread.is_empty();
+        let is_complete = reading.unread.is_empty() && reading.missing.is_empty();
         Doubts {
             reasons,
             confidence: weakest(&text).filter(|_| is_complete).unwrap_or(0.0),
