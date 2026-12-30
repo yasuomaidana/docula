@@ -190,8 +190,9 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
 
 **A number in another format** is the same: `1234.5` in the file and "1,234.50", "$1,234.50" or "1.234,50 EUR" on the page. What the
 page shows is read. The value has to be digits with at most one point; the shown text may have a minus, one currency, groups of
-three digits, one decimal mark and zeros at its end. The digits are compared as text, so a rounded number is different. Where "1,234" can be
-read in two ways, one of them has to fit. Percentages, dates and amounts in brackets go to a person.
+three digits, one decimal mark and zeros at its end. The digits are compared as text, so a rounded number is different. One separator with
+three digits behind it counts as thousands only: 1234 is "1,234" and "1.234", and 1.234 shown as "1,234" goes to a person. So do
+percentages, dates and amounts in brackets.
 
 - **The place of text that has no appearance** is an estimate. Each line gets the height of a line in the font size of `/DA`, or of 12 points,
   from the top of `/Rect`, or in the middle for a field of one line. A line that the viewer would wrap stays one span. So a high field does not
@@ -217,7 +218,8 @@ read in two ways, one of them has to fit. Percentages, dates and amounts in brac
   stand where the value stands, not when the same word is somewhere else in the printed line: "No" in the field of "Smoker Yes / No ____" is
   kept. The place of a value without an appearance is only an estimate, so the page has to hold the whole value, and nothing else but lines
   to write on, in the field. If it holds more than that, both are given and the value is in doubt; so is a value with other text at its place.
-  Hidden text of the page does not count.
+  So it is when the same word stands beside the line to write on, such as the number of a row in front of it. Hidden text of the page does
+  not count.
 - **What cannot be read is marked** with U+FFFD: a missing or damaged entry, an appearance that cannot be placed or followed, a
   font with a damaged `/ToUnicode` map, a value that is no text, 31 or more fields above the one on the page, and a form that only a viewer can build
   (`NeedsRendering`, dynamic XFA).

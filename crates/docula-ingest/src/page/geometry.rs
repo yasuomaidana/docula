@@ -172,6 +172,12 @@ impl Rect {
         (self.left..=self.right).contains(&across) && (self.top..=self.bottom).contains(&down)
     }
 
+    /// Whether `other` stands on it: they touch, and the middle of `other` is between the left and the right edge.
+    pub fn is_under(self, other: Self) -> bool {
+        let across = (other.left + other.right) / 2.0;
+        self.touches(other) && (self.left..=self.right).contains(&across)
+    }
+
     pub fn has_size(self) -> bool {
         self.right > self.left && self.bottom > self.top
     }

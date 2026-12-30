@@ -8,7 +8,8 @@ const CURRENCIES: [&str; 13] = [
 /// Whether `shown` is the number `value` in another format. Digits are compared as text, so nothing is rounded.
 ///
 /// `value` has to be digits with at most one point. `shown` may have a minus, a currency, groups of three digits, a
-/// decimal mark, and zeros behind it. Where a separator can be of both kinds ("1,234"), one of the readings has to fit.
+/// decimal mark, and zeros behind it. One separator with three digits behind it, as in "1,234", counts as thousands only: a
+/// reader may take it for that, and the value 1.234 is a thousandth of it.
 /// Everything else, such as a percentage, a date or an amount in brackets, is not the same number.
 pub(super) fn is_same_number(value: &str, shown: &str) -> bool {
     let Some(number) = plain_number(value.trim()) else {
@@ -20,7 +21,9 @@ pub(super) fn is_same_number(value: &str, shown: &str) -> bool {
         let separator = shown[at..].chars().next()?;
         let whole = ungrouped(&shown[..at]).filter(|_| !shown[..at].contains(separator))?;
         let fraction = &shown[at + 1..];
-        is_digits(fraction).then(|| (whole, fraction.trim_end_matches('0').to_string()))
+        let can_be_thousands = fraction.len() == 3 && whole.len() <= 3 && whole != "0";
+        (is_digits(fraction) && !can_be_thousands)
+            .then(|| (whole, fraction.trim_end_matches('0').to_string()))
     });
     let as_whole = ungrouped(shown).map(|whole| (whole, String::new()));
     let fits = |reading: Option<(String, String)>| {
