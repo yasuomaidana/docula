@@ -216,8 +216,19 @@ Known limits:
   | `UnreadableRegion` | the native engine: a region without a visible character |
   | `NoConfidence` | a score that is NaN or not between 0 and 1 |
   | `Sideways` | `parse_receipt`, for a number in a text on its side; the confidence stays as it is |
+  | `AmountInParts` | the text layer: "12." and "50" with a blank between them that nobody wrote |
+  | `DisputedValue` | a form field or note whose value in the file is not what the page shows, or cannot be compared with it |
+  | `Comment` | the `/Contents` of a mark, a stamp or a comment |
+  | `HiddenText` | a form field or note whose appearance has invisible text |
+  | `OneMedium` | a form field or note that is only on the screen or only on paper |
+  | `OtherTextThere` | a form field or note where the page has other text |
+  | `NotInPicture` | a form field or note that the rendered page lacks, beside the text that OCR reads |
+  | `Unknown` | nobody: a cause that a newer version stored is loaded as this one |
 
   More causes can come later (`#[non_exhaustive]`). A stored span without the field loads as before.
+- **One cause per line.** A span keeps the first cause that was set. The review names one part of a line, the one with the lowest
+  confidence and among equals the first that has a cause. `Printed::doubt` is the first cause in the row from the left. So
+  a line with two doubtful amounts names one of them, and the reviewer has to check the whole line.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
