@@ -149,7 +149,7 @@ strip_non_storing_fields = true     # Strip NonStored<T> fields during serializa
 | groups with other signs between them: `:`, `;`, `*`, `~`, `=`, `+`, `'`, `\` and brackets | they stand in the groups of a card, begin like a card and pass the check |
 | letters directly at the number: `VISA4111111111111111` | it begins like a card and passes the check; or it has the groups of a card; or the line names a kind of card |
 | up to half of the digits read as letters: `41l1 1111 1111 1111` | as in the row above; when the check fails, two letters at most |
-| cut into spans on one row | the row read as one line has a card number, in the groups of a card or in two spans; when it fails the check, no other number may stand beside it. Or a kind of card is named on the row or on the row above |
+| cut into spans on one row | the row read as one line has a card number, in the groups of a card or in two spans. No other number may stand beside it when it fails the check, or when its two spans are not cut like the groups of a card, such as 8 and 8 digits. Or a kind of card is named on the row or on the row above |
 | one digit in each span, as in the boxes of a form | it passes the check and begins at the first box or behind a wider gap; or it passes the check and a kind of card, `CVV` or `CVC` is named on the page; or a kind of card is named on the row or on the row above |
 | cut into rows below each other | it passes the check, and no other number stands directly above or below; or a kind of card is named on it or on the row above |
 
@@ -213,6 +213,10 @@ row in ten with 18 digits or more in boxes, such as an account number or a tax n
 - a card in boxes of two digits each, when no kind of card is named near it;
 - a card in boxes of one digit behind other boxes with digits in the same step, when the page names no kind of card;
 - a card with an `x`, or with superscript digits, between or in its groups;
+- a card of which one part is raised by a sixth to two thirds of its height, so that the part is a row of its own (one page in ten);
+- a card with a tall word on its side between two of its parts, on a page with almost no other text;
+- a card cut into parts of one to four digits in other groups than those of a card, when a part is so narrow that it looks like text on
+  its side: about a third narrower than the other print;
 - a card cut into rows with a misread digit, or with words between its parts, when no kind of card is named near it.
 
 And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first

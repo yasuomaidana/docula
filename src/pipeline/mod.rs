@@ -25,7 +25,7 @@ pub use sanitize::ExemplarSanitizer;
 pub use stages::BatchExtraction;
 
 use prompt::{append_repair_feedback, build_prompt_context};
-use reading::Reading;
+use reading::{Reading, Unread};
 
 use docula_compliance::ComplianceRedactor;
 use docula_core::{DocumentSource, ImageCrop};
@@ -193,7 +193,7 @@ impl DoculaPipeline {
     where
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
-        let reading = self.read_buffer(buffer.clone(), Vec::new())?;
+        let reading = self.read_buffer(buffer.clone(), Unread::default())?;
         self.extract_with_reading(document_id, reading).await
     }
 

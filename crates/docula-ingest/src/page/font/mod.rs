@@ -54,6 +54,8 @@ pub(super) struct Font {
     table: Vec<Option<String>>,
     is_utf16: bool,
     widths: Widths,
+    /// It has an entry `/ToUnicode` that is no map, so its characters may be wrong.
+    pub has_damaged_map: bool,
 }
 
 impl Font {
@@ -65,6 +67,7 @@ impl Font {
             table: vec![None; 256],
             is_utf16: false,
             widths: Widths::unknown(),
+            has_damaged_map: false,
         }
     }
 
@@ -83,6 +86,7 @@ impl Font {
         let name = name.split_once('+').map_or(&*name, |(_, name)| name);
         let symbols = symbol_table(name);
         let common = Self {
+            has_damaged_map: font.has(b"ToUnicode") && to_unicode.is_none(),
             to_unicode,
             ..Self::unknown()
         };
