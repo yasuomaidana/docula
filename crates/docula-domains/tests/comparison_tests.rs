@@ -252,6 +252,13 @@ const OTHER_IBAN: &str = "DE71110220330123456789";
 #[case::the_code_names_another_one_of_the_document(
     json!({"iban": OTHER_IBAN, "bic": "TESTDEFF", "bank_accounts": [{"iban": "IBAN CH64 3196 1000 0044 2155 7"}]}), ""
 )]
+#[case::beside_the_field_for_the_code(json!({"iban": OTHER_IBAN, "qr_iban": "CH6431961000004421557"}), "iban")]
+#[case::beside_the_part_for_the_code(
+    json!({"iban": OTHER_IBAN, "qr_code": {"iban": "CH6431961000004421557"}}), "iban"
+)]
+#[case::the_customer_has_the_account_of_the_code(
+    json!({"iban": OTHER_IBAN, "customer_iban": "CH6431961000004421557"}), ""
+)]
 #[case::right_beside_another(
     json!({"iban": "CH6431961000004421557", "bic": "TESTDEFF", "customer_iban": OTHER_IBAN}), "bic"
 )]

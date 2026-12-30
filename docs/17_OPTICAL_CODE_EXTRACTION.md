@@ -262,7 +262,8 @@ with names of one row hold a value, those nearest to the top are compared, and i
 - fields with other names, in other parts, or in lists, whose rows have totals of their own;
 - a field that was not extracted (`null` or empty), or a total that is a text but no amount, such as `about 1,000`;
 - a bare `iban`, and the BIC with it, when it is not the account of the code and another field for an IBAN holds that account: the bare
-  one may be that of the payer;
+  one may be that of the payer. A field for the code itself, with `qr` or `code` in its name or that of its part, does not count.
+  `creditor_iban` is always compared, so use that name for the printed account;
 - a bare `uuid`, which may be a number of your own system;
 - a currency that stands only in the text of an amount;
 - a total of 0 in the code: a CFDI payment receipt always says 0, and a Swiss bill with 0.00 is not to be paid;

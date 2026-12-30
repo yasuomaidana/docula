@@ -226,13 +226,16 @@ fn number_of(value: &Value) -> Option<(String, Vec<f64>)> {
     }
 }
 
-/// The texts of all fields whose name speaks of an IBAN, also in lists and in parts that are not compared.
+/// The texts of all fields whose name speaks of an IBAN, also in lists and in parts that are not compared. A field for
+/// the payment code itself, such as `qr_iban`, is left out: the model may have filled it from the code.
 fn collect_ibans<'a>(value: &'a Value, is_iban: bool, ibans: &mut Vec<&'a str>) {
     match value {
         Value::Object(fields) => {
             for (key, value) in fields {
-                let is_iban = is_iban || names::plain(key).contains("iban");
-                collect_ibans(value, is_iban, ibans);
+                let name = names::plain(key);
+                if !name.contains("qr") && !name.contains("code") {
+                    collect_ibans(value, is_iban || name.contains("iban"), ibans);
+                }
             }
         }
         Value::Array(items) => {
