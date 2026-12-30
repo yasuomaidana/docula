@@ -80,11 +80,22 @@ fn a_number_in_parts_is_one_number(
     }
 }
 
+/// Also numbers one blank apart that cannot be one number.
 #[rstest]
 #[case::near(&[(0.0, "100.00"), (0.22, "25.00")])]
 #[case::a_blank_apart(&[(0.0, "100.00"), (0.278, "25.00")])]
 #[case::far(&[(0.0, "100.00"), (6.0, "25.00")])]
 #[case::right_edge_of_a_column(&[(0.0, "2"), (0.5, "100.00")])]
+#[case::list(&[(0.0, "1."), (0.25, "12.50")])]
+#[case::date(&[(0.0, "5,"), (0.25, "2026")])]
+#[case::date_with_points(&[(0.0, "31."), (0.25, "12."), (0.25, "2026")])]
+#[case::date_with_points_in_two_parts(&[(0.0, "31."), (0.3, "12. 2026")])]
+#[case::quantity_and_price(&[(0.0, "3"), (0.25, "1,160.00")])]
+#[case::quantity_and_small_price(&[(0.0, "3"), (0.25, "12.50")])]
+#[case::columns(&[(0.0, "1"), (0.45, "160.00")])]
+#[case::list_in_columns(&[(0.0, "1."), (1.2, "160.00")])]
+#[case::long_number_before(&[(0.0, "2026"), (0.25, "160.00")])]
+#[case::number_with_cents_before(&[(0.0, "12.50"), (0.25, "160.00")])]
 fn neighbouring_columns_are_not_glued(
     #[case] parts: &[(f32, &str)],
     #[values(by_td, by_td_and_back, by_tm, by_new_text_object, by_current_matrix)] place: Place,
@@ -113,6 +124,43 @@ fn digits_that_can_be_one_number_or_two_are_marked(
         let spans = placed(parts, size, place);
         assert!(!is_certain(&spans), "size {size}: {spans:?}");
     }
+}
+
+/// A blank is seen, but nothing except the rest of the number goes on like this. The parts are not joined.
+#[rstest]
+#[case::cents_behind_a_point(&[(0.0, "12."), (0.25, "50")])]
+#[case::cents_behind_a_comma(&[(0.0, "1.160,"), (0.6, "00")])]
+#[case::cents_before_a_full_stop(&[(0.0, "12."), (0.3, "50.")])]
+#[case::cents_before_a_full_stop_and_a_number(&[(0.0, "12."), (0.3, "10."), (0.3, "300")])]
+#[case::position_and_quantity(&[(0.0, "1."), (0.3, "50")])]
+#[case::point_of_the_second_part(&[(0.0, "12"), (0.25, ".50")])]
+#[case::group_behind_a_comma(&[(0.0, "$1,"), (0.3, "160.00")])]
+#[case::group_behind_a_point(&[(0.0, "1."), (0.8, "160,00")])]
+#[case::whole_group(&[(0.0, "12,"), (0.25, "160")])]
+#[case::group_behind_a_blank(&[(0.0, "1"), (0.25, "160.00")])]
+#[case::two_groups_behind_a_blank(&[(0.0, "1"), (0.3, "160,250.00")])]
+#[case::each_digit(&[(0.0, "1"), (0.0, "2"), (0.0, "."), (0.3, "5"), (0.0, "0")])]
+#[case::each_digit_of_a_group(&[(0.0, "1"), (0.3, "1"), (0.0, "6"), (0.0, "0"), (0.0, "."), (0.0, "0"), (0.0, "0")])]
+fn parts_that_need_each_other_are_marked(
+    #[case] parts: &[(f32, &str)],
+    #[values(by_td, by_td_and_back, by_tm, by_new_text_object, by_current_matrix)] place: Place,
+) {
+    for size in SIZES {
+        let spans = placed(parts, size, place);
+        assert!(spans.len() > 1, "size {size}: {spans:?}");
+        assert!(!is_certain(&spans), "size {size}: {spans:?}");
+    }
+}
+
+/// The parts of a row are painted one after the other, but not from left to right, and "12" stands a little lower.
+#[test]
+fn a_number_that_is_not_quite_level_is_one_number() {
+    let spans = helvetica(
+        "BT /F1 10 Tf 200 700 Td (99.00) Tj 1 0 0 1 111.12 700 Tm (.50) Tj 1 0 0 1 20 700 Tm (Total amount) Tj \
+         1 0 0 1 100 699.4 Tm (12) Tj ET",
+    );
+    assert_eq!(texts(&spans), ["99.00", "12.50", "Total amount"]);
+    assert!(is_certain(&spans));
 }
 
 /// `/X` holds the second part of the amount.
@@ -175,6 +223,20 @@ fn a_change_of_the_font_size_does_not_split_a_number() {
     "Total amount: 72.50",
     false
 )]
+#[case::gap_before_cents("[(Total 12.) -300 (50)] TJ", "Total 12. 50", false)]
+#[case::gap_before_a_group("[(Total 1) -300 (160.00)] TJ", "Total 1 160.00", false)]
+#[case::gap_in_a_group_of_two_strings(
+    "[(Total 1) -300 (160)] TJ (.00) Tj",
+    "Total 1 160.00",
+    false
+)]
+#[case::gap_in_a_date("[(Total of May 5,) -300 (2026)] TJ", "Total of May 5, 2026", true)]
+#[case::gaps_in_a_date_with_points(
+    "[(Praha, 31.) -300 (12.) -300 (2026)] TJ",
+    "Praha, 31. 12. 2026",
+    true
+)]
+#[case::written_blank_before_a_group("(Item 1 160.00) Tj", "Item 1 160.00", true)]
 fn spacing_does_not_change_a_number_in_silence(
     #[case] shows: &str,
     #[case] expected: &str,

@@ -36,6 +36,8 @@ fn digits_of_two_sizes(#[case] content: &str, #[case] read: &[&str], #[case] joi
 #[case::quantity("/F1 20 Tf (2) Tj ET BT 86.7 700 Td /F1 16 Tf (12.50) Tj", &["2", "12.50"], true)]
 #[case::raised_price("/F1 20 Tf (2) Tj ET BT 86.7 706 Td /F1 11 Tf (12.50) Tj", &["2", "12.50"], true)]
 #[case::thousands("/F1 20 Tf (No. 3) Tj ET BT 123.4 700 Td /F1 16 Tf (1,250.00) Tj", &["No. 3", "1,250.00"], true)]
+#[case::price_of_three_digits("/F1 20 Tf (2) Tj ET BT 86.7 700 Td /F1 16 Tf (100.00) Tj", &["2", "100.00"], true)]
+#[case::point_before_the_blank("/F1 20 Tf ($12.) Tj /F1 11 Tf [-250 (50)] TJ", &["$12. 50"], false)]
 #[case::may_be_cents("/F1 20 Tf ($1) Tj /F1 11 Tf [-250 (99)] TJ", &["$1", "99"], false)]
 fn digits_behind_a_blank_are_never_joined(
     #[case] content: &str,
