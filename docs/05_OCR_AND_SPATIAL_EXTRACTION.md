@@ -203,6 +203,21 @@ Known limits:
   however little text is beside it: the text of a receipt pasted into a digital report is missing without a reason.
 - A region that looks like text but gives no visible character is not in `OcrPage::lines`. `extract_spans`, which the
   pipeline uses, returns it as U+FFFD with confidence 0, so the document goes to review; specks under 2 pixels do not.
+- Whatever sets a confidence to 0 says why in `SpatialSpan::doubt` (`OcrLine::doubt` for the native engine), and the reason for
+  review quotes it. A low score of the network has no cause.
+
+  | `docula_core::Doubt` | Set by |
+  |---|---|
+  | `SmallCents` | the native engine: digits of two sizes in a line that it cannot separate |
+  | `CentsElsewhere` | the native engine: an amount without cents on a page with small ones |
+  | `SplitAmount` | `join_split_amounts` (section 3.4), and the native engine for a quantity beside a smaller price |
+  | `UncertainSpacing` | the text layer of a PDF file: digits that can be one number or several |
+  | `UnreadableText` | the text layer: a code without a character, or content that cannot be followed |
+  | `UnreadableRegion` | the native engine: a region without a visible character |
+  | `NoConfidence` | a score that is NaN or not between 0 and 1 |
+  | `Sideways` | `parse_receipt`, for a number in a text on its side; the confidence stays as it is |
+
+  More causes can come later (`#[non_exhaustive]`). A stored span without the field loads as before.
 - There is no photographed Mexican receipt among the fixtures. The CER below 5 % that DOC-1202 asks for on those is
   not shown; the only Mexican one is drawn.
 
@@ -250,6 +265,7 @@ could either read more or be wrong, it reads less:
 
 - **Amounts in two sizes and text on its side** are treated as in section 3.4, also when the spans do not come from the pipeline.
   A doubtful amount is unparsed as `UnclearAmount`, and so is a text on its side that holds a number; it belongs to no row.
+  `Printed::doubt` of every row says why the engine or the layout doubts it, and is empty when only the numbers do not fit.
   A receipt with such a text is never `Balanced`. `spans` of a printed value still name the places in the caller's list.
 
 `needs_review(min_confidence)` combines all of this with the confidence of the amounts.

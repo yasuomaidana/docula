@@ -140,7 +140,7 @@ text and graphics state of the PDF:
   bullet of the font Symbol, which Word uses for lists, become bullets. Widths come from the font, or from the metrics of the
   standard fonts.
 - **What is in doubt is marked** with confidence 0, and the review gate sends the document to a person, as with a region OCR
-  could not read:
+  could not read. The reason names the cause (`Doubt::UnreadableText` or `Doubt::UncertainSpacing`):
   - U+FFFD stands for a code without a known character (also one mapped to a private code point), an operand that
     is no text, and a content stream or form that cannot be followed to its end. When more than 15 % of the
     characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
