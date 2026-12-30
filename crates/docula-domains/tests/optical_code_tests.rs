@@ -286,3 +286,31 @@ fn empty_fields_are_completed_from_the_code(swiss: SwissQrPayload) {
     assert_eq!(payment.beneficiary_name.as_deref(), Some("Acme GmbH"));
     assert_eq!(payment.reference.as_deref(), Some("RF18539007547034"));
 }
+
+/// An IBAN or RFC is shown in part, and another way of writing it is no contradiction.
+#[rstest]
+#[case::same("IBAN CH64 3196 1000 0044 2155 7", "")]
+#[case::other(
+    "DE71110220330123456789",
+    "The invoice already holds DE71…6789, and an optical code says CH64…1557"
+)]
+fn an_iban_is_shown_in_part(epc: SepaEpcPayload, #[case] iban: &str, #[case] expected: &str) {
+    let payment = payment(iban, "bhbldehh", "Acme GmbH", "Invoice 7");
+    let found = invoice("EUR", 1160.0, payment).apply_sepa_epc(&epc);
+    let messages: Vec<_> = found.iter().map(|c| c.error_message.as_str()).collect();
+    assert_eq!(messages.concat(), expected);
+}
+
+#[rstest]
+#[case::hyphens("VISM-990101-474", "")]
+#[case::other(
+    "AAA010101AAA",
+    "The invoice already holds AAA0…1AAA, and an optical code says VISM…1474"
+)]
+fn an_rfc_is_shown_in_part(cfdi: MexicanSatCfdiPayload, #[case] rfc: &str, #[case] expected: &str) {
+    let mut invoice = invoice("MXN", 1160.0, None);
+    invoice.vendor_tax_id = some(rfc);
+    let found = invoice.apply_sat_cfdi(&cfdi);
+    let messages: Vec<_> = found.iter().map(|c| c.error_message.as_str()).collect();
+    assert_eq!(messages.concat(), expected);
+}

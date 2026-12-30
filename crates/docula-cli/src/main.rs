@@ -7,7 +7,7 @@ mod pdf;
 use clap::{Parser, Subcommand};
 use docula::DocumentSource;
 use docula::ingest::DocumentRouter;
-use docula::vision_codes::{FinancialQrPayload, OpticalCodeDetector};
+use docula::vision_codes::OpticalCodeDetector;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -116,10 +116,11 @@ fn handle_codes(input: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
             code.bounding_box.bottom_right.x,
             code.bounding_box.bottom_right.y
         );
-        match &code.financial_payload {
-            Some(FinancialQrPayload::Refused(refused)) => println!("    Refused: {refused}"),
-            Some(payload) => println!("    Financial Payload: {payload:?}"),
-            None => {}
+        if let Some(payload) = &code.financial_payload {
+            println!("    Financial Payload: {payload:?}");
+        }
+        if let Some(refused) = &code.refused_payment {
+            println!("    Refused: {refused}");
         }
     }
     Ok(())

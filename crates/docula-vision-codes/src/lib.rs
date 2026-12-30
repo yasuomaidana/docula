@@ -54,6 +54,7 @@ mod tests {
             bounding_box: BoundingBox::from_coords_clamped(0.1, 0.1, 0.2, 0.2),
             points: vec![],
             financial_payload: None,
+            refused_payment: None,
         };
         assert_eq!(result.code_type, OpticalCodeType::QrCode);
         assert_eq!(result.raw_content, "HELLO");

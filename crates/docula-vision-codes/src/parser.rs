@@ -7,35 +7,31 @@ mod swiss;
 
 use crate::types::{FieldProblem, FinancialQrPayload, PaymentStandard, RefusedPaymentCode};
 
-/// Reads the payment fields of a decoded code. `None` when the text does not claim to be a payment code; such a code
-/// is a link, a number, or a code of a standard that is not known here. [`FinancialQrPayload::Refused`] when it
-/// does, and a field that the standard requires is missing or cannot be read.
+/// Reads the payment fields of a decoded code. `None` when the text shows no clear sign of a payment code; such a code
+/// is a link, a number, or a code of a standard that is not known here. An error when it does, and a field that the
+/// standard requires is missing or cannot be read.
 ///
-/// The standards, what counts as a claim, and which fields they require are listed in
+/// The standards, what counts as a clear sign, and which fields they require are listed in
 /// `docs/17_OPTICAL_CODE_EXTRACTION.md`, section 5.
-pub fn parse_financial_payload(raw: &str) -> Option<FinancialQrPayload> {
-    let trimmed = raw.trim();
-    // The first line says what the code is. A single line is a number that happens to be the same.
-    let (standard, result) = match trimmed.lines().next().filter(|line| *line != trimmed) {
-        Some(tag) if tag.trim() == "BCD" => (
-            PaymentStandard::SepaEpc,
-            epc::parse(trimmed).map(FinancialQrPayload::SepaEpc),
-        ),
-        Some(tag) if tag.trim() == "SPC" => (
-            PaymentStandard::SwissQr,
-            swiss::parse(trimmed).map(FinancialQrPayload::SwissQr),
-        ),
-        _ => (
-            PaymentStandard::MexicanSatCfdi,
-            cfdi::parse(trimmed)?.map(FinancialQrPayload::MexicanSatCfdi),
-        ),
+pub fn parse_financial_payload(
+    raw: &str,
+) -> Option<Result<FinancialQrPayload, RefusedPaymentCode>> {
+    let raw = raw.trim();
+    let lines = Lines::of(raw);
+    let (standard, result) = if epc::is_claim(&lines) {
+        let result = epc::parse(&lines).map(FinancialQrPayload::SepaEpc);
+        (PaymentStandard::SepaEpc, result)
+    } else if swiss::is_claim(&lines) {
+        let result = swiss::parse(&lines).map(FinancialQrPayload::SwissQr);
+        (PaymentStandard::SwissQr, result)
+    } else {
+        let result = cfdi::parse(raw)?.map(FinancialQrPayload::MexicanSatCfdi);
+        (PaymentStandard::MexicanSatCfdi, result)
     };
-    Some(result.unwrap_or_else(|(field, problem)| {
-        FinancialQrPayload::Refused(RefusedPaymentCode {
-            standard,
-            field: field.to_string(),
-            problem,
-        })
+    Some(result.map_err(|(field, problem)| RefusedPaymentCode {
+        standard,
+        field: field.to_string(),
+        problem,
     }))
 }
 
@@ -48,6 +44,12 @@ struct Lines<'a>(Vec<&'a str>);
 impl<'a> Lines<'a> {
     fn of(content: &'a str) -> Self {
         Self(content.lines().map(str::trim).collect())
+    }
+
+    /// Whether the first line is this tag, and a later one is what only a payment code holds.
+    fn begin_with(&self, tag: &str, is_evidence: impl Fn(&str) -> bool) -> bool {
+        let (first, others) = self.0.split_first().unwrap_or((&"", &[]));
+        *first == tag && others.iter().any(|line| is_evidence(line))
     }
 
     fn get(&self, index: usize) -> Option<&'a str> {

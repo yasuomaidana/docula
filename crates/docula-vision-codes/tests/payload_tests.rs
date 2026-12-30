@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 /// The fields of the payload, or `Null` when the code is refused.
 fn read(raw: &str) -> Value {
-    match parse_financial_payload(raw) {
+    match parse_financial_payload(raw).and_then(Result::ok) {
         Some(FinancialQrPayload::SepaEpc(epc)) => json!(epc),
         Some(FinancialQrPayload::SwissQr(swiss)) => json!(swiss),
         Some(FinancialQrPayload::MexicanSatCfdi(cfdi)) => json!(cfdi),
@@ -17,8 +17,7 @@ fn read(raw: &str) -> Value {
 
 /// What is said about a code that was refused, as `standard, field, problem`; empty for any other code.
 fn refusal(raw: &str) -> String {
-    let payload = json!(parse_financial_payload(raw));
-    let refused = &payload["Refused"];
+    let refused = json!(parse_financial_payload(raw).and_then(Result::err));
     ["standard", "field", "problem"]
         .iter()
         .filter_map(|key| refused[key].as_str())
@@ -511,6 +510,13 @@ fn a_cfdi_expression_without_an_address_is_a_payment_code() {
 #[case::wifi("WIFI:T:WPA;S=BCD;P:secret;;")]
 #[case::card("BEGIN:VCARD\nFN:Acme\nEND:VCARD")]
 #[case::text_that_begins_with_bcd("BCDEF\n001\n1")]
+#[case::list_under_bcd("BCD\n001\n1\nblue\nred")]
+#[case::list_under_spc("SPC\n0200\n1\nEPDM")]
+#[case::shop_with_the_same_parameters("https://shop.example/?re=1&rr=2&tt=3")]
+#[case::shop_that_names_the_sat(
+    "https://shop.example/?from=sat.gob.mx&id=5803EB8D-81CD-4557-8719-26632D2FA434&re=2"
+)]
+#[case::sat_page_with_numbers("https://www.sat.gob.mx/consulta?id=5&re=3")]
 #[case::stock_number("SPC")]
 #[case::sat_home_page("https://www.sat.gob.mx/home")]
 #[case::sat_page_with_an_id("https://www.sat.gob.mx/consulta?id=5")]
@@ -524,5 +530,5 @@ fn a_cfdi_expression_without_an_address_is_a_payment_code() {
     "https://prodretencionverificacion.clouda.sat.gob.mx?id=ad662d33-6934-459c-a128-BDf0393f0f44&re=XAXX010101000&nr=22101000&tt=1234567890.123456&fe=rH8/bw=="
 )]
 fn a_code_that_is_no_payment_code_is_not_refused(#[case] raw: &str) {
-    assert_eq!(json!(parse_financial_payload(raw)), Value::Null);
+    assert_eq!(parse_financial_payload(raw), None);
 }

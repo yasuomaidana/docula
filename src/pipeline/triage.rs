@@ -6,7 +6,7 @@ use docula_domains::comparison::contradictions;
 use docula_hitl::{TriageDecision, TriageItem};
 use docula_ocr::SpatialLayoutMap;
 use docula_schema::ValidationError;
-use docula_vision_codes::{FinancialQrPayload, OpticalCodeResult};
+use docula_vision_codes::OpticalCodeResult;
 use serde::Serialize;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -32,12 +32,14 @@ impl DoculaPipeline {
     ) -> Result<Vec<String>, DoculaPipelineError> {
         let extracted = serde_json::to_value(data)?;
         let mut reasons = Vec::new();
-        for payload in codes.iter().filter_map(|c| c.financial_payload.as_ref()) {
-            if let FinancialQrPayload::Refused(refused) = payload {
+        for code in codes {
+            if let Some(refused) = &code.refused_payment {
                 reasons.push(format!("An optical code {refused}, so it was not compared"));
             }
-            let contradictions = contradictions(&extracted, payload);
-            reasons.extend(contradictions.into_iter().map(|c| c.error_message));
+            if let Some(payload) = &code.financial_payload {
+                let contradictions = contradictions(&extracted, payload);
+                reasons.extend(contradictions.into_iter().map(|c| c.error_message));
+            }
         }
         // A code that is printed twice is one reason.
         let mut seen = HashSet::new();

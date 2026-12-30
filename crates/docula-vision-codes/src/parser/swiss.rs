@@ -4,9 +4,12 @@
 use super::{Defect, Lines, MAX_PAYMENT, among, is_alphanumeric, is_iban, parse_amount, up_to};
 use crate::types::SwissQrPayload;
 
-/// The first line is `SPC`.
-pub(super) fn parse(content: &str) -> Result<SwissQrPayload, Defect> {
-    let lines = Lines::of(content);
+/// `SPC`, and the end of the payment data or an IBAN.
+pub(super) fn is_claim(lines: &Lines) -> bool {
+    lines.begin_with("SPC", |line| line == "EPD" || is_iban(line))
+}
+
+pub(super) fn parse(lines: &Lines) -> Result<SwissQrPayload, Defect> {
     let version = lines.required(1, "version", among(&["0200"]))?;
     // The end of the payment data stands where it belongs, so no line before it is lost.
     lines.required(30, "trailer", among(&["EPD"]))?;
@@ -15,14 +18,14 @@ pub(super) fn parse(content: &str) -> Result<SwissQrPayload, Defect> {
         version,
         iban: lines.required(3, "iban", is_swiss_iban)?,
         creditor_name: lines.required(5, "creditor_name", up_to(70))?,
-        creditor_address: creditor_address(&lines)?,
+        creditor_address: creditor_address(lines)?,
         // 0.00 is allowed: it marks a bill that is not to be paid (chapter 4.4).
         amount: lines
             .get(18)
             .and_then(|amount| parse_amount(amount, 2))
             .filter(|amount| *amount <= MAX_PAYMENT),
         currency: lines.required(19, "currency", among(&["CHF", "EUR"]))?,
-        reference: reference(&lines)?,
+        reference: reference(lines)?,
         message: lines
             .get(29)
             .filter(|message| up_to(140)(message))

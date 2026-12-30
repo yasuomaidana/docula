@@ -157,14 +157,15 @@ pub struct SwissQrInvoice {
 ## 5. Standard Financial QR Code Parsers
 
 `parse_financial_payload` reads three payment codes into `FinancialQrPayload`: `SepaEpc`, `SwissQr` and `MexicanSatCfdi`.
-1D barcodes and all other codes have no payment fields, only `raw_content`; their `financial_payload` is `None`.
+`OpticalCodeResult::financial_payload` holds them, and only for a code that was read: `is_some()` means that there is payment
+data. For 1D barcodes and all other codes it is `None`, and there is only `raw_content`.
 
 No field is ever filled in:
 
 - A field that the standard allows to be missing is `None` when it is missing or cannot be read.
 - A code that lacks a field its standard requires, or holds one that cannot be read, is refused:
-  `financial_payload` is `Refused`, with the standard, the first field that is wrong, and whether it is missing or
-  cannot be read. It holds no value of the code. `raw_content` still holds the text.
+  `financial_payload` is `None`, and `refused_payment` says why: the standard, the first field that is wrong, and whether it
+  is missing or cannot be read. It holds no value of the code. `raw_content` still holds the text.
 - A code is also refused when an optional field has a form that points to lines out of place: the BIC, the purpose and the
   remittance fields of a SEPA code (see "lost lines"), and a street or building number of a Swiss code that is too long.
 
@@ -197,12 +198,16 @@ counts as not read, because `total_amount` is not optional.
 
 ### 5.1 Which codes count as payment codes
 
-Only a text that claims to follow one of the standards can be refused. Links, Wi-Fi codes, contact cards and numbers never are.
+**The rule:** a text counts as a payment code only when it has the mark of a standard and, beside it, something that ordinary
+texts do not hold. Only such a code can be refused. Ordinary links, Wi-Fi codes, contact cards, lists and numbers never are.
 
-| Standard | The claim |
-|---|---|
-| SEPA, Swiss QR-bill | The first of several lines is exactly `BCD` or `SPC`. |
-| CFDI | An address with `sat.gob.mx` and at least two of the parameters `id`, `re`, `rr`, `tt` and `fe`; or, without that address, all of `re`, `rr` and `tt`. |
+| Standard | The mark | And beside it |
+|---|---|---|
+| SEPA | The first line is exactly `BCD`. | A line that is exactly `SCT`, or has the form of an IBAN. |
+| Swiss QR-bill | The first line is exactly `SPC`. | A line that is exactly `EPD`, or has the form of an IBAN. |
+| CFDI | A link to `sat.gob.mx` with at least two of the parameters `id`, `re`, `rr`, `tt` and `fe`; or, without that address, all of `re`, `rr` and `tt`. | A UUID in `id`, or an RFC in `re` or `rr`. |
+
+A payment code that is damaged so badly that neither is left is treated like any other code, and nothing is said about it.
 
 Other codes of the SAT are not payment codes here: the proof of tax status, transport documents, and retentions for receivers
 abroad (parameter `nr`).
@@ -210,42 +215,69 @@ abroad (parameter `nr`).
 ### 5.2 Comparison in the pipeline
 
 `DoculaPipeline` compares the extracted values with the payment codes of the page. A contradiction sends the document to
-review, and the reason names both values:
+review, and the reason names both values. An IBAN or RFC is shown in part, because reasons are stored in places that do not hold
+it otherwise; the full value of the code is in `optical_codes`:
 
 ```text
 The extracted `total` is 1160, but a CFDI code of the SAT says 11600
+The extracted `iban` is DE71…6789, but a SEPA payment code says CH64…1557
+The extracted `iban` is CH64…1557, but a SEPA payment code says CH64…1557 (they differ in the part that is not shown)
 An optical code looks like a CFDI code of the SAT, but its `total` is missing, so it was not compared
 ```
 
 Nothing is changed or filled in, because neither side is known to be right. Each code of the page is compared by itself.
 
-It works with any schema. A field is found by its name in the JSON of the result. Upper case, `_` and `-` make no difference, so
-`totalAmount` is `total_amount`.
+It works with any schema. A field is found by its name in the JSON of the result. Upper case, `_`, `-` and spaces make no
+difference, so `totalAmount` and `Total Amount` are `total_amount`.
 
 | Value of the code | Codes | Names of the field |
 |---|---|---|
 | Total | all | `total`, `total_amount`, `grand_total`, `invoice_total`, `amount_total`, `importe_total`, `monto_total` |
 | Amount to pay | SEPA, Swiss | `amount_due`, `total_due`, `balance_due`, `amount_payable`, `total_a_pagar`; it is enough when one of these or the total agrees |
 | Currency | SEPA, Swiss | `currency`, `currency_code`, `moneda`, `divisa` |
-| IBAN | SEPA, Swiss | `iban`, `creditor_iban`, `beneficiary_iban`, `vendor_iban` |
-| BIC | SEPA | `bic`, `swift`, `swift_code`, `swift_bic`, `bic_swift` |
+| IBAN | SEPA, Swiss | `creditor_iban`, `beneficiary_iban`, `vendor_iban`, `seller_iban`; without one of these `iban`, if the result holds no other IBAN |
+| BIC | SEPA | `bic`, `swift`, `swift_code`, `swift_bic`, `bic_swift`, unless the `iban` was left out because of another one |
 | RFC of the issuer | CFDI | `rfc_issuer`, `issuer_rfc`, `rfc_emisor`, `emisor_rfc`, `vendor_rfc`, `vendor_tax_id`, `issuer_tax_id`, `supplier_tax_id`, `merchant_tax_id` |
 | RFC of the receiver | CFDI | `rfc_receiver`, `receiver_rfc`, `rfc_receptor`, `receptor_rfc`, `customer_rfc`, `customer_tax_id`, `buyer_tax_id` |
-| Folio | CFDI | `uuid`, `folio_fiscal`, `fiscal_folio`, `cfdi_uuid`; `invoice_number` when it has the form of a UUID |
+| Folio | CFDI | `folio_fiscal`, `fiscal_folio`, `cfdi_uuid`; `uuid` inside `factura` or `comprobante`; `invoice_number` when it has the form of a UUID |
 
 The field is at the top of the result, or in a part of it named `invoice`, `receipt`, `bill`, `document`, `factura`, `comprobante`,
-`totals`, `summary`, `amounts`, `payment`, `payment_info` or `payment_details`.
+`totals`, `summary`, `amounts`, `payment`, `payment_info`, `payment_details`, `fields` or `data`. A part with another name counts
+when both names together are in the table: `vendor.iban` is `vendor_iban`, and `total.amount` is `total_amount`. When several fields
+with names of one row hold a value, those nearest to the top are compared, and it is enough when one of them agrees.
+
+**What counts as the same value:**
+
+- IBAN, BIC, RFC and UUID: the letters and digits, without upper case and without a label in front such as `IBAN` or `RFC`.
+- The general RFCs `XAXX010101000` (sale to the public) and `XEXX010101000` (customer abroad) name nobody. They contradict nothing,
+  in the code or in the result.
+- A currency contradicts only when it is a code of three letters or a known sign or word: `€`, `$`, `£`, `¥`, `Euro`, `Fr.`. Any other
+  text, such as `n/a`, says nothing, and the totals are still compared.
+- An amount may be a text with separators and a currency: `1,160.00`, `1.160,00 €`, `CHF 1'160.-`. A text with two sensible
+  readings, such as `1.160`, agrees when one of them is the amount of the code.
+- Amounts may differ by less than one cent.
 
 **It does not compare, and nothing says so in the result:**
 
 - fields with other names, in other parts, or in lists, whose rows have totals of their own;
-- a field that was not extracted (`null` or empty), or a total that is a text other than a plain number such as `1160.00`;
+- a field that was not extracted (`null` or empty), or a total that is a text but no amount, such as `about 1,000`;
+- a bare `iban` beside another IBAN, because it may be the account of the payer, and a bare `uuid`, which may be a number of
+  your own system;
+- a currency that stands only in the text of an amount;
+- a total of 0 in the code: a CFDI payment receipt always says 0, and a Swiss bill with 0.00 is not to be paid;
 - a value that the code does not hold: a CFDI code has no currency, and an amount that cannot be read is `None`;
 - the totals, when the currencies already contradict each other;
 - names, addresses, references and messages, which are often written differently;
 - codes tagged `@mask`, `@censor` or `@ignore`, and `enable_vision_codes = false`: a reason must not bring back a value that was
   dropped;
 - when the model gave no valid JSON for the schema.
+
+**It sends some correct documents to review:**
+
+- a bill with a part payment, when the schema has no field for the amount that is left to pay;
+- a page with several bills: every code is compared with the one result, so the codes of the other bills contradict it;
+- totals kept in whole cents (`116035` for 1160.35), and totals of type `f32` from about 262,144, which cannot hold the cents. Use
+  `f64`.
 
 With `ValidationMode::Permissive` nothing goes to review, contradictions included. The model sees the values of the code in the
 prompt, so an extracted value may come from the code; agreement is no proof that the page was read correctly.

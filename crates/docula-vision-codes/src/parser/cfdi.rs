@@ -15,26 +15,29 @@ pub(super) fn parse(content: &str) -> Option<Result<MexicanSatCfdiPayload, Defec
     is_claim(&content, &parameters).then(|| read(&parameters))
 }
 
-/// The SAT prints other codes with links to its pages too, such as the proof of tax status, so its address is not
-/// enough. A code with `nr`, a receiver abroad, is a retention (section II), which is another kind of document.
+/// A code of an invoice has at least two of its parameters at an address of the SAT, or issuer, receiver and total
+/// without one, and a UUID or RFC among them: links to other pages of the SAT and to shops use the same letters. A
+/// code with `nr`, a receiver abroad, is a retention (section II), which is another kind of document.
 fn is_claim(content: &str, parameters: &Parameters) -> bool {
     let has = |key: &&str| parameters.0.iter().any(|(name, _)| name == key);
-    let holds_an_invoice = if content.contains("sat.gob.mx") {
-        ["id", "re", "rr", "tt", "fe"]
-            .iter()
-            .filter(|key| has(key))
-            .count()
-            >= 2
+    let address = content.split('?').next().unwrap_or_default();
+    let has_parameters = if address.contains("sat.gob.mx") {
+        let known = ["id", "re", "rr", "tt", "fe"];
+        known.iter().filter(|key| has(key)).count() >= 2
     } else {
         ["re", "rr", "tt"].iter().all(has)
     };
-    holds_an_invoice && !has(&"nr")
+    let holds = |key, is_valid| parameters.read(key, "", text(is_valid)).is_ok();
+    let has_evidence = holds("id", is_uuid) || holds("re", is_rfc) || holds("rr", is_rfc);
+    has_parameters && has_evidence && !has(&"nr")
+}
+
+/// Takes a value as it is when it has the right form.
+fn text(is_valid: fn(&str) -> bool) -> impl Fn(&str) -> Option<String> {
+    move |value| Some(value.to_string()).filter(|value| is_valid(value))
 }
 
 fn read(parameters: &Parameters) -> Result<MexicanSatCfdiPayload, Defect> {
-    let text = |is_valid: fn(&str) -> bool| {
-        move |value: &str| Some(value.to_string()).filter(|value| is_valid(value))
-    };
     Ok(MexicanSatCfdiPayload {
         uuid: parameters.read("id", "uuid", text(is_uuid))?,
         rfc_issuer: parameters.read("re", "rfc_issuer", text(is_rfc))?,

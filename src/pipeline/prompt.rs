@@ -38,9 +38,7 @@ pub(super) fn build_prompt_context(
                 "- Format: {:?}, Raw: {:?}\n",
                 code.code_type, code.raw_content
             ));
-            if let Some(fin) = &code.financial_payload
-                && fin.standard().is_some()
-            {
+            if let Some(fin) = &code.financial_payload {
                 context.push_str(&format!("  Financial: {fin:?}\n"));
             }
         }

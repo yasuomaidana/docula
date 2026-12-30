@@ -159,7 +159,9 @@ impl fmt::Display for RefusedPaymentCode {
     }
 }
 
-/// What a payment code holds, or why it was refused.
+impl std::error::Error for RefusedPaymentCode {}
+
+/// What a payment code holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum FinancialQrPayload {
@@ -169,19 +171,16 @@ pub enum FinancialQrPayload {
     SwissQr(SwissQrPayload),
     /// Mexican SAT CFDI electronic invoice verification URL.
     MexicanSatCfdi(MexicanSatCfdiPayload),
-    /// A payment code without a field that its standard requires. Nothing of it is given as a value.
-    Refused(RefusedPaymentCode),
 }
 
 impl FinancialQrPayload {
-    /// The standard of a code that was read; `None` for a refused one.
+    /// The standard of the code.
     #[must_use]
-    pub fn standard(&self) -> Option<PaymentStandard> {
+    pub fn standard(&self) -> PaymentStandard {
         match self {
-            Self::SepaEpc(_) => Some(PaymentStandard::SepaEpc),
-            Self::SwissQr(_) => Some(PaymentStandard::SwissQr),
-            Self::MexicanSatCfdi(_) => Some(PaymentStandard::MexicanSatCfdi),
-            Self::Refused(_) => None,
+            Self::SepaEpc(_) => PaymentStandard::SepaEpc,
+            Self::SwissQr(_) => PaymentStandard::SwissQr,
+            Self::MexicanSatCfdi(_) => PaymentStandard::MexicanSatCfdi,
         }
     }
 }
@@ -198,7 +197,10 @@ pub struct OpticalCodeResult {
     pub bounding_box: BoundingBox,
     /// Corner/finder pattern vertices in normalized page coordinates.
     pub points: Vec<Point>,
-    /// Fields of a payment code, or [`FinancialQrPayload::Refused`] when it lacks a field that its standard requires.
-    /// `None` for all other codes, such as links. `raw_content` holds the text in every case.
+    /// Fields of a payment code that was read. `None` for all other codes; `raw_content` holds the text in every case.
     pub financial_payload: Option<FinancialQrPayload>,
+    /// Why a code that looks like a payment code was not read. `None` for one that was, and for codes that are no
+    /// payment codes, such as links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_payment: Option<RefusedPaymentCode>,
 }

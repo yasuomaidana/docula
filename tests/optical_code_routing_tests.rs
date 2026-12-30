@@ -226,6 +226,7 @@ async fn read(
     vec![cfdi("")],
     &["An optical code looks like a CFDI code of the SAT, but its `total` is missing, so it was not compared"]
 )]
+#[case::a_text_that_only_begins_like_a_code(vec!["BCD\nblue\nred".to_string()], &[])]
 #[case::two_codes_that_agree(vec![epc("EUR1160.00"), cfdi("&tt=1160.0")], &[])]
 #[case::one_of_two_codes_contradicts(
     vec![epc("EUR1160.00"), cfdi("&tt=11600.0")],
@@ -250,6 +251,13 @@ async fn codes_that_contradict_the_result_send_it_to_review(
     let codes: Vec<&str> = codes.iter().map(String::as_str).collect();
     let (result, _, pipeline) = read(&codes, PipelineConfig::default()).await;
     assert_eq!(result.optical_codes.len(), codes.len());
+    for code in &result.optical_codes {
+        assert!(code.financial_payload.is_none() || code.refused_payment.is_none());
+        let is_refused = expected
+            .iter()
+            .any(|reason| reason.starts_with("An optical code"));
+        assert_eq!(code.refused_payment.is_some(), is_refused);
+    }
     let mut reasons = result.triage_reasons.clone();
     let mut expected = expected.to_vec();
     reasons.sort();

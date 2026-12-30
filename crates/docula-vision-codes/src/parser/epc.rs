@@ -9,9 +9,12 @@ use crate::types::{FieldProblem, SepaEpcPayload};
 /// Lines of a complete code, up to the note of the beneficiary to the payer.
 const LINES: usize = 12;
 
-/// The first line is `BCD`.
-pub(super) fn parse(content: &str) -> Result<SepaEpcPayload, Defect> {
-    let lines = Lines::of(content);
+/// `BCD`, and the mark of a credit transfer or an IBAN.
+pub(super) fn is_claim(lines: &Lines) -> bool {
+    lines.begin_with("BCD", |line| line == "SCT" || is_printed_iban(line))
+}
+
+pub(super) fn parse(lines: &Lines) -> Result<SepaEpcPayload, Defect> {
     if lines.0.len() > LINES {
         return Err(("lines", FieldProblem::Unreadable));
     }
@@ -25,8 +28,7 @@ pub(super) fn parse(content: &str) -> Result<SepaEpcPayload, Defect> {
         return Err(("bic", FieldProblem::Missing));
     }
     let beneficiary_name = lines.required(5, "beneficiary_name", up_to(70))?;
-    // Some codes hold the IBAN in groups of four, as it is printed.
-    let iban = lines.required(6, "iban", |iban| is_iban(&iban.replace(' ', "")))?;
+    let iban = lines.required(6, "iban", is_printed_iban)?;
     let amount_line = lines.optional(7, "amount", |amount| amount.starts_with("EUR"))?;
     let (currency, amount) = parse_euros(amount_line.as_deref()).unzip();
     let purpose = lines.optional(8, "purpose", |code| {
@@ -49,6 +51,11 @@ pub(super) fn parse(content: &str) -> Result<SepaEpcPayload, Defect> {
         remittance_reference,
         remittance_text,
     })
+}
+
+/// Some codes hold the IBAN in groups of four, as it is printed.
+fn is_printed_iban(text: &str) -> bool {
+    is_iban(&text.replace(' ', ""))
 }
 
 fn is_bic(text: &str) -> bool {
