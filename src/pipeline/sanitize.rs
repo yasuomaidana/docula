@@ -5,7 +5,7 @@
 //! that makes the example useful: the bounding boxes, the page size, and every JSON key. The vendor name and
 //! tax id of the metadata are masked and the path of the source file is dropped.
 
-use docula_compliance::CensorPattern;
+use docula_compliance::{CensorPattern, ComplianceRedactor};
 use docula_core::SpatialSpan;
 use docula_exemplar::{ExemplarMetadata, TemplatePair};
 use docula_ocr::SpatialLayoutMap;
@@ -18,6 +18,8 @@ pub const MASK: &str = "[MASKED]";
 #[derive(Clone, Debug)]
 pub struct ExemplarSanitizer {
     patterns: Vec<CensorPattern>,
+    /// Card numbers, by the same rules as in the pipeline.
+    cards: ComplianceRedactor,
     names: Vec<String>,
 }
 
@@ -30,11 +32,11 @@ impl Default for ExemplarSanitizer {
         Self {
             patterns: vec![
                 CensorPattern::default_iban(),
-                CensorPattern::default_credit_card(),
                 CensorPattern::default_ssn(),
                 extra("eu_vat", r"^[A-Z]{2}\d{8,12}$"),
                 extra("mx_rfc", r"^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$"),
             ],
+            cards: ComplianceRedactor::new(vec![CensorPattern::default_credit_card()]),
             names: Vec::new(),
         }
     }
@@ -51,9 +53,11 @@ impl ExemplarSanitizer {
 
     fn is_pii(&self, token: &str) -> bool {
         let compact: String = token.chars().filter(|c| !c.is_whitespace()).collect();
+        let one_line = token.replace(['\n', '\r'], " ");
         self.patterns
             .iter()
             .any(|p| p.is_match(token) || p.is_match(&compact))
+            || self.cards.censors(&one_line)
     }
 
     fn mask_text(&self, text: &str) -> String {
@@ -79,14 +83,36 @@ impl ExemplarSanitizer {
                     .map(|(k, v)| (k.clone(), self.mask_json(v)))
                     .collect(),
             ),
+            // An amount never has as many digits as a card.
+            Value::Number(n) if !n.is_f64() && self.is_pii(&n.to_string()) => {
+                Value::String(MASK.to_string())
+            }
             other => other.clone(),
         }
     }
 
-    fn mask_span(&self, span: &SpatialSpan) -> SpatialSpan {
-        SpatialSpan {
-            text: self.mask_text(&span.text),
-            ..span.clone()
+    /// Masks the text of each line and span. A card number may be cut into several spans, so all of them are judged
+    /// together.
+    fn mask_layout(&self, layout: &mut SpatialLayoutMap) {
+        let spans = layout.lines.iter().flat_map(|line| &line.spans);
+        let spans: Vec<SpatialSpan> = spans.cloned().collect();
+        let mut judged = self.cards.judge_page(&spans).into_iter();
+        for line in &mut layout.lines {
+            let mut has_card = false;
+            for span in &mut line.spans {
+                let is_card = judged.next().is_some_and(|judged| judged.is_censored);
+                has_card |= is_card;
+                span.text = self.mask_or_replace(&span.text, is_card);
+            }
+            line.text = self.mask_or_replace(&line.text, has_card);
+        }
+    }
+
+    fn mask_or_replace(&self, text: &str, is_card: bool) -> String {
+        if is_card {
+            MASK.to_string()
+        } else {
+            self.mask_text(text)
         }
     }
 
@@ -94,10 +120,7 @@ impl ExemplarSanitizer {
     #[must_use]
     pub fn sanitize(&self, pair: &TemplatePair) -> TemplatePair {
         let mut layout: SpatialLayoutMap = pair.spatial_layout.clone();
-        for line in &mut layout.lines {
-            line.text = self.mask_text(&line.text);
-            line.spans = line.spans.iter().map(|s| self.mask_span(s)).collect();
-        }
+        self.mask_layout(&mut layout);
         let masked = |value: &Option<String>| value.as_ref().map(|_| MASK.to_string());
         TemplatePair {
             metadata: ExemplarMetadata {

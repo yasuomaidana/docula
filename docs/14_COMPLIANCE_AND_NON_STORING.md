@@ -139,9 +139,30 @@ strip_non_storing_fields = true     # Strip NonStored<T> fields during serializa
 
 ### 4.1 Card numbers and article numbers
 
-`CensorPattern::default_credit_card` looks for 13 to 16 digits, with spaces or dashes between them; of a longer card number in
-groups it finds a part. The whole line is then censored. Many receipts print an EAN-13 in front of each article, which has 13 digits
-too. A leaked card number is far worse than a censored article number, so a line is kept only when **all its digits are explained**:
+`CensorPattern::default_credit_card` censors the whole line, or the whole span, in which it finds a card number:
+
+| Written as | Censored when |
+|---|---|
+| 13 to 16 digits with any blanks or dashes between them, also hard spaces and en dashes | always, except in the line of an article (below) and in a UUID |
+| 17 to 19 digits without separators | they begin like a card and pass the check of card numbers (Luhn) |
+| groups with points, slashes, commas, underscores or the sides of boxes between them | they stand in the groups of a card (4-4-4-4, 4-6-5, 4-6-4, and longer ones), or begin like a card, have one kind of separator and pass the check |
+| letters directly at the number: `VISA4111111111111111` | it begins like a card and passes the check; or it has the groups of a card; or the line names a kind of card |
+| up to half of the digits read as letters: `41l1 1111 1111 1111` | as in the row above; when the check fails, two letters at most |
+| cut into spans on one row, such as the boxes of a form | the row read as one line has a card number, in the groups of a card or in two spans; when it fails the check, no other number may stand beside it, or a kind of card is named |
+| cut into rows below each other | it passes the check, no other number stands directly above or below, and the rows are not a table with prices; or a kind of card is named on it or on the row above |
+
+A number that begins like a card and is 17 to 19 digits long, in one piece, but fails the check is only censored when the line names a
+kind of card. So a CLABE, a parcel number or an order number stays nine times in ten or more. A CLABE with the right check digit
+stays when its name stands before it, unless it passes the check and a card is named too. An IBAN in one piece within a line, the UUID
+of a CFDI and amounts stay as well. An IBAN alone in a span is censored by its own pattern, and one in groups of four mostly by the
+first rule of the table.
+
+The document also goes to review ("1 censored line looks like a card number, but may be another number") when the number is in doubt:
+it fails the check, so it is another number or a card with a misread digit; a digit was read as a letter; other letters than the name
+of a card stand at it; it is an EAN-13 or may be a CLABE; or it was put together from rows below each other without the name of a card.
+
+**The line of an article.** Many receipts print an EAN-13 in front of each article, which has 13 digits too. A leaked card number is
+far worse than a censored article number, so such a line is kept only when **all its digits are explained**:
 
 - The line begins with the article number: one group of 13 digits with the check digit of an EAN-13. The name follows, perhaps behind
   a quantity of one or two digits.
@@ -149,7 +170,8 @@ too. A leaked card number is far worse than a censored article number, so a line
   three prices with cents. Two numbers side by side that are no prices are not explained.
 - The line names no kind of card, such as `VISA` or `tarjeta`.
 - No text in front of it, on the same row or on the rows just above (within three line heights), names a kind of card or ends with
-  three to six digits: they could be the first part of a card number that was cut in two. Amounts, dates and times do not count.
+  three to six digits: they could be the first part of a card number that was cut in two. Amounts, dates and times do not count. One
+  or two digits, or digits with words behind them, count when they are a card number together with the article number.
 
 What else is asked depends on the first digits, because payment cards begin with 3 to 6 or 22 to 27:
 
@@ -158,30 +180,29 @@ What else is asked depends on the first digits, because payment cards begin with
 | in another way, such as `750` (Mexico) | a price ends the line; or the number fails the check of card numbers (Luhn) and the line has no word or date of a payment |
 | like a card, such as `400` (Germany) | a price ends the line, the number fails the check of card numbers, no quantity stands behind it, and the line has no word or date of a payment, such as `total`, `pago` or `12/27` |
 
-Every other line that the pattern finds is censored. The document also goes to review ("1 censored line looks like a card number, but
-may be another number") when the number is in doubt: it fails the check of card numbers, so it is another number or a card with a
-misread digit; or it is an EAN-13.
-
-**These correct receipts still go to review:** about one article in ten whose number begins like a card and passes the check of card
+**These correct documents still go to review:** about one article in ten whose number begins like a card and passes the check of card
 numbers by chance, which is two in three German receipts with ten articles, and all such articles when the price stands in a column of
 its own; article numbers alone in a column or behind the name of the article; an article under a row that ends with three to six digits,
 such as `SHAMPOO 400`, `Folio 4521` or `C.P. 06600`; and any other number of 13 to 16 digits, such as the one under the bar code of the
-receipt, nine times in ten.
+receipt, nine times in ten. Of the numbers that begin like a card, one in ten passes the check by chance: a parcel or order number of
+that length, a CLABE that begins with 646 or 638 without its name, and, without prices, the codes of a few articles below each other
+when they have 13 to 19 digits together. So do four columns of whole
+numbers with four digits each, when the first begins like a card.
 
-**What can still leak.** The pattern never found these, alone in a line:
+**What can still leak:**
 
-- 17 to 19 digits without separators;
-- a card number that is cut into spans or lines of fewer than 13 digits;
-- other separators than a space or a dash: point, slash, tab, underscore, no-break space, en dash;
-- a letter directly at the number, such as `VISA4111111111111111`;
-- a digit that was read as a letter, such as `41l1 1111 1111 1111`.
+- a number of 17 to 19 digits in one piece, or with letters that name no card, that has a misread digit;
+- a card with more than two digits read as letters that fails the check, or with other look-alikes than `O o D Q l I i Z z S s G b B g q`;
+- a card with different separators in unusual groups, such as `411.111/1111 11-1111`;
+- a card cut into rows with a misread digit, or with words between its parts, when no kind of card is named near it.
 
 And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first
 part was not recognised, if the check digit of an EAN-13 fits by chance (one in ten) and the line looks like that of an article in every
 other way. A card behind an article number can also pass when three or more misread characters make its digits look like quantities,
 sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the cards that were misread so badly).
 
-A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` masks article numbers too.
+A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` has the same rules, also for
+spans that hold parts of one number and for numbers in JSON, and masks article numbers too.
 
 ---
 

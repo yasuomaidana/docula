@@ -258,7 +258,16 @@ const MAY_BE_ANOTHER: &str = "1 censored line looks like a card number, but may 
     "",
     &["2 censored lines held other text too, which is missing", "2 censored lines look like card numbers, but may be other numbers"]
 )]
-#[case::card_cut_in_two(&["Tarjeta 622202", "7501055300075 COCA COLA 37.00"], "Tarjeta", &[OTHER_TEXT])]
+#[case::card_cut_in_two(&["Tarjeta 622202", "7501055300075 COCA COLA 37.00"], "Tarjeta", &[OTHER_TEXT, MAY_BE_ANOTHER])]
+#[case::long_number(&["6222020200112345679"], "", &[])]
+#[case::long_number_that_may_be_another(&["646180111800000017"], "", &[MAY_BE_ANOTHER])]
+#[case::clabe(&["CLABE 646180111800000059"], "CLABE", &[])]
+#[case::hard_spaces(&["4111\u{a0}1111\u{a0}1111\u{a0}1111"], "", &[])]
+#[case::points(&["4111.1111.1111.1111"], "", &[])]
+#[case::misread_letter(&["41l1 1111 1111 1111"], "", &[MAY_BE_ANOTHER])]
+#[case::name_at_the_number(&["VISA4111111111111111"], "", &[OTHER_TEXT])]
+#[case::two_rows(&["4111 1111", "1111 1111"], "", &["2 censored lines look like card numbers, but may be other numbers"])]
+#[case::two_rows_with_a_name(&["VISA", "4111 1111", "1111 1111"], "VISA", &[])]
 #[tokio::test]
 async fn a_card_number_is_censored_and_a_doubtful_one_goes_to_review(
     scan: DocumentSource,

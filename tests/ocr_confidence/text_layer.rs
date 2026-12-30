@@ -57,6 +57,28 @@ async fn digits_that_can_be_one_number_or_two_go_to_review() {
     assert!(result.routed_to_triage, "{result:?}");
 }
 
+/// How card numbers stand in digital documents: with hard spaces or dashes, in the boxes of a form, over two lines.
+#[rstest]
+#[case::hard_spaces("(4111\\2401111\\2401111\\2401111) Tj", &[])]
+#[case::en_dashes("(4111\\2261111\\2261111\\2261111) Tj", &[])]
+#[case::long_number("(6222020200112345679) Tj", &[])]
+#[case::name_at_the_number("(VISA4111111111111111) Tj", &["1 censored line held other text too, which is missing"])]
+#[case::boxes("(4111) Tj 60 0 Td (1111) Tj 60 0 Td (1111) Tj 60 0 Td (1111) Tj", &[])]
+#[case::two_lines(
+    "(4111 1111) Tj 0 -16 Td (1111 1111) Tj",
+    &["2 censored lines look like card numbers, but may be other numbers"]
+)]
+#[tokio::test]
+async fn a_card_number_in_digital_text_is_censored(#[case] show: &str, #[case] reasons: &[&str]) {
+    let resources = format!("/Font << /F1 {HELVETICA} >>");
+    let content = format!("BT /F1 12 Tf 72 700 Td (Acme invoice) Tj 0 -80 Td {show} ET");
+    let source = DocumentSource::from_pdf_bytes(pdf(&resources, &content, &[]));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    assert!(result.formatted_text.contains("Acme invoice"));
+    assert!(!result.formatted_text.contains("11"), "{result:?}");
+    assert_eq!(result.triage_reasons, reasons);
+}
+
 const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";
 const STAMP: &str = "BT /F1 18 Tf 400 760 Td (RECEIVED 12 DEC 2026) Tj ET";
 
