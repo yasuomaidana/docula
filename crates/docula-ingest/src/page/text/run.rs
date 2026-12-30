@@ -118,12 +118,15 @@ impl Run {
         })
     }
 
-    /// Whether a number at the end of this run may go on in `next`.
-    fn is_torn_from(&self, next: &Self) -> bool {
+    /// Whether a number at the end of this run may go on in `next`. `behind` stands further to the right.
+    fn is_torn_from(&self, next: &Self, behind: Option<&Self>) -> bool {
         let (Some((_, end)), Some((start, _))) = (&self.ends, &next.ends) else {
             return false;
         };
-        made_gap(end, start).is_some_and(|gap| may_go_on(&self.text, &next.text, gap))
+        made_gap(end, start).is_some_and(|gap| {
+            let behind = behind.map_or("", |behind| &behind.text);
+            may_go_on(&self.text, &format!("{} {behind}", next.text), gap)
+        })
     }
 
     /// Takes in `next` if nothing is between them, else gives it back.
@@ -205,7 +208,8 @@ fn mark_torn_numbers(runs: &mut [(usize, Run)]) {
         run.is_doubtful |= run.has_torn_number();
     }
     for i in 1..runs.len() {
-        if runs[i - 1].1.is_torn_from(&runs[i].1) {
+        let behind = runs.get(i + 1).map(|(_, run)| run);
+        if runs[i - 1].1.is_torn_from(&runs[i].1, behind) {
             runs[i - 1].1.is_doubtful = true;
             runs[i].1.is_doubtful = true;
         }
