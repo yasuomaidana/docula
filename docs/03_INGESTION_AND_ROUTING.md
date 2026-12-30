@@ -192,8 +192,12 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
 | missing | some | the value, one span for each line of it |
 | anything | differs, and `NeedAppearances` is set | the value, because viewers show it; in doubt if the appearance shows other text |
 
-"In doubt" is confidence 0, which sends the document to a person. A value that is only formatted in another way ("1234.5" shown as
-"1,234.50") counts as different.
+"In doubt" is confidence 0, which sends the document to a person.
+
+**A number in another format** is the same: `1234.5` in the file and "1,234.50", "$1,234.50" or "1.234,50 EUR" on the page. What the
+page shows is read. The value has to be digits with at most one point; the shown text may have a minus, one currency, groups of
+three digits, one decimal mark and zeros at its end. The digits are compared as text, so a rounded number is different. Where "1,234" can be
+read in two ways, one of them has to fit. Percentages, dates and amounts in brackets go to a person.
 
 - **The place of text that has no appearance** is an estimate. Each line gets the height of a line in the font size of `/DA`, or of 12 points,
   from the top of `/Rect`, or in the middle for a field of one line. A line that the viewer would wrap stays one span. So a high field does not
@@ -208,25 +212,35 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
   page, and the page does not show it, so it is given in doubt, if the page or the appearance does not hold the same text there. A stamp or
   a handwritten note (`Ink`) without any text, and a picture in a stamp, a note or a field, are marked with U+FFFD. Of a link only an
   appearance is read, and a popup is left out.
+- **Text that somebody wants removed**, below an annotation of the kind `Redact` or `StrikeOut`, is still on the page and is read. A U+FFFD at its
+  place sends the document to a person.
 - **What nobody sees is left out**, as on the page: the flag `Hidden`, `NoView` without `Print`, a layer that is off, a rectangle without a size or
   beside the page. What is **only on the screen** (no `Print`) or **only on paper** is read in doubt: some programs forget the flag on
-  fields that everybody sees.
-- **A value that the page holds already** at the same place, as after flattening a form, is read once. Other text at the same place puts
-  the value in doubt.
+  fields that everybody sees. The renderer paints what is on the screen, so on a page that OCR reads such text is read like any other and is
+  not in doubt. The flag `Invisible` counts only for kinds of annotations that ISO 32000 does not know. How many fields have no
+  `Print` flag is not counted or reported.
+- **A value that the page holds already**, as after flattening a form, is read once. It counts as held only when the words of the page
+  stand where the value stands, not when the same word is somewhere else in the printed line: "No" in the field of "Smoker Yes / No ____" is
+  kept. The place of a value without an appearance is only an estimate, so the page has to hold the whole value, and nothing else but lines
+  to write on, in the field. If it holds more than that, both are given and the value is in doubt; so is a value with other text at its place.
+  Hidden text of the page does not count.
 - **What cannot be read is marked** with U+FFFD: a missing or damaged entry, an appearance that cannot be placed or followed, a
   font with a damaged `/ToUnicode` map, a value that is no text, 31 or more fields above the one on the page, and a form that only a viewer can build
   (`NeedsRendering`, dynamic XFA).
-- The work counts against the same limits as the page, 10 units for each entry and 100 more if it is not a link or popup. An annotation
-  that is listed twice is read once.
+- The work counts against the same limits as the page: 10 units for each entry, 100 more if it is not a link or popup, 16 for each piece
+  of text at the same place and 4 for each byte of it, and 1 for each layer in a group of layers. When the limit is reached, the rest is not
+  read and the page is marked. An annotation that is listed twice is read once.
 
 **Whether a page is digital is decided by its own text**, so the scan of a form with fields on it is still read by OCR. Annotations count
 only when the page draws nothing else but text. `pdf_oxide` renders the appearances, so OCR sees them. What is not in the picture (a value
 without an appearance, a comment) comes in `PageRoute::NeedsOcr::undrawn_text` with confidence 0, and the pipeline adds it to what OCR
-reads. U+FFFD there stands for a value that differs from what is shown.
+reads. U+FFFD there stands for a value that differs from what is shown. `PageRoute::BornDigital` has the same field; there the text is in
+`text_layer` too, and the field is for callers that render the page and read the picture. `reconstruct_and_extract` and
+`segment_and_extract_batch` do that, and send the document to a person when the field is not empty. The text itself is not in their result.
+`extract_from_buffer` gets only a picture, so its caller has to look.
 
 Known limits: a line or area painted by an annotation over text of the page does not hide that text. A field that no page lists in `/Annots` is
-not looked for. The flag `NoRotate` is not followed. `reconstruct_and_extract` and `segment_and_extract_batch` read pictures only, and do not
-report what an annotation has beside its appearance. On a page that OCR reads, a password field whose appearance shows the password in clear is read
+not looked for. The flag `NoRotate` is not followed. On a page that OCR reads, a password field whose appearance shows the password in clear is read
 like any other print.
 
 #### Why not `pdf_oxide`

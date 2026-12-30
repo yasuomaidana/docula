@@ -26,8 +26,7 @@ pub struct PageInspection {
     /// Extracted spatial text spans for born-digital routing. A span with U+FFFD and confidence 0 holds text that
     /// could not be read.
     pub spatial_spans: Vec<SpatialSpan>,
-    /// Text of annotations and form fields that is missing in a picture of the page, with confidence 0. Nothing else
-    /// reports it when the page is read by OCR.
+    /// Text of annotations and form fields that is missing in a picture of the page, with confidence 0.
     pub undrawn_text: Vec<SpatialSpan>,
 }
 
@@ -71,6 +70,7 @@ impl PdfInspector {
         if is_picture_page {
             reader.hide_text_below_pictures(&mut content);
         }
+        reader.read_annotations(page_id, &mut content);
         let has_images = content.has_inline_picture || reader.has_picture(page_id);
         let mut runs = content.runs.iter();
         let is_searchable_scan =

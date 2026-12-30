@@ -8,13 +8,16 @@ pub enum PageRoute {
     BornDigital {
         /// 0-indexed page number.
         page_index: usize,
-        /// Extracted spatial text spans, those of form fields and annotations last, with normalized coordinates $[0.0, 1.0]$. Text that is there but could not
-        /// be read is a span with U+FFFD and confidence 0, and so is a span with digits that can be one number or two;
-        /// the pipeline sends such a page to review.
+        /// Extracted spatial text spans, those of form fields and annotations last, with normalized coordinates
+        /// $[0.0, 1.0]$. Text that is there but could not be read is a span with U+FFFD and confidence 0, and so is a span
+        /// with digits that can be one number or two; the pipeline sends such a page to review.
         text_layer: Vec<SpatialSpan>,
         /// The page has a picture and text nobody sees, because it is invisible or lies under the picture: a scan
         /// whose text layer some OCR software added. How well that text matches the picture is not known.
         is_searchable_scan: bool,
+        /// Text of annotations and form fields that a picture of the page does not show, with confidence 0. It is already
+        /// in `text_layer`, so it is only for callers that render the page and read the picture instead.
+        undrawn_text: Vec<SpatialSpan>,
     },
     /// Scanned page, also one with a little digital text on it (a stamp, a fax header, a signature), corrupt font map, or image requiring rasterization and deep learning OCR.
     NeedsOcr {

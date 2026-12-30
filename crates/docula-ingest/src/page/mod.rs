@@ -72,8 +72,15 @@ impl PageContent {
 }
 
 impl<'a> PdfReader<'a> {
+    /// What the page draws itself.
     pub fn read_page(&mut self, page_id: ObjectId) -> PageContent {
         PageReader::read(self, page_id)
+    }
+
+    /// Adds the annotations. Which text of the page is hidden has to be known by then, because a value that only hidden
+    /// text repeats must not be left out.
+    pub fn read_annotations(&mut self, page_id: ObjectId, content: &mut PageContent) {
+        PageReader::new(self).read_annotations(page_id, content);
     }
 
     /// Marks text as not visible that an opaque picture was painted over. If there are too many of both to compare,

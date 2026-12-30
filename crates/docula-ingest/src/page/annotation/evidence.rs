@@ -5,7 +5,9 @@
 
 use super::super::geometry::Rect;
 use super::super::text::{Run, is_blank};
+use super::amount::is_same_number;
 use super::place::Place;
+use unicode_normalization::UnicodeNormalization;
 
 /// Stands for text that cannot be read.
 pub(super) const UNREAD: &str = "\u{FFFD}";
@@ -102,6 +104,10 @@ impl Evidence {
                 if letters([text.as_str()]) == shown {
                     return self.agreed(text, runs);
                 }
+                let is_number = |run: &Run| is_same_number(text, &run.text);
+                if is_complete && matches!(runs.as_slice(), [run] if is_number(run)) {
+                    return runs.into_iter().map(Note::shown).collect();
+                }
                 if self.is_redrawn || shown.is_empty() || shown.contains(UNREAD) {
                     // The value is certain where a viewer has only the value to go by.
                     let is_certain = shown.is_empty() && (self.is_redrawn || !is_drawn);
@@ -162,8 +168,12 @@ pub(super) fn has_text(text: &str) -> bool {
     !text.chars().all(is_blank)
 }
 
-/// All characters that show something, without the blanks between them.
+/// All characters that show something, without the blanks between them. A letter and its accent are one character.
 pub(super) fn letters<'t>(texts: impl IntoIterator<Item = &'t str>) -> String {
     let characters = texts.into_iter().flat_map(str::chars);
-    characters.filter(|c| !is_blank(*c)).collect()
+    let letters: String = characters.filter(|c| !is_blank(*c)).collect();
+    if letters.is_ascii() {
+        return letters;
+    }
+    letters.nfc().collect()
 }

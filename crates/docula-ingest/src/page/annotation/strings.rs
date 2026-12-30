@@ -3,9 +3,12 @@
 use super::super::reader::PageReader;
 use super::evidence::UNREAD;
 use lopdf::{Object, StringFormat, decode_text_string};
+use unicode_normalization::UnicodeNormalization;
 
+/// Begins and ends the name of a language.
+const ESCAPE: &str = "\u{1B}";
 /// What a byte of text costs.
-const BYTE_COST: usize = 4;
+pub(super) const BYTE_COST: usize = 4;
 
 impl PageReader<'_, '_> {
     /// The text of a value, with U+FFFD for what cannot be read. `None` if there is no value.
@@ -36,7 +39,7 @@ impl PageReader<'_, '_> {
 
 /// Decodes a text string: UTF-16 or UTF-8 with a mark at the start, else PDFDocEncoding. `lopdf` does that too, but
 /// leaves out in silence what has no character.
-fn decode(bytes: &[u8]) -> String {
+pub(super) fn decode(bytes: &[u8]) -> String {
     let text = match bytes {
         [0xFE, 0xFF, units @ ..] => utf16(units, u16::from_be_bytes),
         [0xFF, 0xFE, units @ ..] => utf16(units, u16::from_le_bytes),
@@ -44,7 +47,25 @@ fn decode(bytes: &[u8]) -> String {
         _ => bytes.iter().map(|byte| character(*byte)).collect(),
     };
     let text = text.replace("\r\n", "\n").replace('\0', "");
-    text.chars().map(plain).collect()
+    without_languages(&text).chars().map(plain).nfc().collect()
+}
+
+/// Leaves out the names of languages, which stand between two escape characters: a language and maybe a country, of two
+/// letters each (ISO 32000, 7.9.2.2).
+fn without_languages(text: &str) -> String {
+    let mut parts = text.split(ESCAPE).peekable();
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    while let Some(part) = parts.next() {
+        let is_name = matches!(part.len(), 2 | 4) && part.bytes().all(|b| b.is_ascii_alphabetic());
+        match parts.next_if(|_| is_name) {
+            Some(rest) => plain += rest,
+            None => {
+                plain += ESCAPE;
+                plain += part;
+            }
+        }
+    }
+    plain
 }
 
 fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {

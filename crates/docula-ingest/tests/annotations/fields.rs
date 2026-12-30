@@ -1,15 +1,10 @@
 //! The values of form fields: what the page shows, compared with what the file says.
 
-#[path = "common/annotation_fixture.rs"]
-mod annotation_fixture;
-#[path = "common/pdf_fixture.rs"]
-mod pdf_fixture;
-
-use annotation_fixture::{
+use crate::fixture::{
     RECT, annotation, appearance, assert_is_in, drawn, field, form_of, found, page_of, page_with,
     read,
 };
-use pdf_fixture::{HELVETICA, picture, stream};
+use crate::pdf_fixture::{HELVETICA, picture, stream};
 use rstest::rstest;
 
 const AP: &str = "/AP << /N 6 0 R >>";
@@ -20,7 +15,7 @@ const REDRAWN: &str = "/NeedAppearances true";
 #[case::same("", "/V (72.50)", appearance("72.50"), &[("72.50", true)])]
 #[case::no_value("", "", appearance("72.50"), &[("72.50", true)])]
 #[case::other_value("", "/V (99.90)", appearance("72.50"), &[("72.50", false)])]
-#[case::other_format("", "/V (1234.5)", appearance("1,234.50"), &[("1,234.50", false)])]
+#[case::other_format("", "/V (1234.5)", appearance("1,234.50"), &[("1,234.50", true)])]
 #[case::cleared_value("", "/V ()", appearance("72.50"), &[("72.50", false)])]
 #[case::empty_appearance("", "/V (72.50)", drawn("/Tx BMC EMC"), &[("72.50", false)])]
 #[case::appearance_that_is_null("", "/V (72.50)", "null".to_string(), &[("72.50", true)])]
@@ -54,6 +49,17 @@ fn digits_in_cells_are_one_number() {
     assert_is_in(&spans[0], [107.0, 600.0, 175.0, 620.0]);
 }
 
+/// The page paints an accent on its letter, or a letter with its accent.
+#[test]
+fn an_accent_of_its_own_is_the_same_letter() {
+    let objects = [
+        field(&format!("/V <FEFF00650301> {AP}")),
+        appearance("\\351"),
+    ];
+    let spans = found(&page_with("", "", "[5 0 R]", &objects));
+    assert_eq!(read(&spans), [("\u{E9}", true)]);
+}
+
 /// Each line keeps its place. A number that is cut in two by the end of a line is in doubt.
 #[rstest]
 #[case::lines("/V (Main Street 5\\nBerlin)", "(Main Street 5) Tj 0 -9 Td (Berlin) Tj", &[("Main Street 5", true), ("Berlin", true)])]
@@ -77,6 +83,10 @@ fn a_field_with_several_lines(
 #[case::byte_without_a_character("(7\\2372)", "7\u{FFFD}2")]
 #[case::cut_off("<FEFF00370032 35>", "72\u{FFFD}")]
 #[case::stream("6 0 R", "from a stream")]
+#[case::language("<FEFF001B0065006E001B00410042>", "AB")]
+#[case::language_and_country("<FEFF0041001B0065006E00550053001B0042>", "AB")]
+#[case::mark_that_names_no_language("<FEFF0041001B0042>", "A\u{FFFD}B")]
+#[case::accent_of_its_own("<FEFF00650301>", "\u{E9}")]
 fn a_value_is_decoded(#[case] value: &str, #[case] expected: &str) {
     let bytes = page_of(
         &field(&format!("/V {value}")),
@@ -95,6 +105,7 @@ fn a_value_is_decoded(#[case] value: &str, #[case] expected: &str) {
 #[case::font_size("/Ff 4096 /DA (0 g /Helv 20 Tf) /V (Ann)", &[[676.0, 700.0]])]
 #[case::size_of_the_form("/Ff 4096 /V (Ann)", &[[685.0, 700.0]])]
 #[case::size_left_to_the_viewer("/Ff 4096 /DA (/Helv 0 Tf) /V (Ann)", &[[685.0, 700.0]])]
+#[case::style_that_is_too_long("/Ff 4096 /DA (LONG /Helv 20 Tf) /V (Ann)", &[[685.0, 700.0]])]
 #[case::size_beyond_the_field("/Ff 4096 /DA (/Helv 9999 Tf) /V (Ann)", &[[500.0, 700.0]])]
 #[case::password("/Ff 8192 /V (secret)", &[[592.0, 608.0]])]
 #[case::check_box("/FT /Btn /V /Yes", &[[592.0, 608.0]])]
@@ -102,7 +113,8 @@ fn text_in_a_high_field_has_the_height_of_a_line(
     #[case] entries: &str,
     #[case] expected: &[[f32; 2]],
 ) {
-    let field = field(entries).replace(RECT, "/Rect [100 500 300 700]");
+    let entries = entries.replace("LONG", &"0 g ".repeat(250));
+    let field = field(&entries).replace(RECT, "/Rect [100 500 300 700]");
     let spans = found(&page_with("/DA (/Helv 12 Tf)", "", "[5 0 R]", &[field]));
     assert_eq!(spans.len(), expected.len());
     for (span, [low, high]) in spans.iter().zip(expected) {
@@ -129,8 +141,9 @@ fn a_high_field_and_the_text_of_the_page(#[case] show: &str, #[case] expected: &
 #[case::password("/FT /Tx /Ff 8192 /V (secret)", &[("\u{FFFD}", false)])]
 #[case::password_of_no_kind("/Ff 8192 /V (secret)", &[("\u{FFFD}", false)])]
 #[case::grandparent("/Parent 8 0 R", &[("72.50", true)])]
+#[case::null_on_the_way("/V null /Parent 8 0 R", &[("72.50", true)])]
 fn a_field_inherits(#[case] parent: &str, #[case] expected: &[(&str, bool)]) {
-    let kid = annotation("/Subtype /Widget /Parent 7 0 R");
+    let kid = annotation("/Subtype /Widget /V null /Parent 7 0 R");
     let above = "<< /FT /Tx /V (72.50) >>".to_string();
     let objects = ["null".to_string(), format!("<< {parent} >>"), above];
     assert_eq!(read(&found(&page_of(&kid, &objects))), expected);
@@ -157,6 +170,8 @@ const OPTIONS: &str = "/Opt [[(de) (Germany)] [(fr) (France)] (Spain)]";
 #[rstest]
 #[case::menu(1 << 17, "/V (de)", appearance("Germany"), &[("Germany", true)])]
 #[case::menu_without_an_appearance(1 << 17, "/V (de)", "null".to_string(), &[("Germany", true)])]
+#[case::name_in_another_encoding(1 << 17, "/V <FEFF00640065>", "null".to_string(), &[("Germany", true)])]
+#[case::list_with_a_broken_appearance(0, "", "(x)".to_string(), &[("\u{FFFD}", false)])]
 #[case::menu_with_another_text(1 << 17, "/V (fr)", appearance("Germany"), &[("Germany", false)])]
 #[case::list(0, "/V (fr)", appearance("Germany France Spain"), &[("France", true)])]
 #[case::two_of_a_list(0, "/V [(de) (Spain)]", appearance("Germany France Spain"), &[("Germany", true), ("Spain", true)])]
@@ -287,6 +302,6 @@ fn an_appearance_uses_the_fonts_of_the_form() {
 fn a_form_that_the_viewer_builds_is_marked() {
     let page = format!("/MediaBox [0 0 595 842] /Resources << /Font << /F1 {HELVETICA} >> >>");
     let content = "BT /F1 10 Tf 72 780 Td (Invoice of Acme Corp) Tj ET";
-    let bytes = pdf_fixture::pdf_with_catalog("/NeedsRendering true", &page, content, &[]);
+    let bytes = crate::pdf_fixture::pdf_with_catalog("/NeedsRendering true", &page, content, &[]);
     assert_eq!(read(&found(&bytes)), [("\u{FFFD}", false)]);
 }

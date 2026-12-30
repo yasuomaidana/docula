@@ -6,6 +6,7 @@ use super::super::text::Run;
 use super::appearance::{Appearance, normal};
 use super::evidence::{Drawing, Evidence, Note, UNREAD, has_text, letters};
 use super::place::Place;
+use super::strings::{BYTE_COST, decode};
 use super::{Annotation, Shared};
 use lopdf::{Dictionary, Document, Object};
 
@@ -14,6 +15,9 @@ const MULTILINE: i64 = 1 << 12;
 const PASSWORD: i64 = 1 << 13;
 const PUSH_BUTTON: i64 = 1 << 16;
 const COMBO: i64 = 1 << 17;
+
+/// So many bytes can be searched for the work of one unit.
+const BYTES_SEARCHED_PER_UNIT: usize = 64;
 
 /// How a check box or radio button is given that is on, and one that is off.
 const ON: &str = "\u{2612}";
@@ -124,14 +128,17 @@ impl<'a> PageReader<'_, 'a> {
         let Some(text) = stated.filter(|text| has_text(text)) else {
             // `/I` holds the places of the chosen options.
             let places = field.attribute(doc, b"I").and_then(|i| i.as_array().ok());
-            let is_unread = places.is_some_and(|places| !places.is_empty());
+            let is_unread = places.is_some_and(|places| !places.is_empty())
+                || drawing.is_some_and(|drawing| !drawing.is_complete);
             let unread = is_unread.then(|| Note::unread(annotation.place).undrawn());
             return unread.into_iter().collect();
         };
         let is_shown = drawing.is_none_or(|drawing| {
             let shown = letters(drawing.runs.iter().map(|run| run.text.as_str()));
             let is_blank = shown.is_empty() && shared.is_redrawn;
-            is_blank || text.lines().all(|line| shown.contains(&letters([line])))
+            let work = text.lines().count().saturating_mul(shown.len()) / BYTES_SEARCHED_PER_UNIT;
+            is_blank
+                || self.can_do(work) && text.lines().all(|line| shown.contains(&letters([line])))
         });
         let notes = evidence(Some(text)).compare(None).into_iter();
         notes.map(|note| note.in_doubt(!is_shown)).collect()
@@ -144,15 +151,21 @@ impl<'a> PageReader<'_, 'a> {
         let chosen = chosen.as_array().map_or(single, Vec::as_slice);
         let mut lines = Vec::new();
         for name in chosen {
-            if !self.can_do(options.len()) {
+            let doc = self.known.doc;
+            // The name can be written in another encoding than the option.
+            let names = options.iter().filter_map(|option| option_name(doc, option));
+            let length = names.clone().map(|(name, _)| 1 + BYTE_COST * name.len());
+            if !self.can_do(options.len() + length.sum::<usize>()) {
                 return Some(UNREAD.to_string());
             }
-            let doc = self.known.doc;
             let name = doc.dereference(name).map_or(name, |(_, name)| name);
-            let text = options.iter().find_map(|option| {
-                let option = doc.dereference(option).ok()?.1.as_array().ok()?;
-                let is_it = option.first()?.as_str().ok()? == name.as_str().ok()?;
-                option.get(1).filter(|_| is_it)
+            let chosen = name.as_str().ok().map(decode);
+            let text = names.clone().find_map(|(name, text)| {
+                text.filter(|_| {
+                    chosen
+                        .as_ref()
+                        .is_some_and(|chosen| *chosen == decode(name))
+                })
             });
             lines.extend(self.stated_text(text.unwrap_or(name)));
         }
@@ -191,6 +204,15 @@ impl<'a> PageReader<'_, 'a> {
             .chain(label.map(Note::shown))
             .collect()
     }
+}
+
+/// The name of an option that has one beside its text, and the text.
+fn option_name<'d>(
+    doc: &'d Document,
+    option: &'d Object,
+) -> Option<(&'d [u8], Option<&'d Object>)> {
+    let option = doc.dereference(option).ok()?.1.as_array().ok()?;
+    Some((option.first()?.as_str().ok()?, option.get(1)))
 }
 
 struct BoxState {

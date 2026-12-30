@@ -18,7 +18,7 @@ const IBAN: &str = "ES9121000418450200051332";
 
 /// The public functions that extract data from a document.
 #[derive(Clone, Copy, Debug)]
-enum Entry {
+pub(super) enum Entry {
     Process,
     ProcessDocument,
     Buffer,
@@ -27,7 +27,7 @@ enum Entry {
 }
 
 impl Entry {
-    async fn run(
+    pub(super) async fn run(
         self,
         pipeline: &DoculaPipeline,
         source: &DocumentSource,
@@ -77,7 +77,7 @@ fn digital_pdf(pages: &[Page]) -> DocumentSource {
 }
 
 /// The reasons for review; a result must not look trustworthy when it has some.
-fn reasons(result: &ExtractionResult<Doc>) -> String {
+pub(super) fn reasons(result: &ExtractionResult<Doc>) -> String {
     assert!(result.routed_to_triage, "passed: {result:?}");
     result.triage_reasons.join("\n")
 }
