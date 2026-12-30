@@ -16,6 +16,11 @@ const ODD_FONT: &str =
     "21\u{FFFD}",
     &["Check \"21\u{FFFD}\" on line \"21\u{FFFD}\": the file has text there that could not be read"]
 )]
+#[case::amount_in_two_parts(
+    "(1,) Tj 13.6 0 Td (160.00) Tj",
+    "1, 160.00",
+    &["Low OCR confidence on line \"1, 160.00\": \"1,\" read at 0.00, required 0.85"]
+)]
 #[tokio::test]
 async fn text_is_read_or_goes_to_review(
     #[case] show: &str,

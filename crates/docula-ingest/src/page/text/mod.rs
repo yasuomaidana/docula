@@ -4,6 +4,7 @@
 
 mod run;
 mod spacing;
+mod torn;
 
 use super::font::Font;
 use super::geometry::{Matrix, Rect};
@@ -13,7 +14,7 @@ use spacing::{End, Joint, Spacing, Start, WORD_GAP};
 use std::rc::Rc;
 
 pub(crate) use run::Run;
-pub(super) use run::join_touching;
+pub(super) use run::{is_blank, join_touching};
 
 /// Text of this rendering mode is neither filled nor stroked.
 const INVISIBLE: f32 = 3.0;
@@ -291,6 +292,9 @@ impl TextCursor {
             if spacing.joint == Joint::Apart || run.is_visible != is_visible {
                 self.finish_run();
             } else if spacing.joint == Joint::Blank {
+                if let Some(gap) = spacing.gap {
+                    run.made_blanks.push((run.text.len(), gap));
+                }
                 let made = if blanks.is_empty() { " " } else { &blanks };
                 run.text.push_str(made);
             }
