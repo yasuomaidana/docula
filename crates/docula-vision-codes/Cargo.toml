@@ -14,6 +14,7 @@ categories = ["multimedia::images"]
 docula-core = { workspace = true }
 image = { version = "0.25", default-features = false }
 rxing = { version = "0.9.3", default-features = false, features = ["client_support", "encoding_rs", "decoders", "multi_barcode_readers", "full_barcode_format_support"] }
+percent-encoding = "2.3"
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

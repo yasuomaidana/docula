@@ -1733,6 +1733,7 @@ version = "0.1.0"
 dependencies = [
  "docula-core",
  "image",
+ "percent-encoding",
  "rstest",
  "rxing",
  "serde",
