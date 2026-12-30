@@ -21,8 +21,8 @@ flowchart TD
     end
 
     subgraph StrategyA["Strategy A: Visual Stitching (Pixel-Level via oxipix)"]
-        FAST["FAST / ORB Keypoint Detection (oxipix)"]
-        RANSAC["Affine Homography & Vertical Overlap Estimation (oxipix)"]
+        ORB["ORB Features (oxipix)"]
+        ALIGN["Place of Each Photo, Corrected Block by Block (oxipix)"]
         SeamBlend["Seam Blending & Vertical Mosaic Stitch (oxipix)"]
     end
 
@@ -41,11 +41,12 @@ flowchart TD
         LLMExtract["Step 2: Typed Struct Extraction (candle / tract)"]
     end
 
-    Img1 & Img2 & Img3 --> FAST
-    FAST --> RANSAC --> SeamBlend
+    Img1 & Img2 & Img3 --> ORB
+    ORB --> ALIGN --> SeamBlend
     SeamBlend -->|Successful Mosaic| PPOCR --> Step2Ready
     
-    RANSAC -->|Low Visual Overlap / High Distortion Fallback| IndepOCR["Independent Per-Image OCR"]
+    ALIGN -->|Photos that do not fit together| Refused["Error AlignmentFailed"]
+    Img1 & Img2 & Img3 -->|On request| IndepOCR["Independent Per-Image OCR"]
     IndepOCR --> NGram --> Levenshtein --> BoundaryMerge --> DeduplicatedDoc --> LLMExtract
 ```
 
@@ -68,7 +69,7 @@ flowchart TD
 
 `DocumentReconstructor` (`docula-composer`) joins overlapping pictures of one document with `oxipix::mosaic` before OCR:
 
-- **Photos taken by hand** (`StitchMode::PlanarHomography`): `stitch_panorama` proposes a place for each photo from ORB features, corrects it block by block, and compares the pictures there. The photos may be turned, lean and be unevenly lit. They work from about 2 megapixels on, so also as messenger apps send them. Let neighbouring photos share at least a quarter of their height. Photos that do not belong together are refused with `ComposerError::AlignmentFailed`, never joined by force. Limit: rows that are printed exactly alike can be mistaken for one another.
+- **Photos taken by hand** (`StitchMode::PlanarHomography`): `stitch_panorama` proposes a place for each photo from ORB features, corrects it block by block, and compares the pictures there. The photos may be turned, lean and be unevenly lit. They work from about 2 megapixels on, so also as messenger apps send them. Let neighbouring photos share at least a quarter of their height. Photos that do not fit together are refused with `ComposerError::AlignmentFailed`. Limits: rows that are printed exactly alike can be mistaken for one another. Two documents that differ in one digit can be joined, and a whole amount that differs is sometimes missed. With faded print and noise, two receipts of one shop can be joined although the goods differ. Very noisy or smoothed photos are often refused, mostly below 7.7 megapixels. Exact cuts of one picture can be refused too; `StitchMode::VerticalStrip` is the mode for them.
 - **Straight strips**, such as scans and screenshots (`VerticalStrip`, `HorizontalStrip`, `Auto`): the overlap with the smallest difference wins, and the seam is blended. These modes always join, also pictures that do not belong together.
 
 ---

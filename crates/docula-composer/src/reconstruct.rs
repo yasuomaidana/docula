@@ -15,8 +15,8 @@ pub enum StitchMode {
     #[default]
     VerticalStrip,
     HorizontalStrip,
-    /// Photos taken by hand: turned, leaning and unevenly lit. Photos that do not belong together are refused with
-    /// [`ComposerError::AlignmentFailed`]; the other modes always join.
+    /// Photos taken by hand: turned, leaning and unevenly lit. Photos that do not fit together are refused with
+    /// [`ComposerError::AlignmentFailed`] (limits in docs/10); the other modes always join.
     PlanarHomography,
     Auto,
 }
