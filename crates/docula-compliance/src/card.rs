@@ -1,60 +1,22 @@
-//! Which of the numbers that look like a card number are censored for sure, in doubt, or not at all.
+//! Which of the numbers that look like a card number are in doubt, and which digits could be the first part of one.
 //!
-//! A leaked card number is far worse than a censored article number. So only one kind of number is not censored: a
-//! sure article number in front of its article, see [`is_article`].
+//! A leaked card number is far worse than a censored article number. What is not censored at all is in `article`.
 
+use crate::article::{is_price, names_a_card};
 use regex::Regex;
-use std::ops::{Range, RangeInclusive};
+use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 
 const CARD_LENGTHS: RangeInclusive<usize> = 13..=19;
 
-/// The number and the word behind it, in a line that begins with thirteen digits.
-static ARTICLE_LINE: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^\s*([0-9]{13})\s+\p{Alphabetic}{3}"));
+/// The first part of a card number of up to 19 digits, when the last 13 stand somewhere else. One or two digits are a
+/// quantity.
+const FIRST_PART: RangeInclusive<usize> = 3..=6;
 
-/// Words and dates that stand beside the number of a card.
-static BESIDE_CARDS: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r"(?ix) card | kart | carte | tarjeta | cr[eé]dit | d[eé]bit | visa | master | maestro | amex | american
-        | discover | diners | unionpay | \b(?:jcb|pan|cvv|cvc|exp|ec|vto|vence|valid|auth|aut)\b
-        | \b[0-9]{2}\s?/\s?[0-9]{2}\b",
-    )
+/// A date or a time.
+static DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[0-9]{1,4}[./:-][0-9]{2}(?:[./:-][0-9]{2,4})?$").expect("static regex is valid")
 });
-
-/// The first digits of payment cards.
-static CARD_PREFIX: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?:[3-6]|2[2-7])"));
-
-/// An amount with cents at the end of a line, perhaps with a tax letter or a currency behind it.
-static PRICE_AT_END: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"[0-9][.,][0-9]{2}\s*(?:[A-Z]{1,3}|\p{Currency_Symbol})?\s*$"));
-
-/// Three to six digits at the end of a text that are not the end of an amount, a date or a time.
-static DIGITS_AT_END: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?:^|[^0-9.,/:])(?:[0-9][ -]*){3,6}$"));
-
-fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("static regex is valid")
-}
-
-/// Whether the number at `found` in `text` is surely an article number (EAN-13) and no card number. All of this must
-/// hold:
-/// - it is one group of 13 digits at the start of the text, and a word follows it directly;
-/// - its check digit is that of an EAN-13, and it fails the check of card numbers;
-/// - nothing beside it speaks of a card, such as `VISA` or `12/27`;
-/// - when it begins like a card number (22 to 27, or 3 to 6), the line ends with a price.
-pub(crate) fn is_article(text: &str, found: &Range<usize>) -> bool {
-    let line = ARTICLE_LINE.captures(text);
-    let Some(number) = line.and_then(|line| line.get(1)) else {
-        return false;
-    };
-    let digits = number.as_str();
-    number.range() == *found
-        && is_ean(digits)
-        && !passes_luhn(digits)
-        && !BESIDE_CARDS.is_match(text)
-        && (!CARD_PREFIX.is_match(digits) || PRICE_AT_END.is_match(text))
-}
 
 /// Whether the text that begins with a number holds a sure card number there: some of its first groups have together
 /// the length of a card number and pass its check. A number that begins with an EAN-13 is never sure.
@@ -73,20 +35,45 @@ pub(crate) fn is_sure_card(text: &str) -> bool {
             }))
 }
 
-/// Whether the text ends with digits that could be the first part of a card number cut in two.
+/// Whether what follows this text can be the rest of a card number: the text names a kind of card, or ends with digits
+/// that could be the first part. Signs and the name of a card may stand behind them.
 pub(crate) fn may_begin_a_card(text: &str) -> bool {
-    DIGITS_AT_END.is_match(text.trim_end())
+    names_a_card(text) || ends_with_first_part(text)
+}
+
+fn ends_with_first_part(text: &str) -> bool {
+    let mut digits = 0;
+    for word in text.split_whitespace().rev() {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        if is_price(word) || DATE.is_match(word) {
+            return false;
+        }
+        let groups = word.rsplit(|c: char| !c.is_alphanumeric());
+        for group in groups.filter(|group| !group.is_empty()) {
+            let at_end = group.chars().rev().take_while(char::is_ascii_digit).count();
+            digits += at_end;
+            if FIRST_PART.contains(&digits) {
+                return true;
+            }
+            if at_end < group.len() {
+                return false;
+            }
+        }
+    }
+    false
 }
 
 /// The check digit of card numbers: counted from the end, every second digit is doubled.
-fn passes_luhn(digits: &str) -> bool {
+pub(crate) fn passes_luhn(digits: &str) -> bool {
     let doubled = |d: u32| if d > 4 { 2 * d - 9 } else { 2 * d };
     weighted_sum(digits, doubled).is_multiple_of(10)
 }
 
-/// The check digit of EAN-13: counted from the end, every second digit counts three times.
-fn is_ean(digits: &str) -> bool {
-    digits.len() == 13 && weighted_sum(digits, |d| 3 * d).is_multiple_of(10)
+/// 13 digits with the check digit of EAN-13: counted from the end, every second digit counts three times.
+pub(crate) fn is_ean(text: &str) -> bool {
+    text.len() == 13
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && weighted_sum(text, |d| 3 * d).is_multiple_of(10)
 }
 
 fn weighted_sum(digits: &str, weigh: impl Fn(u32) -> u32) -> u32 {

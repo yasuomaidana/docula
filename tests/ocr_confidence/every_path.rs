@@ -251,7 +251,8 @@ const MAY_BE_ANOTHER: &str = "1 censored line looks like a card number, but may 
 #[case::card_and_name(&["4111 1111 1111 1111 JOHN SMITH"], "", &[OTHER_TEXT])]
 #[case::article_number_alone(&[" 7501055300075 "], "", &[MAY_BE_ANOTHER])]
 #[case::misread_card(&["4111 1111 1111 1112"], "", &[MAY_BE_ANOTHER])]
-#[case::passes_both_checks(&["7501000000067 COCA COLA 37.00"], "", &[OTHER_TEXT, MAY_BE_ANOTHER])]
+#[case::article_with_a_quantity(&["7501000000067 2 COCA COLA 74.00"], "COLA", &[])]
+#[case::passes_both_checks(&["4006381000093 COCA COLA 37.00"], "", &[OTHER_TEXT, MAY_BE_ANOTHER])]
 #[case::two_of_them(
     &["COCA COLA 7501055300075 37.00", "PAN 7501000111206"],
     "",

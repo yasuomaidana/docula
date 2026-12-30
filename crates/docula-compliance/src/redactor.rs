@@ -86,7 +86,7 @@ impl ComplianceRedactor {
     /// Whether [`ComplianceRedactor::auto_censor`] removes this span from a page with these spans.
     ///
     /// That is so when it [`censors`](Self::censors) the text. It is also so for an article number when a span in front
-    /// of it ends with a few digits: together they could be a card number that was cut in two.
+    /// of it names a kind of card or ends with a few digits: together they could be a card number that was cut in two.
     #[must_use]
     pub fn censors_span(&self, span: &SpatialSpan, page: &[SpatialSpan]) -> bool {
         self.censors(&span.text)
@@ -98,7 +98,7 @@ impl ComplianceRedactor {
 
     /// Whether a pattern would match if the text were not an article number.
     fn spares_article(&self, text: &str) -> bool {
-        self.censoring().any(|p| p.regex.is_match(text.trim()))
+        self.censoring().any(|p| p.regex().is_match(text.trim()))
     }
 
     /// Whether a censored number in this text may be something else than its pattern looks for, see
@@ -121,7 +121,7 @@ impl ComplianceRedactor {
 
     fn censoring(&self) -> impl Iterator<Item = &CensorPattern> {
         let patterns = self.patterns.iter();
-        patterns.filter(|p| p.action == ActionDirective::Censor)
+        patterns.filter(|p| p.action() == ActionDirective::Censor)
     }
 
     /// Evaluates text spans against all registered regex patterns, blacking out matching regions
@@ -155,7 +155,7 @@ impl ComplianceRedactor {
     }
 }
 
-/// Whether `other` stands on the row of `span` to its left, or on the row above.
+/// Whether `other` stands on the row of `span` to its left, or on the next rows above.
 fn stands_before(other: &SpatialSpan, span: &SpatialSpan) -> bool {
     let middle = |span: &SpatialSpan| f32::midpoint(span.bbox.top_left.y, span.bbox.bottom_right.y);
     let height = span.bbox.height();
@@ -165,6 +165,6 @@ fn stands_before(other: &SpatialSpan, span: &SpatialSpan) -> bool {
         && if above.abs() < height / 2.0 {
             is_left
         } else {
-            (0.0..2.0 * height).contains(&above)
+            (0.0..3.0 * height).contains(&above)
         }
 }
