@@ -1,5 +1,6 @@
 //! Pipeline stages and facade extensions.
 
+use super::reading::Unread;
 use super::{DoculaPipeline, DoculaPipelineError, ExtractionResult};
 use docula_composer::{
     DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter, ReconstructedDocument,
@@ -79,7 +80,8 @@ impl DoculaPipeline {
 
     /// **Scenario 1 Facade**: Reconstructs a large document from multiple camera shots,
     /// applies physical restoration, and extracts structured data `T`. Only the first page of each fragment is
-    /// used; a fragment with more pages sends the result to review.
+    /// used; a fragment with more pages sends the result to review, and so does one with values of form fields or notes
+    /// that a picture of the page does not show.
     ///
     /// # Errors
     /// Photos that `StitchMode::PlanarHomography` cannot join are an error that names the pair. No item for review is
@@ -96,13 +98,14 @@ impl DoculaPipeline {
             .first()
             .map(|s| s.infer_document_id())
             .unwrap_or_else(|| "reconstructed-doc".to_string());
-        let mut unread = Vec::new();
-        for (i, fragment) in fragments.iter().enumerate() {
-            let pages = self.unread_pages(fragment)?;
-            unread.extend(pages.into_iter().map(|page| match fragments.len() {
-                1 => page,
-                _ => format!("{page} of fragment {}", i + 1),
-            }));
+        let mut unread = Unread::default();
+        if let [only] = fragments {
+            unread = self.unread_beside_picture(only)?;
+        } else {
+            for (i, fragment) in fragments.iter().enumerate() {
+                let name = format!("fragment {}", i + 1);
+                unread.add(self.unread_beside_picture(fragment)?, &name);
+            }
         }
         // The router has refused what would fill the memory, so the fragments can be rendered.
         let merged = self.merge_document_source(fragments, config)?;
@@ -112,7 +115,8 @@ impl DoculaPipeline {
 
     /// **Scenario 2 Facade**: Ingests a single photo containing multiple smaller documents,
     /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`. Only the first page of
-    /// `source` is used; if it has more pages, every result goes to review.
+    /// `source` is used; if it has more pages, or values of form fields or notes that a picture of the page does not show,
+    /// every result goes to review.
     ///
     /// Regions are dropped by size and shape (see [`SegmentationConfig`]), and only the 32 largest are kept.
     /// [`BatchExtraction::dropped`] says how many were dropped and why. When text was seen that is in none of the documents,
@@ -129,8 +133,8 @@ impl DoculaPipeline {
     ///   text is on them. On light wood, stone, a patterned cloth or a sheet of paper they are often one document together
     ///   with it, without a reason. This is also so if each has a dark outline, because boxes printed on a form look the same.
     /// - A page with cards, such as a bill with two shaded fields side by side, looks like receipts on a table. When a line
-    ///   stands beside the cards, or the cards are level or equally wide, all is one document, and the results go to
-    ///   review because it may be several. Receipts laid out as evenly as that are one document too.
+    ///   stands beside the cards, or the cards are in a row, all is one document, and the results go to
+    ///   review because it may be several. Receipts in a row like that are one document too.
     /// - A receipt of dark paper or in the shade is a document too. If its edge cannot be seen, for example on dark wood, or
     ///   if a shadow cuts it in two, its text is reported and the results go to review. What has fewer than three lines of
     ///   legible text is not reported.
@@ -157,7 +161,7 @@ impl DoculaPipeline {
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
         // First, because it refuses what would fill the memory.
-        let unread = self.unread_pages(source)?;
+        let unread = self.unread_beside_picture(source)?;
         let Segmentation { documents, dropped } =
             self.segment_multi_document_source(source, config)?;
         let mut results = Vec::with_capacity(documents.len());

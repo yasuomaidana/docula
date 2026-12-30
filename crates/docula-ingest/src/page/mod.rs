@@ -1,9 +1,11 @@
-//! Reads what a page draws: its content stream and the form XObjects it names.
+//! Reads what a page draws: its content stream and the form XObjects it names, and the annotations and form fields on
+//! top of it.
 //!
 //! Nothing is left out in silence. A code without a known character, or an operand that is no text, becomes U+FFFD in
 //! its run; content that cannot be followed to its end, or only with more work than a file may ask for, makes the page
 //! incomplete. Only what nobody sees is left out: text beside the page and in layers that are off.
 
+mod annotation;
 mod budget;
 mod font;
 mod geometry;
@@ -13,7 +15,7 @@ mod lookup;
 mod reader;
 mod text;
 
-use geometry::{Rect, covered_share};
+use geometry::{Matrix, Rect, covered_share};
 use lookup::Ancestry;
 use lopdf::{Dictionary, Object, ObjectId};
 use reader::PageReader;
@@ -32,6 +34,12 @@ pub(crate) struct PageContent {
     pub runs: Vec<Run>,
     pictures: Vec<Picture>,
     pub has_inline_picture: bool,
+    /// Whether the page draws lines or areas, which can have the shape of letters.
+    has_shapes: bool,
+    /// The text of annotations and form fields, which lie on top of the page.
+    pub annotations: Vec<Run>,
+    /// What of it is not in the appearances, and so not in a picture of the page.
+    pub undrawn: Vec<Run>,
 }
 
 #[derive(Debug)]
@@ -48,11 +56,31 @@ impl PageContent {
     pub fn picture_share(&self) -> f32 {
         covered_share(self.pictures.iter().map(|picture| picture.area))
     }
+
+    fn has_picture(&self) -> bool {
+        self.has_inline_picture || !self.pictures.is_empty()
+    }
+
+    /// The text that shows whether the page is a digital one. That of the annotations says nothing about a page that
+    /// has other content, such as the scan of a form with fields on it.
+    pub fn deciding_runs(&self) -> impl Iterator<Item = &Run> {
+        let is_empty = !self.has_shapes && !self.has_picture();
+        self.runs
+            .iter()
+            .chain(self.annotations.iter().filter(move |_| is_empty))
+    }
 }
 
 impl<'a> PdfReader<'a> {
+    /// What the page draws itself.
     pub fn read_page(&mut self, page_id: ObjectId) -> PageContent {
         PageReader::read(self, page_id)
+    }
+
+    /// Adds the annotations. Which text of the page is hidden has to be known by then, because a value that only hidden
+    /// text repeats must not be left out.
+    pub fn read_annotations(&mut self, page_id: ObjectId, content: &mut PageContent) {
+        PageReader::new(self).read_annotations(page_id, content);
     }
 
     /// Marks text as not visible that an opaque picture was painted over. If there are too many of both to compare,

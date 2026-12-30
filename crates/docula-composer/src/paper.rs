@@ -27,6 +27,8 @@ pub(crate) struct Paper {
     pub corners: Corners,
     /// The sheet alone. Text can go on beside it, when it is a card on a page.
     pub sheet: Corners,
+    /// How far the lines of text on it go down to the right, for each pixel.
+    pub slope: f64,
     /// The share of its box that it fills.
     pub fill: f64,
     /// Darker than what is around it.
@@ -61,6 +63,7 @@ impl Paper {
         Some(Self {
             corners: place(found.corners),
             sheet: place(found.sheet),
+            slope: block.slope(),
             ..found
         })
     }
@@ -126,6 +129,7 @@ impl Window {
         (steps.len() >= MIN_SIDES).then_some(Paper {
             corners: whole,
             sheet: corners,
+            slope: 0.0,
             fill,
             is_darker: 2 * brighter > steps.len(),
         })

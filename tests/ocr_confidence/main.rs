@@ -5,6 +5,7 @@ mod batch;
 #[path = "../common/mod.rs"]
 mod common;
 mod every_path;
+mod form_fields;
 #[path = "../common/pdf.rs"]
 mod pdf;
 #[path = "../../crates/docula-ingest/tests/common/pdf_fixture.rs"]

@@ -64,6 +64,17 @@ pub(crate) struct Block {
     pub is_dark_on_bright: bool,
 }
 
+impl Block {
+    /// How far its lines go down to the right, for each pixel. 0 when it lies on its side.
+    pub fn slope(&self) -> f64 {
+        let is_upright = |line: &&Line| width(line.corners) > height(line.corners);
+        let lines = self.lines.iter().filter(is_upright);
+        let mut slopes: Vec<_> = lines.map(|line| line.slope).collect();
+        slopes.sort_by(f64::total_cmp);
+        slopes.get(slopes.len() / 2).copied().unwrap_or_default()
+    }
+}
+
 /// A reduced photo.
 pub(crate) struct Photo {
     pub luma: GrayImage,
@@ -161,6 +172,7 @@ fn letters(picture: &GrayImage) -> Vec<Corners> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Line {
     pub corners: Corners,
+    slope: f64,
     shapes: Shapes,
 }
 
@@ -169,6 +181,16 @@ impl Line {
     pub fn is_clear(&self) -> bool {
         self.shapes.are_surely_letters() && self.shapes.level + 1 >= self.shapes.following
     }
+}
+
+fn middle(of: Corners) -> (f64, f64) {
+    (f64::from(of.0 + of.2) / 2.0, f64::from(of.1 + of.3) / 2.0)
+}
+
+/// From the first to the last of these letters.
+fn slope(line: &[Corners]) -> f64 {
+    let (first, last) = (middle(line[0]), middle(line[line.len() - 1]));
+    (last.1 - first.1) / (last.0 - first.0).max(1.0)
 }
 
 /// What stands in a line or block, to tell text from the grain of wood, stone and cloth.
@@ -190,9 +212,7 @@ struct Shapes {
 impl Shapes {
     /// The shapes of a line from left to right. The line may go up or down by up to `MAX_SLOPE`.
     fn of(line: &[Corners]) -> Self {
-        let middle = |of: Corners| (f64::from(of.0 + of.2) / 2.0, f64::from(of.1 + of.3) / 2.0);
-        let (first, last) = (middle(line[0]), middle(line[line.len() - 1]));
-        let slope = (last.1 - first.1) / (last.0 - first.0).max(1.0);
+        let slope = slope(line);
         let mut shapes = Self {
             count: line.len() as u32,
             height: line.iter().map(|&letter| height(letter)).sum(),
@@ -305,6 +325,7 @@ fn lines(letters: &[Corners]) -> Vec<Line> {
     lines.retain(|line| line.iter().map(weight).sum::<u32>() >= MIN_LETTERS);
     let line = |letters: &Vec<Corners>| Line {
         corners: letters.iter().copied().fold(letters[0], joined),
+        slope: slope(letters),
         shapes: Shapes::of(letters),
     };
     lines.iter().map(line).collect()

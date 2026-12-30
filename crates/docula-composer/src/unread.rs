@@ -14,8 +14,12 @@ const MIN_SHARE_TO_DOUBT: f64 = 0.5;
 /// A sheet that covers more of a document is this document.
 const MAX_SHARE_OF_DOCUMENT: f64 = 0.7;
 
-/// Two cards of a page differ by at most this share of their size, in width or in the place of the upper edge.
+/// The upper edges of two cards of a page are off by at most this share of their height, and by this much more for each
+/// pixel between them, which is how well the slope of the page is known.
 const MAX_CARD_OFFSET: f64 = 0.02;
+const MAX_SLOPE_ERROR: f64 = 0.01;
+/// A page is turned by at most this, about 5 degrees.
+const MAX_PAGE_SLOPE: f64 = 0.08;
 
 /// What is left after [`complete`].
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -46,18 +50,34 @@ fn overlap(a: Corners, b: Corners) -> f64 {
     f64::from(columns) * f64::from(shared((a.1, a.3), (b.1, b.3)))
 }
 
-/// Whether each of these sheets is level with another one, or equally wide. The cards of a page are, also when it is
-/// turned, and receipts on a table seldom.
-fn are_laid_out(papers: &[Paper]) -> bool {
-    let is_near =
-        |a: u32, b: u32, of: u32| f64::from(a.abs_diff(b)) <= MAX_CARD_OFFSET * f64::from(of);
-    let is_like = |a: Corners, b: Corners| {
-        let is_level = is_near(a.1, b.1, height(a).min(height(b)));
-        a != b && (is_level || is_near(width(a), width(b), width(a)))
+/// Whether each of these sheets is in a row with another one: its upper edge goes on in that of the other, along the lines
+/// of text, or both are equally wide and level but for the slope of a turned page. The cards of a page are, and receipts
+/// on a table seldom.
+fn are_in_rows(papers: &[Paper]) -> bool {
+    // The highest corner of a turned sheet is the one that its lines go up to.
+    let top = |of: &Paper| {
+        let (left, top, right, _) = of.sheet;
+        (
+            f64::from(if of.slope < 0.0 { right } else { left }),
+            f64::from(top),
+        )
+    };
+    let is_beside = |a: &Paper, b: &Paper| {
+        let ((ax, ay), (bx, by)) = (top(a), top(b));
+        let slope = f64::midpoint(a.slope, b.slope);
+        let between = (bx - ax).abs();
+        let is_on_slope = (by - ay).abs() <= MAX_PAGE_SLOPE * between;
+        let (one, other) = (width(a.sheet), width(b.sheet));
+        let is_as_wide = f64::from(one.abs_diff(other)) <= MAX_CARD_OFFSET * f64::from(one);
+        let off = (by - ay - slope * (bx - ax)).abs();
+        let down = f64::from(height(a.sheet).min(height(b.sheet)));
+        let is_parallel = (a.slope - b.slope).abs() <= 2.0 * MAX_SLOPE_ERROR;
+        let goes_on = is_parallel && off <= MAX_CARD_OFFSET * down + MAX_SLOPE_ERROR * between;
+        a.sheet != b.sheet && (goes_on || is_on_slope && is_as_wide)
     };
     papers
         .iter()
-        .all(|paper| papers.iter().any(|other| is_like(paper.sheet, other.sheet)))
+        .all(|paper| papers.iter().any(|other| is_beside(paper, other)))
 }
 
 /// The different ones of these sheets, the largest first.
@@ -207,7 +227,7 @@ impl<'a> Texts<'a> {
             let is_on_sheet = papers.iter().any(|paper| holds(paper.sheet, line.corners));
             is_inside(line.corners) && !is_on_sheet
         });
-        let are_cards = are_laid_out(&papers) || beside.any(Line::is_clear);
+        let are_cards = are_in_rows(&papers) || beside.any(Line::is_clear);
         // The shaded parts of a document are darker than the paper around them.
         let is_shaded = papers.iter().all(|paper| paper.is_darker);
         if papers.len() < 2 || share < MIN_SHARE_TO_DOUBT {
