@@ -138,22 +138,22 @@ fn test_invoice_sepa_epc_adapter(#[from(blank_invoice)] base: InvoiceData) {
         version: "001".to_string(),
         character_set: "1".to_string(),
         identification: "SCT".to_string(),
-        bic: "TESTBIC".to_string(),
+        bic: Some("TESTBICX".to_string()),
         beneficiary_name: "Euro Widgets GmbH".to_string(),
         iban: "ES1234567890123456789012".to_string(),
         amount: Some(450.75),
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         purpose: None,
         remittance_reference: Some("RF18539007547034".to_string()),
         remittance_text: Some("Invoice 990".to_string()),
     };
 
-    invoice.apply_sepa_epc(&epc);
+    assert_eq!(invoice.apply_sepa_epc(&epc), []);
     assert_eq!(invoice.currency, "EUR");
     assert_eq!(invoice.total_amount, 450.75);
     let payment = invoice.payment_info.as_ref().unwrap();
     assert_eq!(payment.iban, Some("ES1234567890123456789012".to_string()));
-    assert_eq!(payment.bic, Some("TESTBIC".to_string()));
+    assert_eq!(payment.bic, Some("TESTBICX".to_string()));
     assert_eq!(payment.reference, Some("Invoice 990".to_string()));
     assert!(invoice.validate_integrity().is_ok());
 }
@@ -161,7 +161,7 @@ fn test_invoice_sepa_epc_adapter(#[from(blank_invoice)] base: InvoiceData) {
 #[cfg(feature = "vision-codes")]
 #[rstest]
 #[case::keeps_a_known_currency("USD", "USD")]
-#[case::falls_back_to_mxn("", "MXN")]
+#[case::leaves_an_unknown_currency_empty("", "")]
 fn test_invoice_sat_cfdi_adapter(
     #[from(blank_invoice)] base: InvoiceData,
     #[case] currency: &str,
@@ -182,10 +182,10 @@ fn test_invoice_sat_cfdi_adapter(
         rfc_issuer: "AAA010101AAA".to_string(),
         rfc_receiver: "BBB010101BBB".to_string(),
         total: 1160.0,
-        fe: "abc12345".to_string(),
+        fe: Some("abc12345".to_string()),
     };
 
-    invoice.apply_sat_cfdi(&cfdi);
+    assert_eq!(invoice.apply_sat_cfdi(&cfdi), []);
     assert_eq!(invoice.currency, expected_currency);
     assert_eq!(invoice.total_amount, 1160.0);
     assert_eq!(invoice.vendor_tax_id, Some("AAA010101AAA".to_string()));
@@ -193,7 +193,8 @@ fn test_invoice_sat_cfdi_adapter(
         invoice.invoice_number,
         Some("12345678-ABCD-1234-ABCD-1234567890AB".to_string())
     );
-    assert!(invoice.validate_integrity().is_ok());
+    // An invoice without a currency is not complete, so a person sees it.
+    assert_eq!(invoice.validate_integrity().is_ok(), !currency.is_empty());
 }
 
 #[cfg(feature = "vision-codes")]
@@ -219,7 +220,7 @@ fn test_invoice_swiss_qr_adapter(#[from(blank_invoice)] base: InvoiceData) {
         message: Some("Rechnung Oktober".to_string()),
     };
 
-    invoice.apply_swiss_qr(&swiss);
+    assert_eq!(invoice.apply_swiss_qr(&swiss), []);
     assert_eq!(invoice.currency, "CHF");
     assert_eq!(invoice.total_amount, 320.50);
     let payment = invoice.payment_info.as_ref().unwrap();

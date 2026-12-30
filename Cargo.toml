@@ -43,10 +43,9 @@ docula-vision-codes = { path = "crates/docula-vision-codes", version = "0.1.0" }
 
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
-# oxipix after v0.2.1, with `adaptive_threshold`, `resize_area`, an optional FFT and the Hough transform in chosen angle
-# steps (oxipix #101, #102, #119 and #120, together on the branch OXI-219-docula-pin, not released yet); crates pick their
-# own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
-oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "2ee24074fe87a73d26a5d131e7f21b989713c8ed", default-features = false }
+# The main branch of oxipix after v0.2.1. It gives way to the version on crates.io when oxipix 0.3.0 is out. Crates pick
+# their own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
+oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "a150fdd044d99551d049e8dfabfc9cae72423a2e", default-features = false }
 
 [package]
 name = "docula"
@@ -116,4 +115,7 @@ diesel-cte-ext = { git = "https://github.com/yasuomaidana/diesel-cte-ext", branc
 
 # The image kernels run over millions of pixels; without optimisation the tests on whole pages take minutes.
 [profile.dev.package.oxipix-imgproc]
+opt-level = 3
+
+[profile.dev.package.oxipix-mosaic]
 opt-level = 3

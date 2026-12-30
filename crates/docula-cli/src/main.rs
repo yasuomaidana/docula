@@ -116,8 +116,11 @@ fn handle_codes(input: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
             code.bounding_box.bottom_right.x,
             code.bounding_box.bottom_right.y
         );
-        if let Some(ref fin) = code.financial_payload {
-            println!("    Financial Payload: {fin:?}");
+        if let Some(payload) = &code.financial_payload {
+            println!("    Financial Payload: {payload:?}");
+        }
+        if let Some(refused) = &code.refused_payment {
+            println!("    Refused: {refused}");
         }
     }
     Ok(())

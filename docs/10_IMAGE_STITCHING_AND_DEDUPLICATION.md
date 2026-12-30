@@ -21,8 +21,8 @@ flowchart TD
     end
 
     subgraph StrategyA["Strategy A: Visual Stitching (Pixel-Level via oxipix)"]
-        FAST["FAST / ORB Keypoint Detection (oxipix)"]
-        RANSAC["Affine Homography & Vertical Overlap Estimation (oxipix)"]
+        ORB["ORB Features (oxipix)"]
+        ALIGN["Place of Each Photo, Corrected Block by Block (oxipix)"]
         SeamBlend["Seam Blending & Vertical Mosaic Stitch (oxipix)"]
     end
 
@@ -30,7 +30,7 @@ flowchart TD
         PPOCR["PP-OCRv6 Text Extraction"]
     end
 
-    subgraph StrategyB["Strategy B: Spatial Text Overlap Reconciliation (Token-Level)"]
+    subgraph StrategyB["Strategy B (planned, not built): Spatial Text Overlap Reconciliation (Token-Level)"]
         NGram["N-Gram Sliding Window Alignment"]
         Levenshtein["Fuzzy Levenshtein Edit Distance Matcher"]
         BoundaryMerge["Coordinate Space Unification & Duplicate Line Pruning"]
@@ -41,11 +41,12 @@ flowchart TD
         LLMExtract["Step 2: Typed Struct Extraction (candle / tract)"]
     end
 
-    Img1 & Img2 & Img3 --> FAST
-    FAST --> RANSAC --> SeamBlend
+    Img1 & Img2 & Img3 --> ORB
+    ORB --> ALIGN --> SeamBlend
     SeamBlend -->|Successful Mosaic| PPOCR --> Step2Ready
     
-    RANSAC -->|Low Visual Overlap / High Distortion Fallback| IndepOCR["Independent Per-Image OCR"]
+    ALIGN -->|Photos that do not fit together| Refused["Error AlignmentFailed"]
+    Img1 & Img2 & Img3 -.->|Planned, not built| IndepOCR["Independent Per-Image OCR"]
     IndepOCR --> NGram --> Levenshtein --> BoundaryMerge --> DeduplicatedDoc --> LLMExtract
 ```
 
@@ -55,7 +56,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 | :--- | :--- | :--- | :--- |
-| **`oxipix`** | `0.2.1` (git) | `oxipix::mosaic`: strip overlap detection, drift estimation, feathered stitching and panorama registration (FAST corners, BRIEF descriptors, RANSAC homographies). | **100% Pure Rust** |
+| **`oxipix`** | `0.2.1` (git) | `oxipix::mosaic`: strip overlap detection, drift estimation, feathered stitching and panorama registration (ORB features, block correlation, homographies). | **100% Pure Rust** |
 | **`imageproc`** | `^0.25` | Auxiliary pixel math and geometric coordinate manipulation. | **100% Pure Rust** |
 | **`strsim`** | `^0.11` | Pure-Rust fuzzy string matching (Levenshtein, Jaro-Winkler, Damerau-Levenshtein) for text overlap scoring. | **100% Pure Rust** |
 | **`rayon`** | `^1.10` | Parallel per-image OCR and pairwise string alignment across multi-image sets. | **100% Pure Rust** |
@@ -66,12 +67,10 @@ flowchart TD
 
 ### 3.1 Layer A: Visual Keypoint Stitching via `oxipix` (Pixel Level)
 
-When consecutive camera captures have sufficient visual overlap (>15%), `Docula` uses `oxipix` to stitch them into a single continuous vertical canvas before running OCR:
+`DocumentReconstructor` (`docula-composer`) joins overlapping pictures of one document with `oxipix::mosaic` before OCR:
 
-1. **Feature Extraction:** `oxipix`'s pure-Rust FAST/ORB corner detector extracts distinctive keypoints in the bottom $30\%$ of Image $N$ and the top $30\%$ of Image $N+1$.
-2. **Homography Estimation:** A pure-Rust RANSAC algorithm fits a vertical affine transformation matrix:
-   $$\begin{bmatrix} x' \\ y' \\ 1 \end{bmatrix} = \begin{bmatrix} 1 & 0 & t_x \\ 0 & 1 & t_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} x \\ y \\ 1 \end{bmatrix}$$
-3. **Linear Alpha Blending:** At the estimated seam boundary $y_{\text{seam}}$, an alpha ramp smoothly blends the pixel transitions, eliminating hard exposure edges and lighting differences between camera shots.
+- **Photos taken by hand** (`StitchMode::PlanarHomography`): `stitch_panorama` proposes a place for each photo from ORB features, corrects it block by block, and compares the pictures there. The photos may be turned, lean and be unevenly lit. They work from about 2 megapixels on, so also as messenger apps send them. Let neighbouring photos share at least a quarter of their height. Photos that do not fit together are refused with `ComposerError::AlignmentFailed`. Limits: rows that are printed exactly alike can be mistaken for one another. Two documents that differ in one digit can be joined, and a whole amount that differs is sometimes missed. With faded print and noise, two receipts of one shop can be joined although the goods differ. Very noisy or smoothed photos are often refused, mostly below 7.7 megapixels. Exact cuts of one picture can be refused too; `StitchMode::VerticalStrip` is the mode for them.
+- **Straight strips**, such as scans and screenshots (`VerticalStrip`, `HorizontalStrip`, `Auto`): the overlap with the smallest difference wins, and the seam is blended. These modes always join, also pictures that do not belong together.
 
 ---
 
