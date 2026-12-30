@@ -33,7 +33,11 @@ pub(super) enum Sizes {
     One,
     /// The parts of the line, each with digits of one size. Their edges are those of the digits, so that the gap
     /// between them is the printed one.
-    Several(Vec<Quad>),
+    Several {
+        parts: Vec<Quad>,
+        /// Two small digits stand right behind larger ones, as cents do.
+        has_small_cents: bool,
+    },
     /// They seem to have several, but where one ends cannot be told.
     Unclear,
 }
@@ -53,17 +57,25 @@ pub(super) fn measure(image: &RgbImage, quad: &Quad, glyphs: &[Glyph]) -> Sizes 
         return Sizes::Unclear;
     }
     let mut small: Vec<Range<usize>> = Vec::new();
+    let mut has_small_cents = false;
     for number in numbers {
         match small_part(&Number::of(&marks[number.clone()], glyphs)) {
             Change::None => {}
             Change::To(run) => small.push(number.start + run.start..number.start + run.end),
+            Change::Cents(run) => {
+                has_small_cents = true;
+                small.push(number.start + run.start..number.start + run.end);
+            }
             Change::Unclear => return Sizes::Unclear,
         }
     }
     if small.is_empty() {
         return Sizes::One;
     }
-    Sizes::Several(parts(&marks, &small, size, quad))
+    Sizes::Several {
+        parts: parts(&marks, &small, size, quad),
+        has_small_cents,
+    }
 }
 
 /// Whether a number was read behind this glyph, a currency.
@@ -114,6 +126,8 @@ enum Change {
     None,
     /// These digits are the smaller ones.
     To(Range<usize>),
+    /// These two digits are smaller and stand right behind the others.
+    Cents(Range<usize>),
     Unclear,
 }
 
@@ -164,6 +178,13 @@ struct Group {
     height: f32,
     bottom: f32,
     is_even: bool,
+}
+
+impl Group {
+    /// How much higher these digits end than the larger ones.
+    fn rise_over(&self, large: &Self) -> f32 {
+        (large.bottom - self.bottom) / large.height
+    }
 }
 
 impl<'a> Number<'a> {
@@ -250,7 +271,12 @@ impl<'a> Number<'a> {
         }
         // Two words that were read as one number.
         if self.gap(at) > WORD_GAP && small.height < SAME_SIZE * large.height {
-            return Some(Change::To(run));
+            let is_raised = !is_first && small.rise_over(&large) >= RAISED;
+            return Some(if is_raised && run.len() == 2 {
+                Change::Cents(run)
+            } else {
+                Change::To(run)
+            });
         }
         // Low ones in front are no cents, and they are common in fonts with old-style figures.
         if is_first || small.height > SMALL * large.height {
@@ -261,7 +287,7 @@ impl<'a> Number<'a> {
 
     /// Judges the smaller digits of `run` at the end of the number.
     fn change_behind(&self, run: Range<usize>, small: &Group, large: &Group) -> Option<Change> {
-        let rise = (large.bottom - small.bottom) / large.height;
+        let rise = small.rise_over(large);
         let is_raised = rise >= RAISED;
         let has_currency = self.has_currency();
         // A low digit behind a deep one looks raised in such a font: "750".
@@ -270,7 +296,11 @@ impl<'a> Number<'a> {
             return None;
         }
         if (is_raised || rise.abs() <= LEVEL) && self.is_slim(run.clone()) {
-            Some(Change::To(run))
+            Some(if run.len() == 2 {
+                Change::Cents(run)
+            } else {
+                Change::To(run)
+            })
         } else {
             (self.may_be_amount() && !self.has_cents()).then_some(Change::Unclear)
         }
@@ -423,7 +453,7 @@ mod tests {
     #[case::dark_on_bright(250)]
     #[case::bright_on_dark(5)]
     fn raised_digits_are_a_part_of_their_own(#[case] paper: u8) {
-        let Sizes::Several(parts) = sizes(&[ONE, RAISED[0], RAISED[1]], paper) else {
+        let Sizes::Several { parts, .. } = sizes(&[ONE, RAISED[0], RAISED[1]], paper) else {
             panic!("two sizes");
         };
         let [large, small] = parts[..] else {
@@ -446,7 +476,7 @@ mod tests {
     #[test]
     fn text_behind_the_small_digits_is_a_third_part() {
         let printed = [ONE, RAISED[0], RAISED[1], ("k", [120, 12, 20, 40])];
-        assert!(matches!(sizes(&printed, 250), Sizes::Several(parts) if parts.len() == 3));
+        assert!(matches!(sizes(&printed, 250), Sizes::Several { parts, .. } if parts.len() == 3));
     }
 
     #[rstest]
@@ -459,13 +489,15 @@ mod tests {
     #[case::two_words_far_apart(&[ONE, ("9", [80, 30, 14, 22]), ("9", [98, 30, 14, 22])], 2)]
     #[case::two_amounts(&[ONE, RAISED[0], ("-", [90, 30, 4, 4]), ("1", [110, 12, 12, 40]), ("5", [126, 12, 14, 22])], 4)]
     fn several_sizes(#[case] printed: &[Printed], #[case] parts: usize) {
-        assert!(matches!(sizes(printed, 250), Sizes::Several(found) if found.len() == parts));
+        assert!(
+            matches!(sizes(printed, 250), Sizes::Several { parts: found, .. } if found.len() == parts)
+        );
     }
 
     #[test]
     fn a_digit_that_was_not_read_counts() {
         let printed = [ONE, RAISED[0], ("", RAISED[1].1)];
-        assert!(matches!(sizes(&printed, 250), Sizes::Several(parts) if parts.len() == 2));
+        assert!(matches!(sizes(&printed, 250), Sizes::Several { parts, .. } if parts.len() == 2));
     }
 
     #[rstest]
@@ -525,11 +557,27 @@ mod tests {
         assert_eq!(found == Sizes::One, is_one, "{found:?}");
     }
 
+    #[rstest]
+    #[case::raised_cents(&[ONE, RAISED[0], RAISED[1]], true)]
+    #[case::quantity_and_price(&[("3", [30, 12, 26, 40]), ("4", [68, 24, 18, 28]), (".", [89, 46, 5, 5]), ("1", [97, 24, 10, 28]), ("0", [110, 24, 18, 28])], false)]
+    #[case::raised_cents_far_apart(&[ONE, ("9", [80, 12, 14, 22]), ("9", [98, 12, 14, 22])], true)]
+    #[case::two_words_far_apart(&[ONE, ("9", [80, 30, 14, 22]), ("9", [98, 30, 14, 22])], false)]
+    fn small_cents_are_told_from_a_smaller_number(
+        #[case] printed: &[Printed],
+        #[case] expected: bool,
+    ) {
+        let found = sizes(printed, 250);
+        assert!(
+            matches!(found, Sizes::Several { has_small_cents, .. } if has_small_cents == expected),
+            "{found:?}"
+        );
+    }
+
     /// A smaller price one blank behind a quantity, which was read as one number.
     #[test]
     fn the_gap_between_two_words_is_kept() {
         let price = [("5", [66, 22, 18, 30]), ("9", [88, 22, 18, 30])];
-        let Sizes::Several(parts) = sizes(&[ONE, price[0], price[1]], 250) else {
+        let Sizes::Several { parts, .. } = sizes(&[ONE, price[0], price[1]], 250) else {
             panic!("two words");
         };
         let gap = parts[1].0[0].0 - parts[0].0[1].0;
