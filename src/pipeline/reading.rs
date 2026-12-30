@@ -105,13 +105,19 @@ impl DoculaPipeline {
     ) -> Result<Reading, DoculaPipelineError> {
         let report = self.router.route_source(source)?;
         let unread = unread_pages(&report);
-        let Some(PageRoute::BornDigital {
-            text_layer,
-            is_searchable_scan,
-            ..
-        }) = report.routes.into_iter().next()
-        else {
-            return self.read_buffer(self.render_or_load_source(source)?, unread);
+        let (text_layer, is_searchable_scan) = match report.routes.into_iter().next() {
+            Some(PageRoute::BornDigital {
+                text_layer,
+                is_searchable_scan,
+                ..
+            }) => (text_layer, is_searchable_scan),
+            route => {
+                let mut reading = self.read_buffer(self.render_or_load_source(source)?, unread)?;
+                if let Some(PageRoute::NeedsOcr { undrawn_text, .. }) = route {
+                    reading.spans.extend(usable_spans(undrawn_text));
+                }
+                return Ok(reading);
+            }
         };
         let buffer = if source.is_pdf() {
             self.render_or_load_source(source)?
