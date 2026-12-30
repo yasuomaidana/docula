@@ -81,6 +81,13 @@ pub(super) fn find<'k>(
     };
     if is_held && !own.is_empty() && run.unread == 0 {
         let holders: Vec<_> = near.iter().map(|word| word.run).collect();
+        // Print beside the line to write on is not what somebody filled in, even if it is the same word.
+        let is_print = place
+            .estimate
+            .is_some_and(|(area, _)| has_word_beside_line(&words_in(&known, area)));
+        if is_print {
+            return Some(Held::Other);
+        }
         for holder in holders {
             known[holder].is_doubtful |= place.is_disputed;
         }
@@ -99,6 +106,13 @@ fn words_in<'k>(known: &'k [&mut Run], area: Rect) -> Vec<Word<'k>> {
         words.map(move |(text, area)| Word { run, text, area })
     });
     words.filter(|word| is_in(word.area)).collect()
+}
+
+/// Whether there is a line to write on, and a word that does not stand on one.
+fn has_word_beside_line(words: &[Word<'_>]) -> bool {
+    let (lines, words): (Vec<_>, Vec<_>) = words.iter().partition(|word| is_line(word.text));
+    let is_on_line = |word: &&Word| lines.iter().any(|line| line.area.is_under(word.area));
+    !lines.is_empty() && !words.iter().all(is_on_line)
 }
 
 /// Whether this is a line of dots or underscores to write on.

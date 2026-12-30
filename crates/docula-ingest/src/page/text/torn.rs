@@ -21,6 +21,9 @@ pub(super) fn may_go_on(before: &str, after: &str, gap: f32) -> bool {
     let number = &before[rest.len()..];
     let is_code = rest.ends_with(|c: char| c.is_alphabetic() || matches!(c, '-' | '/' | ':' | '#'));
     let next = &after[..after.len() - after.trim_start_matches(is_of_number).len()];
+    if is_day_and_month(number, next) && starts_with_year(&after[next.len()..]) {
+        return false;
+    }
     let next = next.trim_end_matches(is_separator); // The end of a sentence.
     if is_code || !next.starts_with(|c: char| c.is_ascii_digit()) {
         return false;
@@ -31,6 +34,22 @@ pub(super) fn may_go_on(before: &str, after: &str, gap: f32) -> bool {
     let with = |separator: char| is_number(&format!("{number}{separator}{next}"));
     let has_cents = cents(next).is_some();
     gap < GROUP_GAP && has_cents && (with(',') || with('.'))
+}
+
+/// "31." and "12." with a point behind each, as in "31. 12. 2026".
+fn is_day_and_month(day: &str, month: &str) -> bool {
+    let is_up_to = |text: &str, last: u32| {
+        let digits = text.strip_suffix('.').filter(|digits| is_digits(digits));
+        let number = digits.and_then(|digits| digits.parse().ok());
+        number.is_some_and(|number| (1..=last).contains(&number))
+    };
+    is_up_to(day, 31) && is_up_to(month, 12)
+}
+
+fn starts_with_year(text: &str) -> bool {
+    let text = text.trim_start();
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    digits == 4 && (text.starts_with("19") || text.starts_with("20"))
 }
 
 const fn is_separator(c: char) -> bool {
@@ -83,6 +102,13 @@ mod tests {
     #[case::time("14:35", "160.00", false)]
     #[case::two_whole_numbers("55", "160", false)]
     #[case::year("May 5,", "2026", false)]
+    #[case::date_with_points("Datum 31.", "12. 2026", false)]
+    #[case::date_with_points_in_a_sentence("31.", "12.  2026, Praha", false)]
+    #[case::day_and_month_without_a_year("31.", "12.", true)]
+    #[case::no_such_month("31.", "50. 2026", true)]
+    #[case::no_such_day("32.", "12. 2026", true)]
+    #[case::no_year_behind("31.", "12. 2126", true)]
+    #[case::longer_number_behind("31.", "12. 20261", true)]
     #[case::list("1.", "12.50", false)]
     #[case::one_decimal("12.", "5", false)]
     #[case::price_before("12.50", "160.00", false)]

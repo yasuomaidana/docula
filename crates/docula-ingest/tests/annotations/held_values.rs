@@ -64,6 +64,26 @@ fn a_flattened_value_without_an_appearance(
     assert_eq!(read(&spans), expected);
 }
 
+/// The number of a row is printed in front of a line, and the field reaches from the number into the line.
+#[rstest]
+#[case::printed_number("1 ____________________", "", &[("1 ____________________", true), ("1", false)])]
+#[case::written_on_the_line(
+    "1 ____________________",
+    "BT /F1 10 Tf 90 607 Td (1) Tj ET",
+    &[("1 ____________________", true), ("1", true), ("1", false)]
+)]
+#[case::only_on_the_line("______________________", "BT /F1 10 Tf 90 607 Td (1) Tj ET", &[("______________________", true), ("1", true)])]
+fn a_printed_number_in_front_of_the_line_is_not_the_value(
+    #[case] printed: &str,
+    #[case] written: &str,
+    #[case] expected: &[(&str, bool)],
+) {
+    let field = field("/V (1)").replace(RECT, "/Rect [70 600 150 620]");
+    let content = format!("{} {written}", line(printed));
+    let spans = found(&page_with("", &content, "[5 0 R]", &[field]));
+    assert_eq!(read(&spans), expected);
+}
+
 /// Two labels far apart in one piece of text say nothing about the field between them.
 #[test]
 fn a_field_between_two_labels_is_certain() {
@@ -97,6 +117,19 @@ fn a_value_that_only_hidden_text_repeats_is_reported(#[case] content: &str) {
 #[case::negative_currency("-5", "-$5.00", true)]
 #[case::two_groups("1234567.89", "1,234,567.89", true)]
 #[case::long("12345678901234567.25", "12,345,678,901,234,567.25", true)]
+#[case::thousands_only("1234", "1,234", true)]
+#[case::thousands_with_a_point("1234", "1.234", true)]
+#[case::three_decimals_below_one("0.125", "0,125", true)]
+#[case::three_decimals_and_groups("1234.567", "1,234.567", true)]
+#[case::same_text("1.234", "1.234", true)]
+#[case::three_decimals_or_thousands("1.234", "1,234", false)]
+#[case::three_decimals_or_thousands_with_a_comma("1,234", "1.234", false)]
+#[case::one_or_a_thousand("1", "1,000", false)]
+#[case::a_thousand_or_one("1000", "1", false)]
+#[case::a_thousand_with_a_comma_or_one("1,000", "1", false)]
+#[case::a_half_or_five_hundred("12.5", "12,500", false)]
+#[case::five_hundred_or_a_half("12500", "12.5", false)]
+#[case::negative_thousand("-1", "-$1.000", false)]
 #[case::other_digit("1234.5", "1,234.60", false)]
 #[case::ten_times("1234.5", "12,345.00", false)]
 #[case::rounded("1234.567", "1,234.57", false)]

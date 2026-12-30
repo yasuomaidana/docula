@@ -149,7 +149,9 @@ text and graphics state of the PDF:
   - Two parts with a gap between them that fit together as one number (DOCULA-69): up to 1.0 apart when the separator is
     printed at the gap ("12." and "50", "12" and ".50", "1," and "160.00"), and up to 0.4 apart when a group of thousands
     may follow ("1" and "160.00"). They stay two texts and are never joined, because columns can look the same. A quantity
-    one blank before a price with three digits ("2 100.00") is marked too, unless the blank is written in the file.
+    one blank before a price with three digits ("2 100.00") is marked too, unless the blank is written in the file. So programs
+    that make blanks by moving, such as TeX, get more reviews. Also marked is a position before a quantity of two digits
+    ("1." and "50"), but not a date with its year ("31. 12. 2026").
 - **What nobody sees is left out:** text beside the page (outside the crop box), and text and forms in a layer (optional content)
   that the default configuration of the document switches off. Layers with a visibility expression or a rule other than `AnyOn` are read.
 - **The work is limited** for the whole document, because a file of 2 KB can ask for hours of it: 4 million units and 16 for every byte
@@ -172,7 +174,8 @@ text and graphics state of the PDF:
 Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. A raised or lowered part of a number
 ("12" with small "50" above the line) is a span of its own and comes out as "12 50".
 A gap of 0.2 or more in any other place is read as the blank it looks like, without a mark: "11" and "60.00" are two numbers, "To"
-and "tal" two words, and a minus stands apart ("- 12.50"). In a font without widths the parts of a word are always apart.
+and "tal" two words, and a minus stands apart ("- 12.50"). So are a single decimal ("12." and "5"), three parts without a separator
+("1", "160" and "00"), and the parts of a number when other text on the line starts between them. In a font without widths the parts of a word are always apart.
 
 #### Annotations and form fields
 
@@ -196,8 +199,9 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
 
 **A number in another format** is the same: `1234.5` in the file and "1,234.50", "$1,234.50" or "1.234,50 EUR" on the page. What the
 page shows is read. The value has to be digits with at most one point; the shown text may have a minus, one currency, groups of
-three digits, one decimal mark and zeros at its end. The digits are compared as text, so a rounded number is different. Where "1,234" can be
-read in two ways, one of them has to fit. Percentages, dates and amounts in brackets go to a person.
+three digits, one decimal mark and zeros at its end. The digits are compared as text, so a rounded number is different. One separator with
+three digits behind it counts as thousands only: 1234 is "1,234" and "1.234", and 1.234 shown as "1,234" goes to a person. So do
+percentages, dates and amounts in brackets.
 
 - **The place of text that has no appearance** is an estimate. Each line gets the height of a line in the font size of `/DA`, or of 12 points,
   from the top of `/Rect`, or in the middle for a field of one line. A line that the viewer would wrap stays one span. So a high field does not
@@ -223,7 +227,8 @@ read in two ways, one of them has to fit. Percentages, dates and amounts in brac
   stand where the value stands, not when the same word is somewhere else in the printed line: "No" in the field of "Smoker Yes / No ____" is
   kept. The place of a value without an appearance is only an estimate, so the page has to hold the whole value, and nothing else but lines
   to write on, in the field. If it holds more than that, both are given and the value is in doubt; so is a value with other text at its place.
-  Hidden text of the page does not count.
+  So it is when the same word stands beside the line to write on, such as the number of a row in front of it. Hidden text of the page does
+  not count.
 - **What cannot be read is marked** with U+FFFD: a missing or damaged entry, an appearance that cannot be placed or followed, a
   font with a damaged `/ToUnicode` map, a value that is no text, 31 or more fields above the one on the page, and a form that only a viewer can build
   (`NeedsRendering`, dynamic XFA).
