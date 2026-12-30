@@ -157,7 +157,8 @@ Known limits:
   the same line are read as one number.
 - In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There most prices with
   raised cents go to a person. Plain prices with a printed separator do not, but rows with a whole number ("750 ml", "2500") do
-  more often: 40 of 189 drawn rows in Georgia, Georgia Bold and Hoefler Text, against 5 of 126 in other fonts.
+  more often: 40 of 189 drawn rows in Georgia, Georgia Bold and Hoefler Text, against 5 of 126 in six other fonts. Fonts with thin
+  strokes (Big Caslon, Bodoni, Didot, Athelas) are marked more often too.
 - Raised cents are more often marked than read when the print is blurred or small. Measured on drawn prices with raised cents of
   0.45 to 0.75 of the size. These pictures were not used to set the limits; other prices in the fonts of the last three rows were:
 
@@ -169,9 +170,13 @@ Known limits:
   | "€" behind | the same 9 | 135 | 71 | 64 | 0 |
 
   Five of the 8 wrong ones are 100 times the amount ("890" for 8,90), 4 of them in fonts with old-style figures. In the other
-  3 the cents or the whole price are missing. Compare the totals.
-- A quantity close to a smaller price can be read as one number on noisy print: "49.78" for 4 and 9.78. Of 105 such drawn rows
-  58 are right, 45 go to a person and 2 are wrong, this one and a price with a wrong character.
+  3 the cents or the whole price are missing. In 17 fonts that were never used for tuning, 19 of 1071 raised prices (about 2 %)
+  are wrong and not marked: 8 of 357 with "€" behind, 11 of 357 without a currency, none with "$" in front. Compare the totals.
+- The pictures of that table also hold two prices with printed cents, and a price without a currency is joined only beside such a
+  column (section 3.4). A receipt where every price has raised cents and no currency is not read: of 357 such prices none is
+  right and 346 go to a person.
+- A quantity close to a smaller price can be read as one number: "49.78" for 4 and 9.78 on noisy print, but also "18570.97" for 18
+  and 570.97 on clean print in Bodoni. Of 105 drawn rows in 7 fonts 2 are wrong and not marked, of 119 rows in 17 other fonts 10.
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
 - Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
