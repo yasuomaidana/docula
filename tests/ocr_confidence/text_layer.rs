@@ -14,7 +14,7 @@ const ODD_FONT: &str =
 #[case::code_without_a_character(
     "/F2 12 Tf (210) Tj",
     "21\u{FFFD}",
-    &["Low OCR confidence on line \"21\u{FFFD}\": \"21\u{FFFD}\" read at 0.00, required 0.85"]
+    &["Check \"21\u{FFFD}\" on line \"21\u{FFFD}\": the file has text there that could not be read"]
 )]
 #[tokio::test]
 async fn text_is_read_or_goes_to_review(
@@ -54,7 +54,10 @@ async fn digits_that_can_be_one_number_or_two_go_to_review() {
     let resources = format!("/Font << /F1 {HELVETICA} >>");
     let source = DocumentSource::from_pdf_bytes(pdf(&resources, content, &[]));
     let (_, result) = extract(&source, NoOcrExpected).await;
-    assert!(result.routed_to_triage, "{result:?}");
+    assert_eq!(
+        result.triage_reasons[0],
+        r#"Check "10025.00" on line "10025.00": the digits may be one number or several"#
+    );
 }
 
 const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";

@@ -65,6 +65,7 @@ fn span(text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32), confidence: f32) -> 
         bbox: BoundingBox::from_coords_clamped(x0, y0, x1, y1),
         page_index: 0,
         confidence,
+        doubt: None,
     }
 }
 
@@ -334,7 +335,7 @@ async fn a_confidence_that_is_none_counts_as_zero(scan: DocumentSource, #[case] 
     let spans = vec![clear(0.1), span("72.50", (0.1, 0.5, 0.3, 0.53), confidence)];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert!(
-        reasons(&result).contains("\"72.50\" read at 0.00"),
+        reasons(&result).contains("\"72.50\": the OCR engine gave no valid confidence"),
         "{result:?}"
     );
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
