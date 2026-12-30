@@ -1,5 +1,4 @@
 use assert_cmd::Command;
-use image::ImageEncoder;
 use pdf_oxide::api::Pdf;
 use predicates::prelude::*;
 use rstest::rstest;
@@ -49,38 +48,60 @@ fn test_cli_inspect() {
         .stdout(predicate::str::contains("Total Pages: 1"));
 }
 
-#[test]
-fn test_cli_codes() {
-    let temp_dir = tempfile::tempdir().expect("tempdir");
-    let img_path = temp_dir.path().join("qr.png");
-
-    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nAcme Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1234\n";
+/// Runs `docula codes` on a picture of a QR code with this text.
+fn codes(payload: &str) -> assert_cmd::assert::Assert {
     let bitmatrix = MultiFormatWriter
-        .encode(epc_payload, &BarcodeFormat::QR_CODE, 200, 200)
+        .encode(payload, &BarcodeFormat::QR_CODE, 200, 200)
         .expect("QR encode");
-
-    let img = bitmatrix_to_rgba(&bitmatrix);
-
-    let mut bytes = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
-    encoder
-        .write_image(
-            img.as_raw(),
-            img.width(),
-            img.height(),
-            image::ExtendedColorType::Rgba8,
-        )
-        .expect("PNG encoding");
-
-    std::fs::write(&img_path, bytes).unwrap();
-
-    let mut cmd = Command::cargo_bin("docula").expect("binary must exist");
-    cmd.args(["codes", "--input", img_path.to_str().unwrap()]);
-    cmd.assert()
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let picture = temp_dir.path().join("code.png");
+    bitmatrix_to_rgba(&bitmatrix)
+        .save(&picture)
+        .expect("write picture");
+    Command::cargo_bin("docula")
+        .expect("binary must exist")
+        .args(["codes", "--input"])
+        .arg(&picture)
+        .assert()
         .success()
         .stdout(predicate::str::contains("Detected 1 optical code(s)"))
         .stdout(predicate::str::contains("QrCode"))
-        .stdout(predicate::str::contains("SepaEpc"));
+}
+
+const EPC: &str = "BCD\n001\n1\nSCT\nTESTBICX\nAcme Corp\nES1234567890123456789012";
+
+#[test]
+fn test_cli_codes() {
+    codes(&format!(
+        "{EPC}\nEUR450.75\n\nRF18539007547034\nInvoice 1234"
+    ))
+    .stdout(predicate::str::contains("SepaEpc"))
+    .stdout(predicate::str::contains("amount: Some(450.75)"));
+}
+
+#[test]
+fn codes_shows_a_missing_field_as_missing() {
+    codes(EPC)
+        .stdout(predicate::str::contains("Acme Corp"))
+        .stdout(predicate::str::contains("amount: None, currency: None"));
+}
+
+#[test]
+fn codes_says_what_is_wrong_with_a_refused_code() {
+    let uuid = "5803EB8D-81CD-4557-8719-26632D2FA434";
+    codes(&format!(
+        "https://sat.gob.mx/?id={uuid}&re=VISM990101474&rr=XAXX010101000&fe=rH8/bw=="
+    ))
+    .stdout(predicate::str::contains(uuid))
+    .stdout(predicate::str::contains(
+        "Refused: looks like a CFDI code of the SAT, but its `total` is missing",
+    ))
+    .stdout(predicate::str::contains("Financial Payload").not());
+}
+
+#[test]
+fn codes_does_not_call_a_link_a_refused_code() {
+    codes("https://example.com/?id=5").stdout(predicate::str::contains("Refused").not());
 }
 
 fn white_png() -> Vec<u8> {

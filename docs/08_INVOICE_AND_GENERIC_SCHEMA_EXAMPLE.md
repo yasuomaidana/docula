@@ -128,7 +128,7 @@ The macro automatically synthesizes:
   - Subtotal integrity: $\sum line\_items.total == subtotal\_amount \\pm \$0.05$
   - Grand total integrity: $subtotal + tax - discount == total\_amount \\pm \$0.05$
   - ISO-4217 uppercase 3-letter currency code verification.
-* Optical code adapters (`apply_sepa_epc`, `apply_sat_cfdi`, `apply_swiss_qr`).
+* Optical code adapters (`apply_sepa_epc`, `apply_sat_cfdi`, `apply_swiss_qr`). They set only what the document does not say, and return the contradictions for a review.
 
 ---
 

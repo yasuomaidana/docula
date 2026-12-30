@@ -293,6 +293,7 @@ impl DoculaPipeline {
         } else {
             let mut reasons = doubts.reasons;
             reasons.extend(self.validation_doubts(validation_confidence, &domain_errors));
+            reasons.extend(Self::code_doubts(outcome.data(), &optical_codes)?);
             reasons
         };
         let routed_to_triage = !triage_reasons.is_empty();

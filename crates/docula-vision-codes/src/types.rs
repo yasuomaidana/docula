@@ -1,5 +1,6 @@
 use docula_core::{BoundingBox, Point};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Classification of optical 1D and 2D barcode symbols.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,16 +46,16 @@ pub struct SepaEpcPayload {
     pub character_set: String,
     /// Identification code, standard specifies "SCT" (SEPA Credit Transfer).
     pub identification: String,
-    /// Bank Identifier Code (BIC) of the Beneficiary Bank.
-    pub bic: String,
+    /// Bank Identifier Code (BIC) of the Beneficiary Bank; version "002" may leave it out.
+    pub bic: Option<String>,
     /// Name of the Beneficiary.
     pub beneficiary_name: String,
     /// International Bank Account Number (IBAN) of the Beneficiary.
     pub iban: String,
-    /// Transfer amount, if specified.
+    /// Transfer amount, if the code holds one that can be read.
     pub amount: Option<f64>,
-    /// Currency code (defaults to "EUR").
-    pub currency: String,
+    /// Currency of the amount, "EUR"; `None` without an amount.
+    pub currency: Option<String>,
     /// Purpose code (4 characters), if specified.
     pub purpose: Option<String>,
     /// Structured Remittance Reference (e.g. ISO 11649 RF Creditor Reference).
@@ -70,17 +71,17 @@ pub struct SwissQrPayload {
     pub version: String,
     /// Currency code ("CHF" or "EUR").
     pub currency: String,
-    /// Payment amount, if specified.
+    /// Payment amount, if the code holds one that can be read. 0.0 marks a bill that is not to be paid.
     pub amount: Option<f64>,
     /// QR-IBAN or standard IBAN of the creditor.
     pub iban: String,
     /// Name of the creditor.
     pub creditor_name: String,
-    /// Address or town of the creditor.
+    /// Address of the creditor in one line: street, town and country, as far as the code holds them.
     pub creditor_address: String,
     /// Payment reference (QR reference or Creditor Reference).
     pub reference: Option<String>,
-    /// Unstructured message / bill information.
+    /// Unstructured message.
     pub message: Option<String>,
 }
 
@@ -95,12 +96,74 @@ pub struct MexicanSatCfdiPayload {
     pub rfc_receiver: String,
     /// Total invoice amount (`tt` parameter).
     pub total: f64,
-    /// Digital stamp signature hash tail (`fe` parameter).
-    pub fe: String,
+    /// Last eight characters of the issuer's digital seal (`fe` parameter), if the code holds them.
+    pub fe: Option<String>,
 }
 
-/// Normalized financial payment or invoice payload decoded from a 2D optical code.
+/// The standard of a payment code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum PaymentStandard {
+    /// EPC069-12, SEPA credit transfer.
+    SepaEpc,
+    /// SIX Implementation Guidelines QR-bill.
+    SwissQr,
+    /// Anexo 20 of the SAT, section I.D.
+    MexicanSatCfdi,
+}
+
+impl fmt::Display for PaymentStandard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::SepaEpc => "SEPA payment code",
+            Self::SwissQr => "Swiss QR-bill",
+            Self::MexicanSatCfdi => "CFDI code of the SAT",
+        })
+    }
+}
+
+/// What is wrong with a field of a payment code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldProblem {
+    /// The standard requires the field, and the code does not hold it.
+    Missing,
+    /// The field has a form that the standard does not allow, or is given twice with different values.
+    Unreadable,
+}
+
+/// A code that follows a payment standard, and lacks something that the standard requires. It holds no value of the
+/// code, so it can be shown to anybody.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedPaymentCode {
+    /// The standard that the code seems to follow.
+    pub standard: PaymentStandard,
+    /// The first field that is wrong, named as in the payload of the standard, such as `iban`. Fields that no payload
+    /// has are `identification`, `coding`, `address_type`, `reference_type`, `trailer`, and `lines` for a code with
+    /// too many lines.
+    pub field: String,
+    /// What is wrong with it.
+    pub problem: FieldProblem,
+}
+
+impl fmt::Display for RefusedPaymentCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let problem = match self.problem {
+            FieldProblem::Missing => "is missing",
+            FieldProblem::Unreadable => "cannot be read",
+        };
+        write!(
+            f,
+            "looks like a {}, but its `{}` {problem}",
+            self.standard, self.field
+        )
+    }
+}
+
+impl std::error::Error for RefusedPaymentCode {}
+
+/// What a payment code holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum FinancialQrPayload {
     /// European EPC SEPA credit transfer QR.
     SepaEpc(SepaEpcPayload),
@@ -108,8 +171,18 @@ pub enum FinancialQrPayload {
     SwissQr(SwissQrPayload),
     /// Mexican SAT CFDI electronic invoice verification URL.
     MexicanSatCfdi(MexicanSatCfdiPayload),
-    /// Raw unparsed financial payload.
-    Raw(String),
+}
+
+impl FinancialQrPayload {
+    /// The standard of the code.
+    #[must_use]
+    pub fn standard(&self) -> PaymentStandard {
+        match self {
+            Self::SepaEpc(_) => PaymentStandard::SepaEpc,
+            Self::SwissQr(_) => PaymentStandard::SwissQr,
+            Self::MexicanSatCfdi(_) => PaymentStandard::MexicanSatCfdi,
+        }
+    }
 }
 
 /// Fully decoded optical code mapped to document coordinates.
@@ -119,10 +192,15 @@ pub struct OpticalCodeResult {
     pub code_type: OpticalCodeType,
     /// Raw decoded string payload.
     pub raw_content: String,
-    /// Normalized page bounding box [0.0..1.0].
+    /// Normalized page bounding box [0.0..1.0]. The whole page when the reader gives no position; `points` is empty
+    /// then.
     pub bounding_box: BoundingBox,
     /// Corner/finder pattern vertices in normalized page coordinates.
     pub points: Vec<Point>,
-    /// Structured financial metadata, if recognized.
+    /// Fields of a payment code that was read. `None` for all other codes; `raw_content` holds the text in every case.
     pub financial_payload: Option<FinancialQrPayload>,
+    /// Why a code that looks like a payment code was not read. `None` for one that was, and for codes that are no
+    /// payment codes, such as links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_payment: Option<RefusedPaymentCode>,
 }

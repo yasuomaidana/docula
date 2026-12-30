@@ -120,6 +120,7 @@ mod tests {
     use clap::Parser;
     use docula::llm::MockLlmBackend;
     use rstest::rstest;
+    use rxing::{BarcodeFormat, MultiFormatWriter, Writer};
     use std::path::Path;
 
     const CANNED: &str = r#"{"summary":"canned","fields":{}}"#;
@@ -136,6 +137,16 @@ mod tests {
         document: &[u8],
         options: &[&str],
     ) -> Result<(String, String), String> {
+        extract_with(CANNED, dir, document, options).await
+    }
+
+    /// The same with this answer of the model.
+    async fn extract_with(
+        answer: &str,
+        dir: &Path,
+        document: &[u8],
+        options: &[&str],
+    ) -> Result<(String, String), String> {
         let input = dir.join("document.pdf");
         std::fs::write(&input, document).expect("write document");
         // Few pixels, because these tests are about the output.
@@ -147,7 +158,7 @@ mod tests {
             input.to_str().expect("utf-8"),
         ];
         let Command { args } = Command::parse_from(given.iter().chain(options));
-        let backend = Arc::new(MockLlmBackend::with_canned_response(CANNED));
+        let backend = Arc::new(MockLlmBackend::with_canned_response(answer));
         let (mut out, mut err) = (Vec::new(), Vec::new());
         run(args, Some(backend), &mut out, &mut err)
             .await
@@ -178,6 +189,46 @@ mod tests {
         let one_page = pdf(&[Page::Digital("Acme invoice")]);
         let (_, err) = extract(dir.path(), &one_page, &[]).await.expect("result");
         assert_eq!(err, "");
+    }
+
+    /// A QR code of black squares in the operators of PDF.
+    fn drawn_code(payload: &str) -> String {
+        const SIDE: u32 = 9;
+        let code = MultiFormatWriter
+            .encode(payload, &BarcodeFormat::QR_CODE, 1, 1)
+            .expect("QR encode");
+        let (width, height) = (code.getWidth(), code.getHeight());
+        let squares = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let squares = squares.filter(|(x, y)| code.get(*x, *y)).map(|(x, y)| {
+            let (left, bottom) = (x * SIDE, (height - y) * SIDE);
+            format!("{left} {bottom} {SIDE} {SIDE} re ")
+        });
+        squares.collect::<String>() + "f"
+    }
+
+    /// The values of this command are texts in the map `fields`.
+    #[rstest]
+    #[case::the_same("1,160.00", "")]
+    #[case::another(
+        "11,600.00",
+        "This document needs review by a person:\n\
+         - The extracted `fields.total` is 11,600.00, but a SEPA payment code says 1160\n"
+    )]
+    #[tokio::test]
+    async fn the_fields_are_compared_with_the_payment_code_of_the_page(
+        #[case] total: &str,
+        #[case] expected: &str,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let epc = "BCD\n002\n1\nSCT\n\nAcme\nCH6431961000004421557\nEUR1160.00";
+        let page = pdf(&[Page::DigitalWithDrawing("Acme invoice", drawn_code(epc))]);
+        let fields = serde_json::json!({"total": total, "currency": "EUR"});
+        let answer = serde_json::json!({"summary": "canned", "fields": fields}).to_string();
+        let (out, err) = extract_with(&answer, dir.path(), &page, &[])
+            .await
+            .expect("result");
+        assert!(out.contains("SepaEpc"), "the code was read: {out}");
+        assert_eq!(err, expected);
     }
 
     /// With a backend a scan needs the OCR models; the error names the directory that was looked in.
