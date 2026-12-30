@@ -79,6 +79,7 @@ pub(crate) fn born_digital_routes(
             text_layer,
             is_searchable_scan: false,
             undrawn_text: Vec::new(),
+            pictures: Vec::new(),
         })
         .collect()
 }

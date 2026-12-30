@@ -3,7 +3,9 @@
 use super::annotation::Drawing;
 use super::font::Font;
 use super::geometry::{Matrix, Rect};
-use super::known::{Kind, PdfReader, Resource, Resources, StateEntries, is_see_through, parse};
+use super::known::{
+    Kind, PdfReader, Resource, Resources, StateEntries, is_see_through, parse, pixels,
+};
 use super::lookup::{Ancestry, number};
 use super::text::{Run, TextCursor, TextState, join_touching};
 use super::{PageContent, Picture};
@@ -252,23 +254,28 @@ impl<'r, 'a> PageReader<'r, 'a> {
             self.content.has_inline_picture = true;
             let picture = operands.first().and_then(|o| o.as_stream().ok());
             // `lopdf` leaves the picture out if it cannot unpack it.
-            let is_see_through =
-                picture.is_some_and(|picture| is_see_through(self.known.doc, &picture.dict));
-            return self.add_picture(is_see_through, state);
+            let doc = self.known.doc;
+            let is_see_through = picture.is_some_and(|picture| is_see_through(doc, &picture.dict));
+            let pixels = picture.map_or(usize::MAX, |picture| pixels(doc, &picture.dict));
+            return self.add_picture(is_see_through, pixels, state);
         }
         match self.known.find(resources, Kind::XObject, operands.first()) {
             Resource::Form(form) => self.draw_form(form, resources, state),
-            Resource::Picture { is_see_through } => self.add_picture(is_see_through, state),
+            Resource::Picture {
+                is_see_through,
+                pixels,
+            } => self.add_picture(is_see_through, pixels, state),
             _ => {}
         }
     }
 
     /// A picture fills the unit square.
-    fn add_picture(&mut self, is_see_through: bool, state: &State) {
+    fn add_picture(&mut self, is_see_through: bool, pixels: usize, state: &State) {
         if state.text.opacity >= MIN_OPACITY && self.can_do(PICTURE_COST) {
             self.content.pictures.push(Picture {
                 area: Rect::enclosing(state.matrix, (0.0, 0.0), (1.0, 1.0)),
                 is_opaque: state.hides() && !is_see_through,
+                pixels,
                 runs_below: self.content.runs.len(),
             });
         }

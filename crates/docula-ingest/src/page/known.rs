@@ -31,6 +31,7 @@ pub(super) enum Resource<'a> {
     Form(&'a Stream),
     Picture {
         is_see_through: bool,
+        pixels: usize,
     },
     State(Rc<StateEntries>),
     /// An XObject or marked content in a layer that is off.
@@ -180,6 +181,7 @@ impl<'a> PdfReader<'a> {
                     Some(b"Form") => Resource::Form(stream),
                     Some(b"Image") => Resource::Picture {
                         is_see_through: is_see_through(doc, &stream.dict),
+                        pixels: pixels(doc, &stream.dict),
                     },
                     _ => Resource::Nothing,
                 }
@@ -263,4 +265,14 @@ pub(super) fn is_see_through(doc: &Document, entries: &Dictionary) -> bool {
         stencil.is_some_and(|stencil| stencil.as_bool().unwrap_or(false))
     };
     entries.has(b"SMask") || entries.has(b"Mask") || is_stencil(b"ImageMask") || is_stencil(b"IM")
+}
+
+/// How many pixels a picture with these entries has, `usize::MAX` if they do not say it.
+pub(super) fn pixels(doc: &Document, entries: &Dictionary) -> usize {
+    let side = |key: &[u8], short: &[u8]| {
+        let side = value(doc, entries, key).or_else(|| value(doc, entries, short))?;
+        usize::try_from(side.as_i64().ok()?).ok()
+    };
+    let sides = side(b"Width", b"W").zip(side(b"Height", b"H"));
+    sides.map_or(usize::MAX, |(width, height)| width.saturating_mul(height))
 }

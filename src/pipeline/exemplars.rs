@@ -7,7 +7,7 @@
 
 use super::reading::{SEARCHABLE_SCAN, usable_spans};
 use super::{DoculaPipeline, DoculaPipelineError};
-use docula_core::DocumentSource;
+use docula_core::{DocumentSource, SpatialSpan};
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
 use docula_ingest::PageRoute;
 use docula_ocr::SpatialLayoutMap;
@@ -76,10 +76,16 @@ impl DoculaPipeline {
             Some(PageRoute::BornDigital {
                 text_layer,
                 is_searchable_scan: is_scan,
+                pictures,
                 ..
             }) => {
                 is_searchable_scan = is_scan;
-                text_layer
+                let of_pictures = self.read_pictures(&buffer, pictures)?;
+                let unread = of_pictures.unread.into_iter();
+                let unread = unread.map(|picture| {
+                    SpatialSpan::with_clamped_confidence("\u{FFFD}", picture.bbox, 0, 0.0)
+                });
+                [text_layer, of_pictures.spans, unread.collect()].concat()
             }
             route => {
                 self.preprocess_buffer(&mut buffer, None)?;
