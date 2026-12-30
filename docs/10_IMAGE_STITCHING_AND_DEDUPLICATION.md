@@ -30,7 +30,7 @@ flowchart TD
         PPOCR["PP-OCRv6 Text Extraction"]
     end
 
-    subgraph StrategyB["Strategy B: Spatial Text Overlap Reconciliation (Token-Level)"]
+    subgraph StrategyB["Strategy B (planned, not built): Spatial Text Overlap Reconciliation (Token-Level)"]
         NGram["N-Gram Sliding Window Alignment"]
         Levenshtein["Fuzzy Levenshtein Edit Distance Matcher"]
         BoundaryMerge["Coordinate Space Unification & Duplicate Line Pruning"]
@@ -46,7 +46,7 @@ flowchart TD
     SeamBlend -->|Successful Mosaic| PPOCR --> Step2Ready
     
     ALIGN -->|Photos that do not fit together| Refused["Error AlignmentFailed"]
-    Img1 & Img2 & Img3 -->|On request| IndepOCR["Independent Per-Image OCR"]
+    Img1 & Img2 & Img3 -.->|Planned, not built| IndepOCR["Independent Per-Image OCR"]
     IndepOCR --> NGram --> Levenshtein --> BoundaryMerge --> DeduplicatedDoc --> LLMExtract
 ```
 
