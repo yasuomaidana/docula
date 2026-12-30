@@ -103,6 +103,15 @@ fn removed_reason(spans: &[&SpatialSpan], one: &str, many: &str) -> Option<Strin
     })
 }
 
+/// `one` for one line, "3 `many`" for three.
+fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
+    match lines {
+        0 => None,
+        1 => Some(one.to_string()),
+        n => Some(format!("{n} {many}")),
+    }
+}
+
 impl DoculaPipeline {
     /// The first page and its text: from the file's own text layer when it has a usable one, else by OCR.
     pub(super) fn read_first_page(
@@ -160,7 +169,8 @@ impl DoculaPipeline {
         codes: &[BoundingBox],
     ) -> Doubts {
         let is_censored = |span: &SpatialSpan| {
-            self.config.enable_redaction && self.compliance_redactor.censors(&span.text)
+            self.config.enable_redaction
+                && self.compliance_redactor.censors_span(span, &reading.spans)
         };
         let (mut censored, neighbours): (Vec<_>, Vec<_>) = reading
             .removed(kept)
@@ -172,6 +182,10 @@ impl DoculaPipeline {
         let with_other_text = censored
             .iter()
             .filter(|span| self.compliance_redactor.has_text_beside_matches(&span.text))
+            .count();
+        let doubtful = censored
+            .iter()
+            .filter(|span| self.compliance_redactor.is_doubtful(&span.text))
             .count();
         censored.retain(|span| !self.triage_gate.accepts(span.confidence));
 
@@ -186,13 +200,16 @@ impl DoculaPipeline {
             "Low OCR confidence on 1 censored line",
             "censored lines have a low OCR confidence",
         ));
-        match with_other_text {
-            0 => {}
-            1 => reasons.push("1 censored line held other text too, which is missing".to_string()),
-            n => reasons.push(format!(
-                "{n} censored lines held other text too, which is missing"
-            )),
-        }
+        reasons.extend(counted(
+            with_other_text,
+            "1 censored line held other text too, which is missing",
+            "censored lines held other text too, which is missing",
+        ));
+        reasons.extend(counted(
+            doubtful,
+            "1 censored line looks like a card number, but may be another number",
+            "censored lines look like card numbers, but may be other numbers",
+        ));
         if text.is_empty() {
             reasons.push("No text was read from the page".to_string());
         } else if only_censored {

@@ -79,6 +79,10 @@ impl DoculaPipeline {
     /// **Scenario 1 Facade**: Reconstructs a large document from multiple camera shots,
     /// applies physical restoration, and extracts structured data `T`. Only the first page of each fragment is
     /// used; a fragment with more pages sends the result to review.
+    ///
+    /// # Errors
+    /// Photos that `StitchMode::PlanarHomography` cannot join are an error that names the pair. No item for review is
+    /// made for them, so the caller has to keep the photos.
     pub async fn reconstruct_and_extract<T>(
         &self,
         fragments: &[DocumentSource],

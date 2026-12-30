@@ -44,7 +44,7 @@ You are a Principal Software Architect and Code Quality Auditor specializing in 
    rust-code-analysis-cli --metrics -p src/ -O json
 
    # Run clippy cognitive and cyclomatic linting
-   cargo clippy --all-targets --all-features -- \
+   cargo clippy --workspace --all-targets --all-features -- \
      -W clippy::cognitive_complexity \
      -W clippy::too_many_lines \
      -W clippy::too_many_arguments

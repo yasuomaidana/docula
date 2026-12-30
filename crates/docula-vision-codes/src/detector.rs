@@ -60,7 +60,11 @@ impl OpticalCodeDetector {
             let code_type = map_barcode_format(res.getBarcodeFormat());
             let raw_content = res.getText().to_string();
             let (points, bbox) = extract_points_and_bbox(res.getPoints(), width, height)?;
-            let financial_payload = parse_financial_payload(&raw_content);
+            let (financial_payload, refused_payment) = match parse_financial_payload(&raw_content) {
+                Some(Ok(payload)) => (Some(payload), None),
+                Some(Err(refused)) => (None, Some(refused)),
+                None => (None, None),
+            };
 
             mapped.push(OpticalCodeResult {
                 code_type,
@@ -68,6 +72,7 @@ impl OpticalCodeDetector {
                 bounding_box: bbox,
                 points,
                 financial_payload,
+                refused_payment,
             });
         }
 

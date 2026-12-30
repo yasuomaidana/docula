@@ -137,6 +137,52 @@ redact_cold_archive = true          # Enforce pixel blackouts before writing to 
 strip_non_storing_fields = true     # Strip NonStored<T> fields during serialization
 ```
 
+### 4.1 Card numbers and article numbers
+
+`CensorPattern::default_credit_card` looks for 13 to 16 digits, with spaces or dashes between them; of a longer card number in
+groups it finds a part. The whole line is then censored. Many receipts print an EAN-13 in front of each article, which has 13 digits
+too. A leaked card number is far worse than a censored article number, so a line is kept only when **all its digits are explained**:
+
+- The line begins with the article number: one group of 13 digits with the check digit of an EAN-13. The name follows, perhaps behind
+  a quantity of one or two digits.
+- Every other digit belongs to a quantity or a size (`2`, `600ML`, `12/24`, `0.350`), eight digits in all at most, or to one of up to
+  three prices with cents. Two numbers side by side that are no prices are not explained.
+- The line names no kind of card, such as `VISA` or `tarjeta`.
+- No text in front of it, on the same row or on the rows just above (within three line heights), names a kind of card or ends with
+  three to six digits: they could be the first part of a card number that was cut in two. Amounts, dates and times do not count.
+
+What else is asked depends on the first digits, because payment cards begin with 3 to 6 or 22 to 27:
+
+| The article number begins | The line is kept when |
+|---|---|
+| in another way, such as `750` (Mexico) | a price ends the line; or the number fails the check of card numbers (Luhn) and the line has no word or date of a payment |
+| like a card, such as `400` (Germany) | a price ends the line, the number fails the check of card numbers, no quantity stands behind it, and the line has no word or date of a payment, such as `total`, `pago` or `12/27` |
+
+Every other line that the pattern finds is censored. The document also goes to review ("1 censored line looks like a card number, but
+may be another number") when the number is in doubt: it fails the check of card numbers, so it is another number or a card with a
+misread digit; or it is an EAN-13.
+
+**These correct receipts still go to review:** about one article in ten whose number begins like a card and passes the check of card
+numbers by chance, which is two in three German receipts with ten articles, and all such articles when the price stands in a column of
+its own; article numbers alone in a column or behind the name of the article; an article under a row that ends with three to six digits,
+such as `SHAMPOO 400`, `Folio 4521` or `C.P. 06600`; and any other number of 13 to 16 digits, such as the one under the bar code of the
+receipt, nine times in ten.
+
+**What can still leak.** The pattern never found these, alone in a line:
+
+- 17 to 19 digits without separators;
+- a card number that is cut into spans or lines of fewer than 13 digits;
+- other separators than a space or a dash: point, slash, tab, underscore, no-break space, en dash;
+- a letter directly at the number, such as `VISA4111111111111111`;
+- a digit that was read as a letter, such as `41l1 1111 1111 1111`.
+
+And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first
+part was not recognised, if the check digit of an EAN-13 fits by chance (one in ten) and the line looks like that of an article in every
+other way. A card behind an article number can also pass when three or more misread characters make its digits look like quantities,
+sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the cards that were misread so badly).
+
+A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` masks article numbers too.
+
 ---
 
 ## 5. Non-Storing & Ephemeral Field Architecture
