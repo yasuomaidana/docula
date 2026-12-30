@@ -241,32 +241,43 @@ async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
     );
 }
 
-/// The card pattern also matches the article numbers (EAN-13) of a receipt.
+const OTHER_TEXT: &str = "1 censored line held other text too, which is missing";
+const MAY_BE_ANOTHER: &str = "1 censored line looks like a card number, but may be another number";
+
+/// A line of an article is kept with its number. A number that is no sure article number is censored.
 #[rstest]
-#[case::article(&["7501055300075 COCA COLA 600ML 37.00"], Some("1 censored line held other text too, which is missing"))]
-#[case::two_articles(
-    &["7501055300075 COCA COLA 37.00", "PAN 7501000111206"],
-    Some("2 censored lines held other text too, which is missing")
+#[case::article(&["7501055300075 COCA COLA 600ML 37.00"], "COLA", &[])]
+#[case::card(&["4111 1111 1111 1111"], "", &[])]
+#[case::card_and_name(&["4111 1111 1111 1111 JOHN SMITH"], "", &[OTHER_TEXT])]
+#[case::article_number_alone(&[" 7501055300075 "], "", &[MAY_BE_ANOTHER])]
+#[case::misread_card(&["4111 1111 1111 1112"], "", &[MAY_BE_ANOTHER])]
+#[case::passes_both_checks(&["7501000000067 COCA COLA 37.00"], "", &[OTHER_TEXT, MAY_BE_ANOTHER])]
+#[case::two_of_them(
+    &["COCA COLA 7501055300075 37.00", "PAN 7501000111206"],
+    "",
+    &["2 censored lines held other text too, which is missing", "2 censored lines look like card numbers, but may be other numbers"]
 )]
-#[case::number_alone(&[" 7501055300075 "], None)]
-#[case::card_with_spaces(&["4111 1111 1111 1111"], None)]
+#[case::card_cut_in_two(&["Tarjeta 622202", "7501055300075 COCA COLA 37.00"], "Tarjeta", &[OTHER_TEXT])]
 #[tokio::test]
-async fn the_other_text_of_a_censored_line_is_reported_and_not_quoted(
+async fn a_card_number_is_censored_and_a_doubtful_one_goes_to_review(
     scan: DocumentSource,
     #[case] lines: &[&str],
-    #[case] expected: Option<&str>,
+    #[case] kept: &str,
+    #[case] expected: &[&str],
 ) {
     let mut spans = vec![clear(0.1)];
     for (i, line) in lines.iter().enumerate() {
-        let y = 0.3 + 0.1 * i as f32;
+        let y = 0.3 + 0.04 * i as f32;
         spans.push(span(line, (0.1, y, 0.8, y + 0.03), 0.99));
     }
     let pipeline = pipeline(MockOcrEngine::with_spans(spans));
     let result = pipeline.process::<Doc>(&scan).await.expect("extraction");
-    assert_eq!(result.formatted_text.matches("Acme").count(), 1);
-    assert!(!result.formatted_text.contains("75010"), "was censored");
-    assert_eq!(result.triage_reasons, Vec::from_iter(expected));
-    assert_eq!(result.routed_to_triage, expected.is_some());
+    let text = &result.formatted_text;
+    assert_eq!(text.matches("Acme").count(), 1);
+    assert!(text.contains(kept), "{text}");
+    assert_eq!(text.contains("COLA"), kept == "COLA", "{text}");
+    assert_eq!(result.triage_reasons, expected);
+    assert_eq!(result.routed_to_triage, !expected.is_empty());
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@
 //! Compliance action tags (`@censor`, `@ignore`, `@non-storing`), spatial pixel blackout,
 //! and deterministic PII sanitization for docula.
 
+mod card;
 pub mod directive;
 pub mod ephemeral;
 pub mod error;

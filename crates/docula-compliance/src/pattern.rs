@@ -1,6 +1,8 @@
+use crate::card;
 use crate::directive::ActionDirective;
 use crate::error::ComplianceError;
 use regex::Regex;
+use std::ops::Range;
 
 /// Deterministic regex pattern with associated action directive for automatic PII redaction.
 #[derive(Clone, Debug)]
@@ -11,6 +13,8 @@ pub struct CensorPattern {
     pub regex: Regex,
     /// Target action directive to execute upon match.
     pub action: ActionDirective,
+    /// Whether the matches are judged as card numbers, see [`CensorPattern::default_credit_card`].
+    is_card: bool,
 }
 
 impl CensorPattern {
@@ -26,13 +30,30 @@ impl CensorPattern {
             name: name.into(),
             regex,
             action,
+            is_card: false,
         })
     }
 
     /// Evaluates if the candidate text matches this pattern.
     #[must_use]
     pub fn is_match(&self, text: &str) -> bool {
-        self.regex.is_match(text)
+        self.matches(text).next().is_some()
+    }
+
+    /// Whether a match in the text may be something else than this pattern looks for. It is censored all the same.
+    /// Only [`CensorPattern::default_credit_card`] can tell.
+    #[must_use]
+    pub fn is_doubtful(&self, text: &str) -> bool {
+        self.is_card
+            && self
+                .matches(text)
+                .any(|found| !card::is_sure_card(&text[found.start..]))
+    }
+
+    /// Where the pattern matches the text.
+    pub(crate) fn matches(&self, text: &str) -> impl Iterator<Item = Range<usize>> {
+        let found = self.regex.find_iter(text).map(|found| found.range());
+        found.filter(move |found| !(self.is_card && card::is_article(text, found)))
     }
 
     /// Standard international bank account number (IBAN) pattern.
@@ -46,15 +67,21 @@ impl CensorPattern {
         .expect("static regex is valid")
     }
 
-    /// Standard credit card number pattern (13-16 digits with optional dashes or spaces).
+    /// Standard credit card number pattern (13-16 digits with optional dashes or spaces; of a longer number in
+    /// groups, a part).
+    ///
+    /// It leaves out one thing: a sure article number (EAN-13) in front of its article, such as
+    /// `7501055300075 COCA COLA 37.00`. A number that fails the check of card numbers (Luhn) matches, because one
+    /// misread digit is enough for that, and so does an article number that passes it by chance, about one in ten.
+    /// [`CensorPattern::is_doubtful`] says so in both cases.
     #[must_use]
     pub fn default_credit_card() -> Self {
-        Self::new(
-            "credit_card",
-            r"\b(?:\d[ -]*?){13,16}\b",
-            ActionDirective::Censor,
-        )
-        .expect("static regex is valid")
+        let digits = r"\b(?:\d[ -]*?){13,16}\b";
+        let pattern = Self::new("credit_card", digits, ActionDirective::Censor);
+        Self {
+            is_card: true,
+            ..pattern.expect("static regex is valid")
+        }
     }
 
     /// Standard US Social Security Number pattern (`XXX-XX-XXXX`).

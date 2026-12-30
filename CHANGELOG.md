@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional few-shot prompting in `DoculaPipeline`: examples in `[exemplars] pool_directory` (`name.png|jpg|pdf` plus `name.json`) are preprocessed, OCR'd (PDFs rendered by `pdf_oxide`) and shown to the model as instruction, example OCR text, expected JSON, then the new document. With `enabled = false` or no examples the prompt is zero-shot and shorter. `max_injected_exemplars` is capped to 1..=8. New: `PipelineConfig::from_docula_config`, `DoculaPipelineBuilder::with_docula_config`, `DoculaPipeline::{load_exemplar_pool, with_configured_exemplars}`, `FewShotPromptBuilder::examples_section`, `ExemplarPool::{with_max_injected, max_injected, all}`, `MockLlmBackend::{prompts, last_user_prompt}`.
 
 ### Fixed
+- An article number (EAN-13) in front of its article is no longer censored as a card number, so the line of the article is kept (DOCULA-66). Only a sure one is spared: `docs/14` section 4.1 has the rule. A censored number that may be no card number, for example because it fails the check of card numbers, now sends the document to review. New: `CensorPattern::is_doubtful`, `ComplianceRedactor::is_doubtful` and `ComplianceRedactor::censors_span`. Breaking: `CensorPattern` has a private field, so it is built with `CensorPattern::new`.
 - `apply_sat_cfdi` keeps a currency that is already set. It used to replace it by `MXN`, although the CFDI verification QR carries no currency; `MXN` is now only the fallback for an empty currency.
 
 ### Security

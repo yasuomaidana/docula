@@ -1,3 +1,4 @@
+use crate::card;
 use crate::directive::ActionDirective;
 use crate::pattern::CensorPattern;
 use docula_core::{BoundingBox, SpatialSpan};
@@ -75,10 +76,36 @@ impl ComplianceRedactor {
         Self::purge_text_spans(spans, bbox);
     }
 
-    /// Whether [`ComplianceRedactor::auto_censor`] removes this text.
+    /// Whether [`ComplianceRedactor::auto_censor`] removes this text wherever it stands. See
+    /// [`ComplianceRedactor::censors_span`] for a text on a page.
     #[must_use]
     pub fn censors(&self, text: &str) -> bool {
         self.censoring().any(|p| p.is_match(text.trim()))
+    }
+
+    /// Whether [`ComplianceRedactor::auto_censor`] removes this span from a page with these spans.
+    ///
+    /// That is so when it [`censors`](Self::censors) the text. It is also so for an article number when a span in front
+    /// of it ends with a few digits: together they could be a card number that was cut in two.
+    #[must_use]
+    pub fn censors_span(&self, span: &SpatialSpan, page: &[SpatialSpan]) -> bool {
+        self.censors(&span.text)
+            || self.spares_article(&span.text)
+                && page
+                    .iter()
+                    .any(|other| stands_before(other, span) && card::may_begin_a_card(&other.text))
+    }
+
+    /// Whether a pattern would match if the text were not an article number.
+    fn spares_article(&self, text: &str) -> bool {
+        self.censoring().any(|p| p.regex.is_match(text.trim()))
+    }
+
+    /// Whether a censored number in this text may be something else than its pattern looks for, see
+    /// [`CensorPattern::is_doubtful`].
+    #[must_use]
+    pub fn is_doubtful(&self, text: &str) -> bool {
+        self.censoring().any(|p| p.is_doubtful(text.trim()))
     }
 
     /// Whether `text` holds anything visible outside the parts that match a censoring pattern. When
@@ -86,11 +113,7 @@ impl ComplianceRedactor {
     #[must_use]
     pub fn has_text_beside_matches(&self, text: &str) -> bool {
         let text = text.trim();
-        let matches: Vec<_> = self
-            .censoring()
-            .flat_map(|p| p.regex.find_iter(text))
-            .map(|found| found.range())
-            .collect();
+        let matches: Vec<_> = self.censoring().flat_map(|p| p.matches(text)).collect();
         text.char_indices().any(|(at, c)| {
             !c.is_whitespace() && !matches.iter().any(|matched| matched.contains(&at))
         })
@@ -108,9 +131,10 @@ impl ComplianceRedactor {
     pub fn auto_censor(&self, image: &mut RgbaImage, spans: &mut Vec<SpatialSpan>) -> usize {
         let mut bboxes_to_censor = Vec::new();
         let mut redacted_count = 0;
+        let page = spans.clone();
 
         spans.retain(|span| {
-            if self.censors(&span.text) {
+            if self.censors_span(span, &page) {
                 bboxes_to_censor.push(span.bbox);
                 redacted_count += 1;
                 false
@@ -129,4 +153,18 @@ impl ComplianceRedactor {
 
         redacted_count
     }
+}
+
+/// Whether `other` stands on the row of `span` to its left, or on the row above.
+fn stands_before(other: &SpatialSpan, span: &SpatialSpan) -> bool {
+    let middle = |span: &SpatialSpan| f32::midpoint(span.bbox.top_left.y, span.bbox.bottom_right.y);
+    let height = span.bbox.height();
+    let above = middle(span) - middle(other);
+    let is_left = other.bbox.top_left.x < span.bbox.top_left.x;
+    other.page_index == span.page_index
+        && if above.abs() < height / 2.0 {
+            is_left
+        } else {
+            (0.0..2.0 * height).contains(&above)
+        }
 }

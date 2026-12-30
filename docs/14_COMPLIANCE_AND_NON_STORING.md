@@ -137,6 +137,34 @@ redact_cold_archive = true          # Enforce pixel blackouts before writing to 
 strip_non_storing_fields = true     # Strip NonStored<T> fields during serialization
 ```
 
+### 4.1 Card numbers and article numbers
+
+`CensorPattern::default_credit_card` looks for 13 to 16 digits, with spaces or dashes between them; of a longer card number in
+groups it finds a part, and the whole line is censored. Many receipts print an EAN-13 in front of each article, which has
+13 digits too. A leaked card number is far worse than a censored article number, so a number is **not** censored only when all of
+this holds:
+
+- the line begins with it, in one group of 13 digits, and a word of at least three letters follows directly;
+- its check digit is that of an EAN-13, and it fails the check of card numbers (Luhn);
+- nothing in the line speaks of a card, such as `VISA`, `tarjeta` or an expiry date `12/27`;
+- when it begins like a card number (3 to 6, or 22 to 27), the line ends with a price;
+- no text in front of it, on the same row or on the row above, ends with three to six digits, which could be the first part of a
+  card number that was cut in two.
+
+Everything else that the pattern finds is censored. The document also goes to review ("1 censored line looks like a card number, but
+may be another number") when the number is in doubt:
+
+- it fails the check of card numbers: it is another number, or a card number with a misread digit;
+- it is an EAN-13 and passes the check of card numbers too. That happens by chance for about one article number in ten, and some
+  old cards have 13 digits;
+- it is an EAN-13 that does not stand in front of an article, for example alone in a column.
+
+**What can still leak:** a card number with 17 to 19 digits and no space or dash between them, and one that is cut into pieces of
+fewer than 13 digits; the pattern never found these. A card number that was misread as 13 digits is taken for an article only if
+its last digit happens to fit (one in ten) and the line looks like that of an article in every other way.
+
+A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` masks article numbers too.
+
 ---
 
 ## 5. Non-Storing & Ephemeral Field Architecture
