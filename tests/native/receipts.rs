@@ -134,6 +134,29 @@ fn a_whole_amount_among_raised_cents_goes_to_a_person() {
     );
 }
 
+/// The numbers of the header are no prices whose cents were lost.
+#[test]
+#[ignore = "needs the OCR models"]
+fn a_folio_and_a_date_above_raised_cents_go_to_nobody() {
+    let receipt = receipt("two_sizes/raised-cents-with-header.png");
+    let read: Vec<i64> = receipt.items.iter().map(|i| i.amount.value()).collect();
+    assert_eq!(read, [35_000, 122_500, 49_900]);
+    let picture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/two_sizes/raised-cents-with-header.png"
+    );
+    let image = image::open(picture).expect("fixture").to_rgb8();
+    let page = ENGINE.read(&image).expect("read");
+    let texts: Vec<&str> = page.lines.iter().map(|line| line.text.as_str()).collect();
+    assert!(
+        texts.contains(&"004711") && texts.contains(&"24.12.2026"),
+        "{texts:?}"
+    );
+    let doubtful = page.lines.iter().filter(|line| line.confidence < 0.85);
+    let doubtful: Vec<&str> = doubtful.map(|line| line.text.as_str()).collect();
+    assert_eq!(doubtful, [""; 0]);
+}
+
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 struct Doc {
     vendor: String,

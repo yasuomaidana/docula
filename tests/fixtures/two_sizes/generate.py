@@ -3,6 +3,7 @@
 Needs reportlab, fpdf2 and Pillow. The PDFs named after a program hold one receipt with raised cents and sideways text
 beside it. The files named quantities have a quantity and a smaller price one blank apart, each word placed by itself.
 without-dollars.png has raised cents of 0.7 of the size, once without a currency and once with "€" behind.
+raised-cents-with-header.png is raised-cents.png with a folio and a date above the prices.
 old-style-figures.png is set in Georgia, whose digits have several heights: "12" with raised cents "46" is read as "1246".
 """
 
@@ -21,6 +22,7 @@ FONT, CHROME, GEORGIA = sys.argv[1:4]
 HERE = pathlib.Path(__file__).parent
 TITLE = "TIENDA LA ESQUINA"
 ROWS = [("Coffee", "3", "50"), ("Bread", "12", "25"), ("Butter", "4", "99"), ("Total", "20", "74")]
+HEADER = [("Folio", "004711"), ("Fecha", "24.12.2026")]
 SIDE = "Original 77.10"
 QUANTITIES = [("Milk", "2", "12.50"), ("Table", "4", "12.50"), ("No.", "3", "1,250.00")]
 WITHOUT_DOLLARS = [("Te", "2,", "10", ""), ("Pan", "5,", "20", ""), ("Agua", "7", "10", ""), ("Leche", "7", "10", " €")]
@@ -84,18 +86,25 @@ def chrome():
         subprocess.run([CHROME, *options, target, str(source)], check=True, capture_output=True, timeout=300)
 
 
-def picture():
-    image = Image.new("L", (700, 420), 255)
+def picture(file="raised-cents.png", header=()):
+    image = Image.new("L", (700, 420 + 70 * len(header)), 255)
     draw = ImageDraw.Draw(image)
     large, small = (ImageFont.truetype(FONT, size) for size in (34, 19))
     draw.text((60, 60), TITLE, font=large, anchor="ls")
-    for i, (name, whole, cents) in enumerate(ROWS):
+    for i, (name, value) in enumerate(header):
+        draw.text((60, 130 + 70 * i), name, font=large, anchor="ls")
+        draw.text((610, 130 + 70 * i), value, font=large, anchor="rs")
+    for i, (name, whole, cents) in enumerate(ROWS, len(header)):
         y = 130 + 70 * i
         draw.text((60, y), name, font=large, anchor="ls")
         draw.text((590, y), "$" + whole, font=large, anchor="rs")
         # The tops of the digits are level.
         draw.text((591, y - 11), cents, font=small, anchor="ls")
-    image.save(HERE / "raised-cents.png", optimize=True)
+    image.save(HERE / file, optimize=True)
+
+
+def picture_with_header():
+    picture("raised-cents-with-header.png", HEADER)
 
 
 def quantities():
@@ -157,5 +166,5 @@ def old_style_figures():
     image.save(HERE / "old-style-figures.png", optimize=True)
 
 
-for write in (reportlab, fpdf, chrome, picture, quantities, without_dollars, old_style_figures):
+for write in (reportlab, fpdf, chrome, picture, picture_with_header, quantities, without_dollars, old_style_figures):
     write()

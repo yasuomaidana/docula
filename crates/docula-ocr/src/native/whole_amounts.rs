@@ -12,6 +12,10 @@ use docula_core::layout::CURRENCIES;
 const MIN_ROWS: usize = 2;
 /// Two lines with a smaller gap than this, in parts of the height of the second, have no blank between them.
 const TOUCHING: f32 = 0.2;
+/// "0" and small cents have three digits. A longer number that starts with a zero is no amount.
+const MAX_DIGITS_BEHIND_ZERO: usize = 3;
+/// An amount on a receipt has no more digits than this. A phone number has.
+const MAX_DIGITS: usize = 7;
 
 /// The lines that end their row with an amount without cents, on a page where at least two other rows have small
 /// cents. `has_small_cents` says it for each line of the page, also when it is not certain.
@@ -44,7 +48,9 @@ pub(super) fn doubtful(page: &OcrPage, has_small_cents: &[bool]) -> Vec<usize> {
             .clone()
             .all(|other| x(other) < x(line) || is_currency(other));
         let has_whole = row.clone().any(|other| touches_cents(page, other, line));
-        is_last && !has_whole && (has_currency || row.next().is_some())
+        let has_currency = has_currency || row.clone().any(is_currency);
+        let can_be_amount = has_currency || !is_other_number(&page.lines[line].text);
+        is_last && !has_whole && can_be_amount && (has_currency || row.next().is_some())
     };
     let has_other_rows = |line: usize| {
         let others = rows.iter().filter(|row| !is_beside(**row, line));
@@ -100,6 +106,28 @@ fn whole_amount(text: &str) -> Option<bool> {
             .strip_suffix(word)
             .is_some_and(|before| without_currency(before.trim_end()).1);
     (is_number && !has_cents).then_some(is_before_currency || is_behind_currency)
+}
+
+/// Whether the number at the end of a text is no amount with lost cents, given that no currency stands beside it: a
+/// receipt number or postcode ("004711"), a phone number, a date with points, a percentage, a card, a count of one
+/// digit or a code.
+fn is_other_number(text: &str) -> bool {
+    let text = text.trim();
+    let number = text.split_whitespace().next_back().unwrap_or(text);
+    let digits = |text: &str| text.chars().filter(char::is_ascii_digit).count();
+    let is_in_groups = |c: &char| c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',');
+    let groups: String = text.chars().rev().take_while(is_in_groups).collect();
+    let parts: Vec<usize> = number.split('.').map(str::len).collect();
+    // Letters that the network reads for a digit: 1, 0, 5 and 8.
+    let is_code = |c: char| c.is_alphabetic() && !matches!(c, 'I' | 'l' | 'O' | 'o' | 'S' | 'B');
+    let has_leading_zero = number.starts_with('0') && !number.contains(['.', ',']);
+    has_leading_zero && digits(number) > MAX_DIGITS_BEHIND_ZERO
+        || digits(&groups) > MAX_DIGITS
+        || matches!(parts[..], [1 | 2, 1 | 2, 2 | 4])
+        || number.ends_with('%')
+        || text[..text.len() - number.len()].trim_end().ends_with('*')
+        || number.starts_with(|c: char| c == '*' || is_code(c))
+        || number.len() == 1
 }
 
 /// The text without a currency at its end, and whether there was one.
@@ -159,6 +187,28 @@ mod tests {
     #[case::date(&["Date", "2026-12-24"], &[])]
     #[case::time(&["Time", "14:35"], &[])]
     #[case::number_in_a_heading(&["Table 12"], &[])]
+    #[case::receipt_number(&["Folio", "004711"], &[])]
+    #[case::postcode(&["C.P.", "06600"], &[])]
+    #[case::cents_behind_a_zero(&["Bread", "099"], &["099"])]
+    #[case::zero_with_a_currency(&["Bread", "$0990"], &["$0990"])]
+    #[case::phone(&["Phone", "55 5432 1987"], &[])]
+    #[case::phone_without_blanks(&["Phone", "5554321987"], &[])]
+    #[case::product_code_in_one_region(&["1", "7501234567890 Bread 890"], &["7501234567890 Bread 890"])]
+    #[case::date_with_points(&["Date", "24.12.2026"], &[])]
+    #[case::thousands(&["Bread", "1.250"], &["1.250"])]
+    #[case::percent(&["VAT", "16%"], &[])]
+    #[case::percent_for_a_digit(&["Bread", "4%€"], &["4%€"])]
+    #[case::card(&["Card", "**** 4821"], &[])]
+    #[case::card_without_a_blank(&["Card", "*4821"], &[])]
+    #[case::sign_behind_a_price(&["Bread", "890*"], &["890*"])]
+    #[case::count(&["Articles", "4"], &[])]
+    #[case::digit_with_a_currency(&["Bread", "$4"], &["$4"])]
+    #[case::digit_with_a_currency_apart(&["Bread", "$", "4"], &["4"])]
+    #[case::letter_for_the_cents(&["Bread", "2C"], &["2C"])]
+    #[case::code_with_a_letter_in_front(&["No.", "A48213"], &[])]
+    // Known limits: these could be amounts too.
+    #[case::table(&["Table", "12"], &["12"])]
+    #[case::year(&["Year", "2026"], &["2026"])]
     fn on_a_page_with_small_cents(#[case] row: &[&str], #[case] expected: &[&str]) {
         assert_eq!(marked(&page(&[TEA, row, MILK], 0.0)), expected);
         assert_eq!(marked(&page(&[TEA, row, MILK], -0.2)), expected);
