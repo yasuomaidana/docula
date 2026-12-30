@@ -21,6 +21,7 @@ pub mod buffer;
 pub mod error;
 pub mod filter;
 pub mod office_raster;
+mod print;
 pub mod raster;
 pub mod visual_region;
 
@@ -34,5 +35,6 @@ pub use filter::{
     rgba_to_grayscale,
 };
 pub use office_raster::OfficeRasterizer;
+pub use print::{PrintLine, is_one_colour, lines_of_print};
 pub use raster::{DocumentVisualExtractor, PdfRegionCropper, Rasterizer, TinySkiaRasterizer};
 pub use visual_region::{VectorizedRegion, VisualRegion};

@@ -14,6 +14,9 @@ const LINES: [&str; 6] = [
 ];
 /// The lower left corner is at (100, 100), so the picture covers 0.168 to 0.55 across and 0.543 to 0.881 down.
 const RECEIPT: &str = "q 227 0 0 284 100 100 cm /X Do Q";
+/// Strokes of one line in the middle of the page, and at its head.
+const LINE: &str = "q 300 0 0 60 100 300 cm /X Do Q";
+const LETTERHEAD: &str = "q 300 0 0 60 100 780 cm /X Do Q";
 const LOGO: &str = "q 120 0 0 60 400 760 cm /X Do Q";
 
 /// A letter with 250 characters and more, and with this content. `/X` is `picture`.
@@ -24,7 +27,7 @@ fn letter(content: &str, picture: &str) -> DocumentSource {
     DocumentSource::from_pdf_bytes(pdf(&resources, &content, &[picture.to_string()]))
 }
 
-/// Rows of dark strokes on light paper, like `rows` lines of print.
+/// Rows of dark strokes on light paper, like `rows` lines of print, each with 20 strokes.
 fn print(rows: usize) -> String {
     let pixel = |x: usize, y: usize| {
         let is_print = (y / 6) % 2 == 1 && y / 12 < rows && (20..180).contains(&x);
@@ -32,6 +35,15 @@ fn print(rows: usize) -> String {
     };
     let data: String = (0..200 * 240).map(|i| pixel(i % 200, i / 200)).collect();
     grey_picture(200, 240, "", &data)
+}
+
+/// One line with 40 strokes, in the middle of the picture.
+fn long_line() -> String {
+    let is_print =
+        |x: usize, y: usize| (16..24).contains(&y) && (20..180).contains(&x) && x % 4 < 2;
+    let pixel = |i: usize| if is_print(i % 200, i / 200) { ' ' } else { '~' };
+    let data: String = (0..200 * 40).map(pixel).collect();
+    grey_picture(200, 40, "", &data)
 }
 
 /// A letter with a receipt on it.
@@ -96,12 +108,15 @@ async fn the_text_of_a_picture_stands_where_the_picture_is(receipt: DocumentSour
 }
 
 const NOT_READ: &str =
-    "1 picture was not read: on page 1, 16 % from the left and 54 % from the top, 13 % of the page";
+    "1 picture was not read: on page 1, 17 % from the left and 54 % from the top, 13 % of the page";
 
 #[rstest]
 #[case::receipt(RECEIPT, print(8), &[NOT_READ])]
 #[case::photo_without_lines(RECEIPT, print(1), &[NOT_READ])]
 #[case::logo(LOGO, print(1), &[])]
+#[case::receipt_in_the_head("q 100 0 0 120 460 690 cm /X Do Q", print(8), &["1 picture was not read: on page 1, 77 % from the left and 4 % from the top, 2 % of the page"])]
+#[case::long_line(LINE, long_line(), &["1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page"])]
+#[case::long_line_in_the_letterhead(LETTERHEAD, long_line(), &[])]
 #[tokio::test]
 async fn without_an_engine_a_picture_is_reported_unless_it_is_a_decoration(
     #[case] place: &str,
