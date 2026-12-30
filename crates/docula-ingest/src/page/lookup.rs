@@ -61,6 +61,11 @@ impl<'a> Ancestry<'a> {
         )
     }
 
+    /// The page or field itself, then the nodes above it.
+    pub fn nodes(&self) -> impl Iterator<Item = &'a Dictionary> {
+        self.0.iter().copied()
+    }
+
     /// Whether there may be more nodes than are searched.
     pub fn is_cut_off(&self) -> bool {
         self.0.len() == MAX_TREE_DEPTH

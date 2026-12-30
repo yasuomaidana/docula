@@ -5,6 +5,7 @@
 
 use super::super::geometry::Rect;
 use super::super::text::{Run, is_blank};
+use super::place::Place;
 
 /// Stands for text that cannot be read.
 pub(super) const UNREAD: &str = "\u{FFFD}";
@@ -56,9 +57,9 @@ impl Note {
         Self { run, in_picture }
     }
 
-    /// Stands for something in `area` that cannot be read.
-    pub fn unread(area: Rect) -> Self {
-        Self::shown(Run::unread(area))
+    /// Stands for something at `place` that cannot be read.
+    pub fn unread(place: Place) -> Self {
+        Self::shown(Run::unread(place.middle()))
     }
 
     fn disputed(run: Run) -> Self {
@@ -85,7 +86,7 @@ pub(super) struct Evidence {
     pub is_single_line: bool,
     /// A viewer does not show the appearance, but the value.
     pub is_redrawn: bool,
-    pub area: Rect,
+    pub place: Place,
 }
 
 impl Evidence {
@@ -104,7 +105,7 @@ impl Evidence {
                 if self.is_redrawn || shown.is_empty() || shown.contains(UNREAD) {
                     // The value is certain where a viewer has only the value to go by.
                     let is_certain = shown.is_empty() && (self.is_redrawn || !is_drawn);
-                    return lines(text, self.area)
+                    return lines(text, self.place, self.is_single_line)
                         .map(|run| Note::shown(run).undrawn().in_doubt(!is_certain))
                         .collect();
                 }
@@ -116,7 +117,7 @@ impl Evidence {
             }
             _ => runs.into_iter().map(Note::shown).collect::<Vec<_>>(),
         };
-        notes.extend((!is_complete).then(|| Note::unread(self.area)));
+        notes.extend((!is_complete).then(|| Note::unread(self.place)));
         notes
     }
 
@@ -128,7 +129,7 @@ impl Evidence {
         let is_visible = runs.iter().all(|run| run.is_visible);
         if self.is_single_line {
             let areas = runs.iter().map(|run| run.area);
-            let area = areas.reduce(Rect::union).unwrap_or(self.area);
+            let area = areas.reduce(Rect::union).unwrap_or(self.place.middle());
             let run = Run::of_text(&words(text).join(" "), area);
             return vec![Note::shown(run).in_doubt(!is_visible)];
         }
@@ -140,19 +141,19 @@ impl Evidence {
 }
 
 /// What somebody wrote about the page. The page does not show it, so it is always in doubt.
-pub(super) fn comment(text: &str, area: Rect) -> impl Iterator<Item = Note> {
-    lines(text, area).map(|run| Note::shown(run).undrawn().in_doubt(true))
+pub(super) fn comment(text: &str, place: Place) -> impl Iterator<Item = Note> {
+    lines(text, place, false).map(|run| Note::shown(run).undrawn().in_doubt(true))
 }
 
-/// The lines of a text that has no appearance, from the top to the bottom of `area`.
-fn lines(text: &str, area: Rect) -> impl Iterator<Item = Run> {
+/// The lines of a text that has no appearance, each with the height of a line.
+fn lines(text: &str, place: Place, is_in_middle: bool) -> impl Iterator<Item = Run> {
     let rows: Vec<&str> = text.trim_end().split('\n').collect();
     let count = rows.len();
     let runs = rows
         .into_iter()
         .enumerate()
         .filter(|(_, row)| has_text(row));
-    runs.map(move |(i, row)| Run::of_text(row, area.row(i, count)))
+    runs.map(move |(i, row)| Run::of_text(row, place.line(i, count, is_in_middle)))
         .collect::<Vec<_>>()
         .into_iter()
 }

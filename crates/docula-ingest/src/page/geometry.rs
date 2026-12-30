@@ -74,6 +74,11 @@ impl Matrix {
         fit.0.iter().all(|part| part.is_finite()).then_some(fit)
     }
 
+    /// How high a point is on the page, for the matrix of a page.
+    pub fn height_of_point(self) -> f32 {
+        self.0[1].abs().max(self.0[3].abs())
+    }
+
     /// Where the matrix puts the origin.
     pub const fn origin(self) -> (f32, f32) {
         (self.0[4], self.0[5])
@@ -171,10 +176,17 @@ impl Rect {
         self.right > self.left && self.bottom > self.top
     }
 
-    /// Row `i` of `count` rows of the same height, the first at the top.
-    pub fn row(self, i: usize, count: usize) -> Self {
-        let height = (self.bottom - self.top) / count as f32;
-        let top = self.top + height * i as f32;
+    /// Row `i` of `count` rows of this `height`, or less if they need more than there is. The first row is at the top,
+    /// or all rows together are in the middle.
+    pub fn row(self, i: usize, count: usize, height: f32, is_in_middle: bool) -> Self {
+        let space = self.bottom - self.top;
+        let height = height.min(space / count as f32);
+        let above = if is_in_middle {
+            (space - height * count as f32) / 2.0
+        } else {
+            0.0
+        };
+        let top = self.top + above + height * i as f32;
         Self {
             top,
             bottom: top + height,

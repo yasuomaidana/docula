@@ -86,6 +86,43 @@ fn a_value_is_decoded(#[case] value: &str, #[case] expected: &str) {
     assert_eq!(read(&found(&bytes)), [(expected, is_certain)]);
 }
 
+/// Text without an appearance stands in a line of its own height, not in all of a high field. Else it would be put into
+/// a line with what is printed beside the field.
+#[rstest]
+#[case::one_line("/V (Ann)", &[[592.0, 608.0]])]
+#[case::several_lines("/Ff 4096 /V (Ann\\nBerlin)", &[[685.0, 700.0], [670.0, 686.0]])]
+#[case::same_line_twice("/Ff 4096 /V (5\\n5)", &[[685.0, 700.0], [670.0, 686.0]])]
+#[case::font_size("/Ff 4096 /DA (0 g /Helv 20 Tf) /V (Ann)", &[[676.0, 700.0]])]
+#[case::size_of_the_form("/Ff 4096 /V (Ann)", &[[685.0, 700.0]])]
+#[case::size_left_to_the_viewer("/Ff 4096 /DA (/Helv 0 Tf) /V (Ann)", &[[685.0, 700.0]])]
+#[case::size_beyond_the_field("/Ff 4096 /DA (/Helv 9999 Tf) /V (Ann)", &[[500.0, 700.0]])]
+#[case::password("/Ff 8192 /V (secret)", &[[592.0, 608.0]])]
+#[case::check_box("/FT /Btn /V /Yes", &[[592.0, 608.0]])]
+fn text_in_a_high_field_has_the_height_of_a_line(
+    #[case] entries: &str,
+    #[case] expected: &[[f32; 2]],
+) {
+    let field = field(entries).replace(RECT, "/Rect [100 500 300 700]");
+    let spans = found(&page_with("/DA (/Helv 12 Tf)", "", "[5 0 R]", &[field]));
+    assert_eq!(spans.len(), expected.len());
+    for (span, [low, high]) in spans.iter().zip(expected) {
+        assert_is_in(span, [100.0, *low, 300.0, *high]);
+        assert!(span.bbox.height() * 842.0 > 14.0);
+    }
+}
+
+/// The place of the text is an estimate, so a value that was flattened is looked for in all of the field. A word of
+/// other text there is not the value.
+#[rstest]
+#[case::flattened("(5) Tj", &[("5", true)])]
+#[case::other_text("(max 5 items) Tj", &[("max 5 items", true), ("5", true)])]
+fn a_high_field_and_the_text_of_the_page(#[case] show: &str, #[case] expected: &[(&str, bool)]) {
+    let content = format!("BT /F1 10 Tf 102 520 Td {show} ET");
+    let field = field("/Ff 4096 /V (5)").replace(RECT, "/Rect [100 500 300 700]");
+    let spans = found(&page_with("", &content, "[5 0 R]", &[field]));
+    assert_eq!(read(&spans), expected);
+}
+
 /// A field inherits its kind, its value and its flags.
 #[rstest]
 #[case::value("/FT /Tx /V (72.50)", &[("72.50", true)])]

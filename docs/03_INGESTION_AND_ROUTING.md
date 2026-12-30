@@ -183,12 +183,15 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
 | shows text | other text, or cleared | the appearance, in doubt |
 | shows text | none | the appearance; in doubt if `NeedAppearances` is set |
 | shows nothing | some | the value, in doubt unless `NeedAppearances` is set |
-| missing | some | the value, one span for each line of it, in `/Rect` |
+| missing | some | the value, one span for each line of it |
 | anything | differs, and `NeedAppearances` is set | the value, because viewers show it; in doubt if the appearance shows other text |
 
 "In doubt" is confidence 0, which sends the document to a person. A value that is only formatted in another way ("1234.5" shown as
 "1,234.50") counts as different.
 
+- **The place of text that has no appearance** is an estimate. Each line gets the height of a line in the font size of `/DA`, or of 12 points,
+  from the top of `/Rect`, or in the middle for a field of one line. A line that the viewer would wrap stays one span. So a high field does not
+  join the printed lines beside it. Signs of check boxes and marks for what was not read stand in the middle, in a line of 12 points.
 - **Check boxes and radio buttons** are given as ☒ (on) or ☐ (off), whatever sign they show, and are in doubt if `/V` and `/AS`
   disagree. Push buttons are left out.
 - **Choices:** the text of the chosen option, not its name in the file. A list shows all of its options at once; only the chosen ones

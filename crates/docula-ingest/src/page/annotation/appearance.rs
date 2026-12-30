@@ -70,7 +70,9 @@ impl<'a> PageReader<'_, 'a> {
         };
         let mut drawing = self.draw_alone(stream, place.then(shared.page), &shared.resources);
         // The rectangle cuts off what lies beside it.
-        drawing.runs.retain(|run| run.area.touches(annotation.area));
+        drawing
+            .runs
+            .retain(|run| run.area.touches(annotation.place.area));
         for run in &mut drawing.runs {
             run.is_doubtful |= !run.is_visible;
         }

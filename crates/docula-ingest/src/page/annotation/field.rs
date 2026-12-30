@@ -5,6 +5,7 @@ use super::super::reader::PageReader;
 use super::super::text::Run;
 use super::appearance::{Appearance, normal};
 use super::evidence::{Drawing, Evidence, Note, UNREAD, has_text, letters};
+use super::place::Place;
 use super::{Annotation, Shared};
 use lopdf::{Dictionary, Document, Object};
 
@@ -28,8 +29,9 @@ impl<'a> PageReader<'_, 'a> {
         let field = Ancestry::above(doc, annotation.entries);
         if field.is_cut_off() {
             // A field further up can say that the value is a password.
-            return vec![Note::unread(annotation.area).undrawn()];
+            return vec![Note::unread(annotation.place).undrawn()];
         }
+        let place = self.field_place(annotation, &field, shared);
         let attribute = |key: &[u8]| field.attribute(doc, key);
         let flags = attribute(b"Ff").and_then(|flags| flags.as_i64().ok());
         let flags = flags.unwrap_or(0);
@@ -57,14 +59,25 @@ impl<'a> PageReader<'_, 'a> {
                     stated: stated.or_else(|| is_unread.then(|| UNREAD.to_string())),
                     is_single_line: flags & MULTILINE == 0,
                     is_redrawn: shared.is_redrawn && kind != Some(b"Sig"),
-                    area: annotation.area,
+                    place,
                 };
                 let mut notes = evidence.compare(drawing);
                 let is_unread = has_picture && kind != Some(b"Sig");
-                notes.extend(is_unread.then(|| Note::unread(annotation.area)));
+                notes.extend(is_unread.then(|| Note::unread(annotation.place)));
                 notes
             }
         }
+    }
+
+    /// The place for the text of a field, whose style can come from above it or from the form.
+    fn field_place(
+        &self,
+        annotation: &Annotation<'a>,
+        field: &Ancestry<'a>,
+        shared: &Shared<'a>,
+    ) -> Place {
+        let styles = field.nodes().chain(shared.form);
+        annotation.place.sized(self.known.doc, styles)
     }
 
     /// A password is never given. That there is one is marked as text that was not read.
@@ -78,7 +91,7 @@ impl<'a> PageReader<'_, 'a> {
         let drawing = self.draw_appearance(annotation, shared);
         let is_filled = stated.is_some_and(|text| has_text(&text))
             || drawing.is_some_and(|drawing| !drawing.runs.is_empty() || !drawing.is_complete);
-        let unread = is_filled.then(|| Note::unread(annotation.area).undrawn());
+        let unread = is_filled.then(|| Note::unread(annotation.place).undrawn());
         unread.into_iter().collect()
     }
 
@@ -98,11 +111,12 @@ impl<'a> PageReader<'_, 'a> {
         let options = options.map_or(&[][..], Vec::as_slice);
         let stated = chosen.and_then(|chosen| self.chosen_text(chosen, options));
         let drawing = self.draw_appearance(annotation, shared);
+        let place = self.field_place(annotation, field, shared);
         let evidence = |stated| Evidence {
             stated,
             is_single_line: !is_list,
             is_redrawn: shared.is_redrawn,
-            area: annotation.area,
+            place,
         };
         if !is_list {
             return evidence(stated).compare(drawing);
@@ -111,7 +125,7 @@ impl<'a> PageReader<'_, 'a> {
             // `/I` holds the places of the chosen options.
             let places = field.attribute(doc, b"I").and_then(|i| i.as_array().ok());
             let is_unread = places.is_some_and(|places| !places.is_empty());
-            let unread = is_unread.then(|| Note::unread(annotation.area).undrawn());
+            let unread = is_unread.then(|| Note::unread(annotation.place).undrawn());
             return unread.into_iter().collect();
         };
         let is_shown = drawing.is_none_or(|drawing| {
@@ -164,7 +178,10 @@ impl<'a> PageReader<'_, 'a> {
         // Only an appearance that is on and shows something, or one the viewer makes, is certain.
         let is_doubtful =
             state.is_disputed || (state.is_on && is_drawn && !has_sign) || !drawing.is_complete;
-        let sign = Run::of_text(if state.is_on { ON } else { OFF }, annotation.area);
+        let sign = Run::of_text(
+            if state.is_on { ON } else { OFF },
+            annotation.place.middle(),
+        );
         let sign = Note::shown(sign).in_doubt(is_doubtful);
         let is_in_picture = !is_doubtful && (has_sign || !state.is_on);
         let sign = if is_in_picture { sign } else { sign.undrawn() };

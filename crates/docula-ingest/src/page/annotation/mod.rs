@@ -8,6 +8,7 @@ mod appearance;
 mod evidence;
 mod field;
 mod overlap;
+mod place;
 mod strings;
 
 use super::budget::Budget;
@@ -21,6 +22,7 @@ pub(super) use evidence::Drawing;
 use evidence::{Evidence, InPicture, Note, UNREAD, comment, has_text, letters};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use overlap::Held;
+use place::Place;
 use std::collections::HashSet;
 
 /// What an entry of `/Annots` costs, and what one that is not a link costs beside it.
@@ -35,6 +37,8 @@ const NO_VIEW: i64 = 1 << 5;
 
 /// What the annotations of all pages share.
 struct Shared<'a> {
+    /// `/AcroForm`.
+    form: Option<&'a Dictionary>,
     /// A viewer paints the fields anew from their values when it opens the file.
     is_redrawn: bool,
     /// For appearances without resources of their own: those of the form, then those of the page.
@@ -48,7 +52,7 @@ struct Annotation<'a> {
     entries: &'a Dictionary,
     /// `/Rect`, its lower left corner first.
     corners: [f32; 4],
-    area: Rect,
+    place: Place,
     /// It is not both on the screen and on paper.
     is_in_one_medium: bool,
     /// The page is rendered as on the screen.
@@ -122,7 +126,7 @@ impl<'a> PageReader<'_, 'a> {
         let Some(annotation) = Annotation::of(doc, entries, shared.page) else {
             return false;
         };
-        if !annotation.area.has_size() {
+        if !annotation.place.area.has_size() {
             return true;
         }
         let notes = match kind {
@@ -130,8 +134,10 @@ impl<'a> PageReader<'_, 'a> {
             b"FreeText" => self.read_free_text(&annotation, shared),
             _ => self.read_markup(kind, &annotation, shared),
         };
+        // Two lines of one annotation can be the same.
+        let earlier = content.annotations.len();
         for note in notes {
-            if !add(note, &annotation, content, &mut self.known.budget) {
+            if !add(note, &annotation, content, earlier, &mut self.known.budget) {
                 return false;
             }
         }
@@ -158,11 +164,11 @@ impl<'a> PageReader<'_, 'a> {
             stated: contents,
             is_single_line: false,
             is_redrawn: false,
-            area: annotation.area,
+            place: annotation.place.sized(self.known.doc, [annotation.entries]),
         };
         let has_picture = drawing.as_ref().is_some_and(|drawing| drawing.has_picture);
         let mut notes = evidence.compare(drawing);
-        notes.extend(has_picture.then(|| Note::unread(annotation.area)));
+        notes.extend(has_picture.then(|| Note::unread(annotation.place)));
         notes
     }
 
@@ -188,13 +194,13 @@ impl<'a> PageReader<'_, 'a> {
             || (is_picture && drawing.runs.is_empty() && contents.is_none());
         let mut notes: Vec<_> = drawing.runs.into_iter().map(Note::shown).collect();
         notes.extend(is_unread.then(|| {
-            let unread = Note::unread(annotation.area);
+            let unread = Note::unread(annotation.place);
             if is_missing { unread.undrawn() } else { unread }
         }));
         notes.extend(
             contents
                 .iter()
-                .flat_map(|text| comment(text, annotation.area)),
+                .flat_map(|text| comment(text, annotation.place)),
         );
         notes
     }
@@ -215,11 +221,12 @@ impl<'a> PageReader<'_, 'a> {
     }
 }
 
-/// Puts a note into `content`, unless the page holds it already. Gives `false` if the file asks for too much work.
+/// Puts a note into `content`, unless the page or one of the `earlier` annotations holds it already. Gives `false` if the file asks for too much work.
 fn add(
     note: Note,
     annotation: &Annotation,
     content: &mut PageContent,
+    earlier: usize,
     budget: &mut Budget,
 ) -> bool {
     let known = content.runs.len() + content.annotations.len();
@@ -231,8 +238,17 @@ fn add(
         in_picture,
     } = note;
     let is_disputed = in_picture == InPicture::Disputed;
-    let known = content.runs.iter_mut().chain(&mut content.annotations);
-    let held = overlap::find(&run, known, is_disputed);
+    let known = content
+        .runs
+        .iter_mut()
+        .chain(&mut content.annotations[..earlier]);
+    // The place of a line that nobody painted is an estimate, so the page can hold it anywhere in the annotation.
+    let around = if in_picture == InPicture::No {
+        annotation.place.area
+    } else {
+        run.area
+    };
+    let held = overlap::find(&run, around, known, is_disputed);
     if is_disputed {
         content.undrawn.push(Run::unread(run.area));
     } else if held != Held::Same && (in_picture == InPicture::No || !annotation.is_on_screen) {
@@ -256,6 +272,7 @@ impl<'a> Shared<'a> {
         let is_redrawn = form.and_then(|form| value(doc, form, b"NeedAppearances"));
         let defaults = form.and_then(|form| dictionary(doc, form, b"DR"));
         Self {
+            form,
             is_redrawn: is_redrawn.is_some_and(|is_redrawn| is_redrawn.as_bool().unwrap_or(false)),
             resources: defaults.into_iter().chain(page.resources(doc)).collect(),
             page: Matrix::of_page(doc, &page),
@@ -270,7 +287,7 @@ impl<'a> Annotation<'a> {
         Some(Self {
             entries,
             corners: [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
-            area: Rect::enclosing(page, (x0, y0), (x1, y1)),
+            place: Place::new(Rect::enclosing(page, (x0, y0), (x1, y1)), page),
             is_in_one_medium: flags & (INVISIBLE | NO_VIEW | PRINT) != PRINT,
             is_on_screen: flags & NO_VIEW == 0,
         })

@@ -55,6 +55,29 @@ async fn a_value_that_the_picture_of_a_scan_lacks_goes_to_review() {
     );
 }
 
+/// The address stands beside three printed lines, in a field as high as they are. Only what is at the same height comes
+/// into one line.
+#[tokio::test]
+async fn a_value_in_a_high_field_does_not_join_the_lines_beside_it() {
+    let lines = "BT /F1 12 Tf 72 700 Td (Acme invoice) Tj 0 -40 Td (Deliver to:) Tj 0 -40 Td (Total 72.50) Tj ET";
+    let field = "/Ff 4096 /V (Ann Smith\\nMain Street 5) /Rect [200 610 400 690]";
+    let source = DocumentSource::from_pdf_bytes(page(lines, field, ""));
+    let (_, result) = extract(&source, NoOcrExpected).await;
+    let text = &result.formatted_text;
+    let lines: Vec<_> = text
+        .lines()
+        .filter_map(|line| Some(line.split_once("] ")?.1))
+        .collect();
+    let expected = [
+        "Acme invoice",
+        "Ann Smith",
+        "Deliver to:    Main Street 5",
+        "Total 72.50",
+    ];
+    assert_eq!(lines, expected, "{text}");
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+}
+
 /// Reads "72.50" if there is something black in the middle of the picture.
 struct SeesBlack;
 
