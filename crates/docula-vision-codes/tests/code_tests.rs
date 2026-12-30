@@ -8,7 +8,7 @@ use qr_image::bitmatrix_to_rgba;
 
 #[test]
 fn test_decode_sepa_epc_qr() {
-    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nAcme Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1234\n";
+    let epc_payload = "BCD\n001\n1\nSCT\nTESTBICX\nAcme Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1234\n";
 
     let writer = MultiFormatWriter;
     let bitmatrix = writer
@@ -34,7 +34,7 @@ fn test_decode_sepa_epc_qr() {
         assert_eq!(sepa.beneficiary_name, "Acme Corp");
         assert_eq!(sepa.iban, "ES1234567890123456789012");
         assert_eq!(sepa.amount, Some(450.75));
-        assert_eq!(sepa.currency, "EUR");
+        assert_eq!(sepa.currency.as_deref(), Some("EUR"));
         assert_eq!(
             sepa.remittance_reference,
             Some("RF18539007547034".to_string())

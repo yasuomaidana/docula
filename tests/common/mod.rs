@@ -23,7 +23,7 @@ impl DocuValidate for Doc {
     }
 }
 
-pub const PAYLOAD: &str = "BCD\n001\n1\nSCT\nTESTBIC\nSECRETPAYEE Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1\n";
+pub const PAYLOAD: &str = "BCD\n001\n1\nSCT\nTESTBICX\nSECRETPAYEE Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1\n";
 
 /// A white 450x550 page with a QR code at (220, 50).
 pub fn page() -> RgbaImage {

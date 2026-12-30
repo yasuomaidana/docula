@@ -2,6 +2,8 @@
 
 Pure-Rust optical code detection (QR and 1D barcodes via `rxing`) and parsing of financial payloads: SEPA EPC, Swiss QR and Mexican SAT CFDI.
 
+A field that the code does not hold is `None`, and a code without a field that its standard requires has no payment fields at all. Nothing is filled in.
+
 ## Key types
 
 `OpticalCodeDetector`, `OpticalCodeType`, `FinancialQrPayload`, `SepaEpcPayload`, `SwissQrPayload`, `MexicanSatCfdiPayload`, `parse_financial_payload`
