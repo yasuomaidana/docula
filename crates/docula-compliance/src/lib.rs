@@ -11,14 +11,14 @@ pub mod directive;
 pub mod ephemeral;
 pub mod error;
 mod finder;
+mod mask;
 mod page;
 pub mod pattern;
-mod personal;
 pub mod redactor;
 
 pub use directive::ActionDirective;
 pub use ephemeral::EphemeralStore;
 pub use error::ComplianceError;
+pub use mask::Masked;
 pub use pattern::CensorPattern;
-pub use personal::{Masked, mask_personal_data};
 pub use redactor::{ComplianceRedactor, Judgement};

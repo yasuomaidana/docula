@@ -1,15 +1,16 @@
 //! Optional few-shot prompting end to end (DOCULA-49): examples declared in `Docula.toml [exemplars]` are
 //! shown to the model only when they are enabled and present; otherwise the prompt is zero-shot.
 
+mod common;
 #[path = "common/pdf.rs"]
 mod pdf;
 #[path = "common/remote.rs"]
 mod remote;
 
+use docula::compliance::{ActionDirective, CensorPattern, ComplianceRedactor};
 use docula::exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair};
 use docula::llm::MockLlmBackend;
-use docula::ocr::SpatialLayoutMap;
-use docula::ocr::{OcrEngine, OcrError};
+use docula::ocr::{MockOcrEngine, OcrEngine, OcrError, SpatialLayoutMap};
 use docula::rag::{RagConfig, RagRetriever};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{BoundingBox, SpatialSpan};
@@ -304,45 +305,30 @@ fn pool_of(pair: TemplatePair) -> ExemplarPool {
 }
 
 #[tokio::test]
-async fn personal_data_of_an_example_does_not_reach_a_remote_model() {
-    let rows: [&[&str]; 9] = [
-        &["Acme", "RFC: AAA010101AAA"],
-        &["Tel.", "5512345678"],
-        &["Correo", "jane@example.com"],
+async fn what_a_page_hides_is_not_sent_from_an_example() {
+    let rows: [&[&str]; 5] = [
+        &["Acme", "RFC: AAA010101AAA", "Tel. 5512345678"],
         &["4000 0566", "5566 5556"],
         &["Tarjeta 4111 1111 1111 1111"],
-        &["IBAN DE89 3704 0044 0532 0130 00"],
-        &["CLABE"],
-        &["646180111800000017"],
+        &["DE89370400440532013000"],
         &["7501055300075 COCA COLA", "37.00"],
     ];
     let answer = serde_json::json!({
-        "vendor": {"name": "Acme", "rfc": "AAA010101AAA", "customerPhone": 5_512_345_678_u64},
-        "payments": [{"card": "4111111111111111", "clabe": "646180111800000017"}],
+        "vendor": {"name": "Acme", "rfc": "AAA010101AAA", "phone": 5_512_345_678_u64},
+        "payments": [{"card": "4111111111111111"}, {"card": 4_111_111_111_111_111_u64}],
         "iban": "DE89370400440532013000",
-        "email": "jane@example.com",
         "total": 37.0
     });
     let (sent, _) = send(pool_of(example(&rows, answer)), None).await;
-    for secret in [
-        "AAA010101",
-        "5512345678",
-        "jane",
-        "4000",
-        "5566",
-        "4111",
-        "DE89",
-        "3704",
-        "6461801",
-    ] {
+    for secret in ["4000", "5566", "4111", "DE89"] {
         assert!(!sent.contains(secret), "{secret} was sent: {sent}");
     }
     for rest in [
-        "Acme",
-        "Tel.    [MASKED]",
+        "Acme    RFC: AAA010101AAA    Tel. 5512345678",
         "7501055300075 COCA COLA    37.00",
-        r#""rfc": "[MASKED]""#,
-        r#""customerPhone": "[MASKED]""#,
+        r#""rfc": "AAA010101AAA""#,
+        r#""phone": 5512345678"#,
+        r#""card": "[MASKED]""#,
         r#""total": 37.0"#,
         "[MASKED] stands for a value",
         "NEW-DOCUMENT-TEXT",
@@ -351,8 +337,67 @@ async fn personal_data_of_an_example_does_not_reach_a_remote_model() {
     }
 }
 
+/// One set of rules for the page, a code, an example and a document of the index: by default all of them show a tax
+/// number to the model, and with a pattern of the user none does.
+#[rstest]
+#[case::default(None)]
+#[case::pattern(Some(r"\b[A-Z]{4}\d{6}[A-Z0-9]{3}\b"))]
+#[case::pattern_for_a_whole_text(Some(r"^[A-Z]{4}\d{6}[A-Z0-9]{3}$"))]
 #[tokio::test]
-async fn an_example_without_personal_data_is_sent_as_it_is() {
+async fn a_pattern_of_the_user_holds_for_all_ways_to_the_model(#[case] rfc: Option<&str>) {
+    let mut redactor = ComplianceRedactor::default();
+    if let Some(rfc) = rfc {
+        let pattern = CensorPattern::new("rfc", rfc, ActionDirective::Censor);
+        redactor.add_pattern(pattern.expect("pattern"));
+    }
+    let page_text = example(
+        &[&["Invoice of Acme", "PAGE010101AAA"]],
+        serde_json::json!({}),
+    );
+    let pair = example(
+        &[&["Acme", "TEXT010101AAA"]],
+        serde_json::json!({"rfc": "JSON010101AAA"}),
+    );
+    let other = example(
+        &[&["Invoice of Acme", "RAGS010101AAA"]],
+        serde_json::json!({}),
+    );
+    let mut retriever = RagRetriever::new(RagConfig::default());
+    retriever.index_page(7, &other.spatial_layout);
+    let spans = page_text.spatial_layout.lines[0].spans.clone();
+    let remote = Arc::new(RecordingRemote {
+        answer: CANNED.to_string(),
+        ..RecordingRemote::default()
+    });
+    let pipeline = DoculaPipeline::builder()
+        .with_config(PipelineConfig {
+            zero_data_egress: false,
+            enable_rag: true,
+            ..PipelineConfig::default()
+        })
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(spans)))
+        .with_compliance_redactor(redactor)
+        .with_exemplar_pool(pool_of(pair))
+        .with_rag_retriever(retriever)
+        .with_llm_backend(remote.clone())
+        .build();
+    let page = common::png(&common::page_with(&[
+        "https://x.example/?re=CODE010101AAA&n=1",
+    ]));
+    pipeline
+        .process::<Receipt>(&page)
+        .await
+        .expect("extraction");
+    let sent = remote.sent();
+    assert!(sent.matches("Invoice of Acme").count() >= 2, "{sent}");
+    for way in ["PAGE", "CODE", "TEXT", "JSON", "RAGS"] {
+        let is_sent = sent.contains(&format!("{way}010101AAA"));
+        assert_eq!(is_sent, rfc.is_none(), "{way}: {sent}");
+    }
+}
+
+#[tokio::test]
+async fn an_example_that_holds_nothing_censored_is_sent_as_it_is() {
     let rows: [&[&str]; 3] = [
         &["Acme", "Folio 4521"],
         &["4500", "1200", "3400"],
@@ -383,7 +428,7 @@ async fn an_example_with_a_number_that_may_be_no_card_is_reported() {
 
 /// The caller fills the index with other documents, which nobody has censored.
 #[tokio::test]
-async fn personal_data_of_an_indexed_document_does_not_reach_a_remote_model() {
+async fn what_a_page_hides_is_not_sent_from_an_indexed_document() {
     let other = example(
         &[
             &["NEW-DOCUMENT-TEXT of Acme"],
@@ -397,7 +442,7 @@ async fn personal_data_of_an_indexed_document_does_not_reach_a_remote_model() {
     let (sent, _) = send(ExemplarPool::new(), Some(retriever)).await;
     assert!(sent.contains("NEW-DOCUMENT-TEXT of Acme"), "{sent}");
     assert!(
-        !sent.contains("5512345678") && !sent.contains("4111"),
+        sent.contains("Tel. 5512345678") && !sent.contains("4111"),
         "{sent}"
     );
 }

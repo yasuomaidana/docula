@@ -1,13 +1,13 @@
 //! Censoring of what reaches the prompt beside the page: optical codes, examples and text of other documents.
 //!
 //! The page itself is censored span by span before it becomes a layout. These texts are not on it, so they are censored
-//! here, by the same patterns. Tax numbers, account numbers, phone numbers and e-mail addresses are left out too. Only
-//! the prompt gets the censored copy: the result and the comparison with the payment codes keep the values.
+//! here, by the same patterns: what the page hides is hidden in them too, and nothing else. Only the prompt gets the
+//! censored copy: the result and the comparison with the payment codes keep the values.
 
 use super::DoculaPipeline;
 use super::reading::counted;
 use super::sanitize::{MASK, mask_json};
-use docula_compliance::{ComplianceRedactor, mask_personal_data};
+use docula_compliance::ComplianceRedactor;
 use docula_exemplar::{ExemplarMetadata, TemplatePair};
 use docula_ocr::{SpatialLayoutMap, TextLine};
 use docula_vision_codes::{FinancialQrPayload, OpticalCodeResult, OpticalCodeType};
@@ -50,18 +50,17 @@ impl PromptCensor<'_> {
 
     fn code(&mut self, code: &OpticalCodeResult) -> OpticalCodeResult {
         let mut code = code.clone();
-        let Some(redactor) = self
-            .redactor
-            .filter(|_| !is_article_number(&code.code_type))
-        else {
+        let Some(redactor) = self.redactor else {
             return code;
         };
+        let without_cards = is_article_number(&code.code_type).then(|| redactor.without_cards());
+        let redactor = without_cards.as_ref().unwrap_or(redactor);
         let raw = redactor.mask("", &code.raw_content, MASK);
         self.doubtful += usize::from(raw.is_doubtful);
         code.raw_content = raw.text;
         code.financial_payload = code
             .financial_payload
-            .and_then(|payload| without_personal_data(redactor, &payload));
+            .and_then(|payload| without_censored(redactor, &payload));
         code
     }
 
@@ -126,7 +125,7 @@ fn is_article_number(code: &OpticalCodeType) -> bool {
 }
 
 /// The payload with its fields censored one by one, because a Swiss QR-bill is a list of numbers.
-fn without_personal_data(
+fn without_censored(
     redactor: &ComplianceRedactor,
     payload: &FinancialQrPayload,
 ) -> Option<FinancialQrPayload> {
@@ -150,7 +149,6 @@ fn censored_layout(
     let judged = redactor.judge_page(&spans);
     let mut is_doubtful = judged.iter().any(|judged| judged.is_doubtful);
     let mut judged = judged.into_iter();
-    let mut name = String::new();
     for line in &mut layout.lines {
         let is_made_of_spans =
             TextLine::from_spans(line.spans.clone()).is_some_and(|made| made.text == line.text);
@@ -162,15 +160,12 @@ fn censored_layout(
             }
         }
         if !is_made_of_spans {
-            let masked = redactor.mask(&name, &line.text, MASK);
+            let masked = redactor.mask("", &line.text, MASK);
             is_doubtful |= masked.is_doubtful;
             line.text = masked.text;
         } else if is_censored && let Some(made) = TextLine::from_spans(line.spans.clone()) {
             line.text = made.text;
         }
-        // A label can stand above its value.
-        let label = std::mem::replace(&mut name, line.text.clone());
-        line.text = mask_personal_data(&label, &line.text, MASK);
     }
     (layout, is_doubtful)
 }

@@ -355,16 +355,10 @@ async fn send(codes: &[&str], config: PipelineConfig) -> (ExtractionResult<Bill>
     (result, remote.sent())
 }
 
-/// Personal data of a code stays on the machine. What else it holds is sent, and the result has it all.
+/// What the page hides is hidden in a code too. What else it holds is sent, and the result has it all.
 #[rstest]
 #[case::card("Pago 4111 1111 1111 1111 OK", &["4111", "1111 1111"], "Pago [MASKED] OK", false)]
 #[case::maybe_no_card("Folio 4111111111111112", &["41111"], "Folio [MASKED]", true)]
-#[case::cfdi(
-    &cfdi("&tt=1160.0"),
-    &["VISM990101474", "XAXX010101000"],
-    "&re=[MASKED]&rr=[MASKED]&tt=1160.0",
-    false
-)]
 #[case::epc(
     &epc("EUR1160.00"),
     &["ES1234567890123456789012"],
@@ -372,14 +366,8 @@ async fn send(codes: &[&str], config: PipelineConfig) -> (ExtractionResult<Bill>
     false
 )]
 #[case::swiss(SWISS, &["CH6431961000004421557"], "Seldwyla", false)]
-#[case::contact(
-    "BEGIN:VCARD\nTEL:5512345678\nEMAIL:jane@example.com\nEND:VCARD",
-    &["5512345678", "jane@"],
-    "END:VCARD",
-    false
-)]
 #[tokio::test]
-async fn personal_data_of_a_code_does_not_reach_a_remote_model(
+async fn what_a_page_hides_is_not_sent_from_a_code(
     #[case] code: &str,
     #[case] secrets: &[&str],
     #[case] rest: &str,
@@ -401,17 +389,20 @@ async fn personal_data_of_a_code_does_not_reach_a_remote_model(
 /// The amounts are compared with the code itself, not with the copy for the model.
 #[tokio::test]
 async fn a_censored_code_is_still_compared() {
-    let (result, _) = send(&[&cfdi("&tt=11600.0")], PipelineConfig::default()).await;
-    let expected = "The extracted `total` is 1160, but a CFDI code of the SAT says 11600";
+    let (result, sent) = send(&[&epc("EUR116.00")], PipelineConfig::default()).await;
+    assert!(sent.contains("[MASKED]"));
+    let expected = "The extracted `total` is 1160, but a SEPA payment code says 116";
     assert_eq!(result.triage_reasons, [expected]);
 }
 
 #[rstest]
 #[case::link("https://example.com/?id=5", true)]
+#[case::tax_numbers(&cfdi("&tt=1160.0"), true)]
+#[case::contact("BEGIN:VCARD\nTEL:5512345678\nEMAIL:jane@example.com\nEND:VCARD", true)]
 #[case::wifi("WIFI:T:WPA;S:guest;P:secret;;", true)]
 #[case::redaction_is_off("4111111111111111", false)]
 #[tokio::test]
-async fn a_code_without_personal_data_is_sent_as_it_is(
+async fn a_code_that_holds_nothing_censored_is_sent_as_it_is(
     #[case] code: &str,
     #[case] enable_redaction: bool,
 ) {
@@ -420,6 +411,7 @@ async fn a_code_without_personal_data_is_sent_as_it_is(
         ..PipelineConfig::default()
     };
     let (_, sent) = send(&[code], config).await;
-    let end = format!("PAYLOADS:\n- Format: QrCode, Raw: {code:?}\n\n");
-    assert!(sent.contains(&end), "{sent}");
+    let line = format!("PAYLOADS:\n- Format: QrCode, Raw: {code:?}\n");
+    assert!(sent.contains(&line), "{sent}");
+    assert!(!sent.contains("[MASKED]"), "{sent}");
 }

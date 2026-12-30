@@ -224,38 +224,47 @@ A pattern of your own from `CensorPattern::new` matches exactly as it is written
 spans that hold parts of one number and for numbers in JSON, and masks article numbers too. It does not see a number that is cut over
 several JSON strings (DOCULA-95).
 
-### 4.2 What else reaches the model
+### 4.2 What reaches the model
 
-While `enable_redaction` is on, everything of a document that goes into the prompt is censored:
+**Tax numbers, phone numbers, e-mail addresses, names and addresses go to the model**, from pages, codes and examples: the extraction
+needs them. The default patterns censor only card numbers, an IBAN that stands alone, and US Social Security Numbers. While
+`enable_redaction` is on, which is the default, the same patterns hold for every part of the prompt:
 
 | Part of the prompt | What is done |
 |---|---|
-| Text of the page | censored span by span, as above. Tax numbers, phone numbers and e-mail addresses stay, because invoices need them |
-| Content of an optical code, and its payment fields | each value is replaced by `[MASKED]`, the rest stays |
+| Text of the page | censored span by span, as above |
+| Content of an optical code, and its payment fields | each censored value is replaced by `[MASKED]`, the rest stays |
 | Examples: text, JSON answer and document type | the same; where a page loses a whole span, the example has `[MASKED]`. The keys of the JSON stay |
-| Text of other documents from the index of `RagRetriever` | the same |
+| Text of other documents from the index of `RagRetriever` | like a code |
 | Errors of an answer that is asked for again | not censored: they quote the answer of the model, which saw censored text only |
 | JSON schema with its descriptions | not censored: it is written by the developer |
 | File name, document id, metadata of the file and of examples, reasons for review, corrections of reviewers | not in the prompt. A correction gets there as an example |
 | Pictures | not in the prompt |
 
-In codes, examples and texts of the index these are replaced: what the patterns of the redactor find (IBAN, card number, SSN, and your own
-patterns), and also
+**To censor more**, add a pattern of your own. It holds for all four kinds of text:
 
-- **e-mail addresses**;
-- **phone numbers** with the code of a country (`+52 …`), with brackets or dashes, alone in a line as `55 1234 5678`, or behind a name such
-  as `Tel.`, `phone` or `TEL:`;
-- **account numbers**: every IBAN and CLABE with the right check digits, and numbers behind a name such as `account`, `cuenta` or `Konto`;
-- **tax numbers**: RFC, CURP, the VAT numbers of the European Union, CNPJ, CPF and the Swiss UID by their form, the buyer and seller in
-  Portuguese invoice codes, and others behind a name such as `NIF`, `RUC` or `Tax ID`.
+```rust
+let mut redactor = ComplianceRedactor::default();
+redactor.add_pattern(CensorPattern::new(
+    "rfc",
+    r"\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b",
+    ActionDirective::Censor,
+)?);
+let pipeline = DoculaPipeline::builder()
+    .with_compliance_redactor(redactor)
+    .build();
+```
 
-The key of a JSON value and the label in front of a value or above it count as its name. A model that sees `[MASKED]` is told what it stands for.
+A page loses the whole span in which the pattern matches; the other texts lose only the match. A pattern with `^` and `$` is tried on
+each line of a code and on each part of it, such as the values of a link, and so are the fields of a payment code. A model that sees
+`[MASKED]` is told what it stands for. An example whose answer holds `[MASKED]` can still teach it to answer that, so censor a value only
+when you do not want it extracted.
 
 The result and the comparison with the payment codes use the complete values, inside the process. If a masked number may be no card number, the
-document goes to review; for an example, `exemplar_doubts` says so. An EAN or UPC bar code holds an article number and is sent as it is.
+document goes to review; for an example, `exemplar_doubts` says so. An EAN or UPC bar code holds an article number, so it is not judged as a card number.
 
-**What can still leak from a code or an example:** a phone, account or tax number without a name that has none of these forms, such as ten digits in one piece;
-a value that is packed or encoded, except for `%40` and the like in links; names and postal addresses.
+**What can still leak from a code or an example:** besides what leaks from a page, a value that is packed or encoded, except for `%40` and the
+like in links.
 
 ---
 

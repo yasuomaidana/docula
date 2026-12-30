@@ -1,15 +1,13 @@
-//! Personal data inside a longer text, such as the content of an optical code or the example of a prompt.
+//! Censoring inside a longer text, such as the content of an optical code or the example of a prompt.
 //!
 //! The text of a page is censored span by span: what stands beside a card number is lost with it. Here only the value
-//! itself is replaced, because a code or an example is one long text.
+//! itself is replaced, because a code or an example is one long text. The patterns are the same.
 
-mod kinds;
-
-use crate::business::uuids;
+use crate::article::names_a_card;
+use crate::business::names_a_clabe;
 use crate::digits::is_digit;
-use crate::finder::{contains, in_order};
+use crate::finder::in_order;
 use crate::redactor::ComplianceRedactor;
-use kinds::{is_creditor_reference, personal_data};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -28,55 +26,71 @@ pub struct Masked {
 }
 
 impl ComplianceRedactor {
-    /// Replaces everything in `text` that this redactor censors on a page, and also tax numbers, account numbers, phone
-    /// numbers and e-mail addresses, by `mask`. Each line is judged alone.
+    /// Replaces every value in `text` that this redactor censors on a page by `mask`. Each line is judged alone.
     ///
-    /// `name` is what the text is called, such as the key of a value in JSON, or "". Some numbers show only by their name
-    /// what they are: `5512345678` is masked when it is called `phone`.
+    /// `name` is what the text is called, such as the key of a value in JSON, or "". It counts like a label in front of the
+    /// text when it speaks of a card or a CLABE.
     #[must_use]
     pub fn mask(&self, name: &str, text: &str, mask: &str) -> Masked {
+        let name = in_words(name);
+        let is_label = names_a_card(&name) || names_a_clabe(&name);
+        let label = if is_label { name + ": " } else { String::new() };
         let mut is_doubtful = false;
         let text = by_line(text, |line| {
-            let (own, is_line_doubtful) = self.own_values(line);
+            let (values, is_line_doubtful) = self.values(&label, line);
             is_doubtful |= is_line_doubtful;
-            let values = [own, named(name, line)].concat();
             replace(line, values, mask, |field| {
-                !self.own_values(field).0.is_empty()
+                !self.values(&label, field).0.is_empty()
             })
         });
         Masked { text, is_doubtful }
     }
 
-    /// Where the patterns of this redactor match the line. A pattern for a whole text is also tried on each part of it.
-    fn own_values(&self, line: &str) -> (Vec<Range<usize>>, bool) {
+    /// This redactor without the default pattern of card numbers, for a text that is known to be no card number.
+    #[must_use]
+    pub fn without_cards(&self) -> Self {
+        let others = self.censoring().filter(|pattern| !pattern.is_card());
+        Self::new(others.cloned().collect())
+    }
+
+    /// Where the patterns match the line behind its label, and whether a number may be no card number. A pattern for a whole
+    /// text is also tried on each part of the line.
+    fn values(&self, label: &str, line: &str) -> (Vec<Range<usize>>, bool) {
         let mut values = Vec::new();
+        let mut is_doubtful = false;
         for pattern in self.censoring() {
-            let found = pattern.matches(line);
             if pattern.is_card() {
-                values.extend(found.map(|card| with_all_digits(line, card)));
+                let labelled = format!("{label}{line}");
+                let cards = pattern.matches(&labelled);
+                let cards = cards
+                    .filter(|card| card.end > label.len())
+                    .map(|card| card.start.saturating_sub(label.len())..card.end - label.len());
+                values.extend(cards.map(|card| with_all_digits(line, card)));
+                is_doubtful |= pattern.is_doubtful(&labelled);
                 continue;
             }
-            values.extend(found);
-            let is_end = |c: char| c.is_whitespace() || FIELD_ENDS.contains(&c);
-            let mut start = 0;
-            for field in line.split_inclusive(is_end) {
-                let found = pattern.matches(field.trim_end_matches(is_end));
-                values.extend(found.map(|at| start + at.start..start + at.end));
-                start += field.len();
+            for part in parts(line) {
+                let found = pattern.matches(&line[part.clone()]);
+                values.extend(found.map(|found| part.start + found.start..part.start + found.end));
             }
         }
-        values.retain(|value| !is_creditor_reference(&line[value.clone()]));
-        (values, self.is_doubtful(line))
+        (values, is_doubtful)
     }
 }
 
-/// Like [`ComplianceRedactor::mask`], for a text whose card numbers are judged already, such as the line of a page. Only
-/// tax numbers, account numbers, phone numbers and e-mail addresses are replaced.
-#[must_use]
-pub fn mask_personal_data(name: &str, text: &str, mask: &str) -> String {
-    by_line(text, |line| {
-        replace(line, named(name, line), mask, |_| false)
-    })
+/// The whole line, and each value in it, both without the blanks around them.
+fn parts(line: &str) -> Vec<Range<usize>> {
+    let bare = line.trim();
+    let start = line.len() - line.trim_start().len();
+    let whole = start..start + bare.len();
+    let is_end = |c: char| c.is_whitespace() || FIELD_ENDS.contains(&c);
+    let mut start = 0;
+    let fields = line.split_inclusive(is_end).map(|field| {
+        let at = start;
+        start += field.len();
+        at..at + field.trim_end_matches(is_end).len()
+    });
+    std::iter::once(whole).chain(fields).collect()
 }
 
 fn by_line(text: &str, mut change: impl FnMut(&str) -> String) -> String {
@@ -87,21 +101,7 @@ fn by_line(text: &str, mut change: impl FnMut(&str) -> String) -> String {
     lines.collect()
 }
 
-/// Where personal data stands in the line, which is called `name`.
-fn named(name: &str, line: &str) -> Vec<Range<usize>> {
-    let name = if name.is_empty() {
-        String::new()
-    } else {
-        format!("{}: ", in_words(name))
-    };
-    let found = personal_data(&format!("{name}{line}")).into_iter();
-    found
-        .filter(|value| value.end > name.len())
-        .map(|value| value.start.saturating_sub(name.len())..value.end - name.len())
-        .collect()
-}
-
-/// `customerPhone` as `customer Phone`.
+/// `visa_cardNumber` as `visa card Number`.
 fn in_words(name: &str) -> String {
     let mut words = String::new();
     let mut was_small = false;
@@ -110,7 +110,7 @@ fn in_words(name: &str) -> String {
             words.push(' ');
         }
         was_small = c.is_lowercase();
-        words.push(c);
+        words.push(if c == '_' { ' ' } else { c });
     }
     words
 }
@@ -145,13 +145,11 @@ fn replace(
     let mut start = 0;
     for field in line.split(['&', '?', '|']) {
         let plain = plain(field);
-        if plain != field && (is_censored(&plain) || !personal_data(&plain).is_empty()) {
+        if plain != field && is_censored(&plain) {
             values.push(start..start + field.len());
         }
         start += field.len() + 1;
     }
-    let uuids = uuids(line);
-    values.retain(|value| !uuids.iter().any(|uuid| contains(uuid, value)));
     let mut text = String::with_capacity(line.len());
     let mut done = 0;
     for value in in_order(values) {

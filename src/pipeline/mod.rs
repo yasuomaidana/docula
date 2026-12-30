@@ -53,7 +53,7 @@ pub struct ExtractionResult<T> {
     /// counts as 1.0. It is 0.0 when no text was read, or when the document has pages that were not read.
     pub confidence: f32,
     /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload. Here the payload is
-    /// complete: the model gets a copy without card numbers and personal data.
+    /// complete: the model gets a copy without what the redactor censors.
     pub optical_codes: Vec<OpticalCodeResult>,
     /// Crops of the codes tagged `@mask`, whose payload is not read.
     pub masked_code_regions: Vec<ImageCrop>,
