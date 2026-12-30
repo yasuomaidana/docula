@@ -8,6 +8,7 @@ use super::evidence::{Drawing, Evidence, Note, UNREAD, has_text, letters};
 use super::place::Place;
 use super::strings::{BYTE_COST, decode};
 use super::{Annotation, Shared};
+use docula_core::Doubt;
 use lopdf::{Dictionary, Document, Object};
 
 /// Bits of `/Ff`.
@@ -141,7 +142,9 @@ impl<'a> PageReader<'_, 'a> {
                 || self.can_do(work) && text.lines().all(|line| shown.contains(&letters([line])))
         });
         let notes = evidence(Some(text)).compare(None).into_iter();
-        notes.map(|note| note.in_doubt(!is_shown)).collect()
+        notes
+            .map(|note| note.in_doubt(!is_shown, Doubt::DisputedValue))
+            .collect()
     }
 
     /// The text of the chosen options, one in each line. An option can have a name in the file and another text on
@@ -195,7 +198,7 @@ impl<'a> PageReader<'_, 'a> {
             if state.is_on { ON } else { OFF },
             annotation.place.middle(),
         );
-        let sign = Note::shown(sign).in_doubt(is_doubtful);
+        let sign = Note::shown(sign).in_doubt(is_doubtful, Doubt::DisputedValue);
         let is_in_picture = !is_doubtful && (has_sign || !state.is_on);
         let sign = if is_in_picture { sign } else { sign.undrawn() };
         // Some appearances have the label of the box too.

@@ -28,7 +28,7 @@ fn page(content: &str, field: &str, shown: &str) -> Vec<u8> {
 #[case::no_appearance("/V (72.50)", &[])]
 #[case::other_value(
     "/V (99.90) /AP << /N 6 0 R >>",
-    &["Low OCR confidence on line \"72.50\": \"72.50\" read at 0.00, required 0.85"]
+    &["Check \"72.50\" on line \"72.50\": the value in the file and what the page shows differ, or could not be compared"]
 )]
 #[tokio::test]
 async fn the_value_of_a_digital_page_is_read_or_goes_to_review(
@@ -52,7 +52,9 @@ async fn a_value_that_the_picture_of_a_scan_lacks_goes_to_review() {
     assert!(result.formatted_text.contains("72.50"));
     assert_eq!(
         result.triage_reasons,
-        [r#"Low OCR confidence on line "72.50": "72.50" read at 0.00, required 0.85"#]
+        [
+            r#"Check "72.50" on line "72.50": the form field or note is not in the picture of the page that was read"#
+        ]
     );
 }
 

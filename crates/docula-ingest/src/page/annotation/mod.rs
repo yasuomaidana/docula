@@ -19,6 +19,7 @@ use super::reader::{MAX_RUNS, PageReader};
 use super::text::Run;
 use super::{Matrix, PageContent};
 use appearance::Appearance;
+use docula_core::Doubt;
 pub(super) use evidence::Drawing;
 use evidence::{Evidence, InPicture, Note, UNREAD, comment, has_text, letters};
 use lopdf::{Dictionary, Document, Object, ObjectId};
@@ -307,13 +308,18 @@ fn add(
         content.undrawn.push(Run::unread(run.area));
     } else if held != Held::Same && (in_picture == InPicture::No || !annotation.is_on_screen) {
         let mut undrawn = run.clone();
-        undrawn.is_doubtful = true;
+        undrawn.distrust(Doubt::NotInPicture);
         content.undrawn.push(undrawn);
     }
     if held == Held::Same {
         return true;
     }
-    run.is_doubtful |= held == Held::Other || annotation.is_in_one_medium;
+    if held == Held::Other {
+        run.distrust(Doubt::OtherTextThere);
+    }
+    if annotation.is_in_one_medium {
+        run.distrust(Doubt::OneMedium);
+    }
     content.annotations.push(run);
     true
 }

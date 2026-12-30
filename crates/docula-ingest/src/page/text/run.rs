@@ -3,6 +3,7 @@
 use super::super::geometry::Rect;
 use super::spacing::{BASELINE, End, Joint, Spacing, Start, made_gap};
 use super::torn::may_go_on;
+use docula_core::Doubt;
 
 const UNREAD: &str = "\u{FFFD}";
 /// Runs whose baselines are at most this far apart, in parts of the page, are looked at as one line. With larger
@@ -23,8 +24,8 @@ pub(crate) struct Run {
     pub characters: usize,
     /// How many of them are not known.
     pub unread: usize,
-    /// Two digits are placed so that they can be of one number or of two.
-    pub is_doubtful: bool,
+    /// Why a person has to look at it, although all characters are known.
+    pub doubt: Option<Doubt>,
     /// Where a blank between digits stands in `text` for a gap on the page, and how wide the gap is.
     pub(super) made_blanks: Vec<(usize, f32)>,
     /// The first character, and the last one. A run without them stands for text that was not read.
@@ -40,7 +41,7 @@ impl Run {
             is_visible,
             characters: 0,
             unread: 0,
-            is_doubtful: false,
+            doubt: None,
             made_blanks: Vec::new(),
             ends: None,
         }
@@ -63,6 +64,11 @@ impl Run {
             run.push(Some(part).filter(|part| *part != UNREAD), area);
         }
         run
+    }
+
+    /// A person has to look at it. An earlier cause stays.
+    pub(in crate::page) fn distrust(&mut self, doubt: Doubt) {
+        self.doubt.get_or_insert(doubt);
     }
 
     pub(super) fn push(&mut self, text: Option<&str>, area: Rect) {
@@ -136,8 +142,8 @@ impl Run {
         };
         let spacing = Spacing::between(end, &start);
         if spacing.is_doubtful {
-            self.is_doubtful = true;
-            next.is_doubtful = true;
+            self.doubt.get_or_insert(Doubt::UncertainSpacing);
+            next.distrust(Doubt::UncertainSpacing);
         }
         if spacing.joint != Joint::Joined || self.is_visible != next.is_visible {
             return Some(next);
@@ -157,7 +163,7 @@ impl Run {
         self.area = self.area.union(next.area);
         self.characters += next.characters;
         self.unread += next.unread;
-        self.is_doubtful |= next.is_doubtful;
+        self.doubt = self.doubt.or(next.doubt);
         None
     }
 }
@@ -205,13 +211,15 @@ pub(in crate::page) fn join_touching(runs: Vec<Run>) -> Vec<Run> {
 /// `runs` stand in the order of their lines, from left to right.
 fn mark_torn_numbers(runs: &mut [(usize, Run)]) {
     for (_, run) in &mut *runs {
-        run.is_doubtful |= run.has_torn_number();
+        if run.has_torn_number() {
+            run.distrust(Doubt::AmountInParts);
+        }
     }
     for i in 1..runs.len() {
         let behind = runs.get(i + 1).map(|(_, run)| run);
         if runs[i - 1].1.is_torn_from(&runs[i].1, behind) {
-            runs[i - 1].1.is_doubtful = true;
-            runs[i].1.is_doubtful = true;
+            runs[i - 1].1.distrust(Doubt::AmountInParts);
+            runs[i].1.distrust(Doubt::AmountInParts);
         }
     }
 }

@@ -122,8 +122,8 @@ impl PdfInspector {
             && unread as f32 / characters as f32 <= config.max_replacement_char_ratio
     }
 
-    /// The runs as spans. One with a character that is not known, or with digits of which it is not certain that they
-    /// belong together, has confidence 0, so that a person looks at it.
+    /// The runs as spans. One with a character that is not known, or with another doubt, has confidence 0 and the cause,
+    /// so that a person looks at it.
     fn spatial_spans<'r>(
         runs: impl IntoIterator<Item = &'r Run>,
         page_index: usize,
@@ -134,10 +134,9 @@ impl PdfInspector {
                 let bbox = run.bounding_box();
                 let mut span =
                     SpatialSpan::with_clamped_confidence(&*run.text, bbox, page_index, 1.0);
-                if run.unread > 0 {
-                    span.distrust(Doubt::UnreadableText);
-                } else if run.is_doubtful {
-                    span.distrust(Doubt::UncertainSpacing);
+                let unread = (run.unread > 0).then_some(Doubt::UnreadableText);
+                if let Some(doubt) = unread.or(run.doubt) {
+                    span.distrust(doubt);
                 }
                 span
             })
