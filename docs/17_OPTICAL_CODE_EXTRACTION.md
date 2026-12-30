@@ -164,6 +164,8 @@ No field is ever filled in:
 - A field that the standard allows to be missing is `None` when it is missing or cannot be read.
 - A code that lacks a field its standard requires, or holds one that cannot be read, is refused:
   `financial_payload` is `None`. `raw_content` still holds the text of the code.
+- A code is also refused when an optional field has a form that points to lines out of place: the BIC, the purpose and the
+  remittance fields of a SEPA code (see "lost lines"), and a street or building number of a Swiss code that is too long.
 
 | Code | Standard | The code is refused without | `None` when missing or not readable |
 |---|---|---|---|
@@ -172,9 +174,9 @@ No field is ever filled in:
 | CFDI | Anexo 20 of the RMF 2022 (DOF, 13 January 2022), section I.D | UUID, RFC of issuer and receiver, total | the end of the seal (`fe`) |
 
 - **SEPA, lost lines.** A program that leaves out an empty line moves all later fields. The code is refused when the amount
-  line does not begin with `EUR`, when the purpose has more than 4 characters, when another line is longer than the
-  standard allows, or when there are more than 12 lines. A short text in the place of the reference cannot be noticed. An
-  amount after `EUR` that is not a number from 0.01 to 999999999.99 is only missing.
+  line does not begin with `EUR`, when the purpose is not 1 to 4 letters or digits, when the BIC does not have
+  8 or 11, when another line is longer than the standard allows, or when there are more than 12 lines. A short text in the
+  place of the reference cannot be noticed. An amount after `EUR` that is not a number from 0.01 to 999999999.99 is only missing.
 - **Swiss address.** Version 2.4 allows only the structured address (`S`). Bills from before may have two free lines (`K`,
   version 2.2 of the guidelines) and are still read. An amount of 0.00 marks a bill that is not to be paid (chapter 4.4).
 - **CFDI.** A field that is given twice with different values cannot be read. `&` in an RFC may be written as `&`, `%26` or
