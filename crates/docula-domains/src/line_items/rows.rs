@@ -1,5 +1,6 @@
 //! Grouping OCR spans into the printed rows of a receipt.
 
+use super::Printed;
 use docula_core::SpatialSpan;
 
 /// One word, with the span it came from.
@@ -17,10 +18,9 @@ pub(super) struct Row(pub Vec<usize>);
 /// Two spans share a row when their centres are closer than this part of the smaller height.
 const SAME_ROW: f32 = 0.5;
 
-/// Groups the spans of every page into rows, from top to bottom.
-pub(super) fn group(spans: &[SpatialSpan]) -> Vec<Row> {
+/// Groups the given spans of every page into rows, from top to bottom.
+pub(super) fn group(spans: &[SpatialSpan], mut order: Vec<usize>) -> Vec<Row> {
     let center = |i: usize| spans[i].bbox.centroid();
-    let mut order: Vec<usize> = (0..spans.len()).collect();
     order.sort_by(|&a, &b| {
         let pages = spans[a].page_index.cmp(&spans[b].page_index);
         pages.then(center(a).y.total_cmp(&center(b).y))
@@ -67,13 +67,22 @@ impl Row {
             .collect()
     }
 
-    pub fn text(&self, spans: &[SpatialSpan]) -> String {
+    /// What is reported of the row.
+    pub fn printed(&self, spans: &[SpatialSpan]) -> Printed {
+        Printed {
+            text: self.text(spans),
+            confidence: self.confidence(spans),
+            spans: self.0.clone(),
+        }
+    }
+
+    fn text(&self, spans: &[SpatialSpan]) -> String {
         let texts: Vec<&str> = self.0.iter().map(|&i| spans[i].text.trim()).collect();
         texts.join(" ")
     }
 
     /// The least certain span of the row.
-    pub fn confidence(&self, spans: &[SpatialSpan]) -> f32 {
+    fn confidence(&self, spans: &[SpatialSpan]) -> f32 {
         let scores = self.0.iter().map(|&i| spans[i].confidence);
         scores.fold(1.0, f32::min)
     }
