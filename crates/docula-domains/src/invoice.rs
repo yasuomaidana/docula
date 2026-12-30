@@ -355,66 +355,77 @@ macro_rules! docula_invoice {
     (@adapters $name:ident) => {
         #[cfg(feature = "vision-codes")]
         impl $name {
-            pub fn apply_sepa_epc(&mut self, epc: &$crate::docula_vision_codes::types::SepaEpcPayload) {
-                let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
-                payment.iban = Some(epc.iban.clone());
-                if !epc.bic.is_empty() {
-                    payment.bic = Some(epc.bic.clone());
-                }
-                payment.beneficiary_name = Some(epc.beneficiary_name.clone());
-                if let Some(ref rem) = epc.remittance_text {
-                    payment.reference = Some(rem.clone());
-                } else if let Some(ref rem_ref) = epc.remittance_reference {
-                    payment.reference = Some(rem_ref.clone());
-                }
-
-                if self.currency.is_empty() {
-                    self.currency = if epc.currency.is_empty() {
-                        "EUR".to_string()
-                    } else {
-                        epc.currency.clone()
-                    };
-                }
-                if let Some(amt) = epc.amount
-                    && self.total_amount == 0.0
-                {
-                    self.total_amount = amt;
-                }
-            }
-
-            /// Applies the total, issuer RFC and folio of a CFDI verification QR.
+            /// Completes the payment data, the currency and the total from an EPC code.
             ///
-            /// The QR does not carry the currency, and a CFDI can be issued in any. A currency that is
-            /// already set is kept; an empty one is assumed to be `MXN`.
-            pub fn apply_sat_cfdi(&mut self, cfdi: &$crate::docula_vision_codes::types::MexicanSatCfdiPayload) {
-                if self.currency.is_empty() {
-                    self.currency = "MXN".to_string();
-                }
-                self.total_amount = cfdi.total;
-                if self.vendor_tax_id.is_none() {
-                    self.vendor_tax_id = Some(cfdi.rfc_issuer.clone());
-                }
-                if self.invoice_number.is_none() {
-                    self.invoice_number = Some(cfdi.uuid.clone());
-                }
+            /// A value of the document is never replaced. The result lists the fields where document and code
+            /// say something different, for a person to review.
+            #[must_use = "the contradictions between the document and its code need a review"]
+            pub fn apply_sepa_epc(
+                &mut self,
+                epc: &$crate::docula_vision_codes::types::SepaEpcPayload,
+            ) -> Vec<$crate::invoice::ValidationError> {
+                let mut completion = $crate::completion::Completion::default();
+                let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
+                completion.text("payment_info.iban", &mut payment.iban, [&epc.iban]);
+                completion.text("payment_info.bic", &mut payment.bic, &epc.bic);
+                completion.text("payment_info.beneficiary_name", &mut payment.beneficiary_name, [&epc.beneficiary_name]);
+                completion.text(
+                    "payment_info.reference",
+                    &mut payment.reference,
+                    epc.remittance_text.iter().chain(&epc.remittance_reference),
+                );
+                completion.total(
+                    (&mut self.currency, &mut self.total_amount),
+                    epc.currency.as_deref(),
+                    epc.amount,
+                );
+                completion.into_contradictions()
             }
 
-            pub fn apply_swiss_qr(&mut self, swiss: &$crate::docula_vision_codes::types::SwissQrPayload) {
-                let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
-                payment.iban = Some(swiss.iban.clone());
-                payment.beneficiary_name = Some(swiss.creditor_name.clone());
-                if let Some(ref reference) = swiss.reference {
-                    payment.reference = Some(reference.clone());
-                }
+            /// Completes the total, the issuer RFC and the folio from a CFDI verification code.
+            ///
+            /// A value of the document is never replaced. The result lists the fields where document and code
+            /// say something different, for a person to review. The code does not hold the currency, and a CFDI
+            /// can be issued in any, so the currency stays as it is, also when it is empty. The folio of the
+            /// code is compared with an invoice number that has the form of a UUID; any other number is the
+            /// vendor's own.
+            #[must_use = "the contradictions between the document and its code need a review"]
+            pub fn apply_sat_cfdi(
+                &mut self,
+                cfdi: &$crate::docula_vision_codes::types::MexicanSatCfdiPayload,
+            ) -> Vec<$crate::invoice::ValidationError> {
+                let mut completion = $crate::completion::Completion::default();
+                completion.total(
+                    (&mut self.currency, &mut self.total_amount),
+                    None,
+                    Some(cfdi.total),
+                );
+                completion.text("vendor_tax_id", &mut self.vendor_tax_id, [&cfdi.rfc_issuer]);
+                completion.folio("invoice_number", &mut self.invoice_number, &cfdi.uuid);
+                completion.into_contradictions()
+            }
 
-                if self.currency.is_empty() {
-                    self.currency = swiss.currency.clone();
-                }
-                if let Some(amt) = swiss.amount
-                    && self.total_amount == 0.0
-                {
-                    self.total_amount = amt;
-                }
+            /// Completes the payment data, the currency and the total from a Swiss QR-bill.
+            ///
+            /// A value of the document is never replaced. The result lists the fields where document and code
+            /// say something different, for a person to review.
+            #[must_use = "the contradictions between the document and its code need a review"]
+            pub fn apply_swiss_qr(
+                &mut self,
+                swiss: &$crate::docula_vision_codes::types::SwissQrPayload,
+            ) -> Vec<$crate::invoice::ValidationError> {
+                let mut completion = $crate::completion::Completion::default();
+                let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
+                completion.text("payment_info.iban", &mut payment.iban, [&swiss.iban]);
+                completion.text("payment_info.beneficiary_name", &mut payment.beneficiary_name, [&swiss.creditor_name]);
+                completion.text("payment_info.reference", &mut payment.reference, &swiss.reference);
+                completion.total(
+                    (&mut self.currency, &mut self.total_amount),
+                    Some(&swiss.currency),
+                    // 0.00 marks a bill that is not to be paid; it says nothing about the total.
+                    swiss.amount.filter(|amount| *amount != 0.0),
+                );
+                completion.into_contradictions()
             }
         }
     };
