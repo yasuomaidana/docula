@@ -120,8 +120,8 @@ impl TriageGate {
             .collect();
         match doubtful.len().saturating_sub(Self::MAX_NAMED_LINES) {
             0 => {}
-            1 => reasons.push("Low OCR confidence on 1 more line".to_string()),
-            more => reasons.push(format!("Low OCR confidence on {more} more lines")),
+            1 => reasons.push("1 more line needs a check".to_string()),
+            more => reasons.push(format!("{more} more lines need a check")),
         }
         reasons
     }

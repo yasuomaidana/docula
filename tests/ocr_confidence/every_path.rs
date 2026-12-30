@@ -6,6 +6,7 @@ use docula::pipeline::DoculaPipelineError;
 use docula::preprocess::PageRasterBuffer;
 use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
 use docula_compliance::CensorPattern;
+use docula_core::Doubt;
 use std::path::Path;
 
 #[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
@@ -317,9 +318,12 @@ async fn a_page_with_nothing_but_censored_text_goes_to_review() {
 #[rstest]
 #[tokio::test]
 async fn a_region_without_a_character_goes_to_review(scan: DocumentSource) {
-    let spans = vec![clear(0.1), span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0)];
+    let mut region = span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0);
+    region.distrust(Doubt::UnreadableRegion);
+    let spans = vec![clear(0.1), region];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
-    assert!(reasons(&result).contains("read at 0.00"), "{result:?}");
+    let cause = "something is printed there that could not be read";
+    assert!(reasons(&result).contains(cause), "{result:?}");
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
 }
 

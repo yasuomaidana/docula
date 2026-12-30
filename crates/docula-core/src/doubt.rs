@@ -25,6 +25,23 @@ pub enum Doubt {
     NoConfidence,
     /// A number in a text on its side, which belongs to no row.
     Sideways,
+    /// Parts of an amount that a file places with a blank between them: "12." and "50".
+    AmountInParts,
+    /// A form field or note whose value in the file is not what the page shows, or cannot be compared with it.
+    DisputedValue,
+    /// What somebody wrote about the page: the comment of a mark, a stamp or a note.
+    Comment,
+    /// Text of a form field or note that nobody sees.
+    HiddenText,
+    /// A form field or note that is only on the screen or only on paper.
+    OneMedium,
+    /// A form field or note at a place where the page has other text.
+    OtherTextThere,
+    /// A form field or note that the picture of the page does not show.
+    NotInPicture,
+    /// A cause that a newer version stored.
+    #[serde(other)]
+    Unknown,
 }
 
 impl fmt::Display for Doubt {
@@ -42,6 +59,20 @@ impl fmt::Display for Doubt {
             Self::UnreadableRegion => "something is printed there that could not be read",
             Self::NoConfidence => "the OCR engine gave no valid confidence",
             Self::Sideways => "the text stands on its side and belongs to no row",
+            Self::AmountInParts => "the amount may go on in the text beside it",
+            Self::DisputedValue => {
+                "the value in the file and what the page shows differ, or could not be compared"
+            }
+            Self::Comment => "it is a comment, which is not printed on the page",
+            Self::HiddenText => "the text is in a form field or note, but cannot be seen",
+            Self::OneMedium => {
+                "the form field or note is seen only on the screen or only on paper"
+            }
+            Self::OtherTextThere => "the page has other text at the place of this form field or note",
+            Self::NotInPicture => {
+                "the form field or note is not in the picture of the page that was read"
+            }
+            Self::Unknown => "a newer version marked it for a reason that this version does not know",
         })
     }
 }

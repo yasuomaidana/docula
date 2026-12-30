@@ -454,7 +454,8 @@ impl SpatialSpan {
         self.doubt.get_or_insert(doubt);
     }
 
-    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0.
+    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0. A score that is NaN or
+    /// negative has the cause [`Doubt::NoConfidence`]. For a text in doubt use [`SpatialSpan::distrust`], not a score of 0.
     pub fn with_clamped_confidence(
         text: impl Into<String>,
         bbox: BoundingBox,
@@ -470,7 +471,7 @@ impl SpatialSpan {
             } else {
                 confidence.clamp(0.0, 1.0)
             },
-            doubt: confidence.is_nan().then_some(Doubt::NoConfidence),
+            doubt: (confidence.is_nan() || confidence < 0.0).then_some(Doubt::NoConfidence),
         }
     }
 }

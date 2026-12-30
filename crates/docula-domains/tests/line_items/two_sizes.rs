@@ -144,6 +144,29 @@ fn the_cause_stays_when_two_lines_are_joined(#[case] doubtful: usize) {
     assert_eq!(receipt.items[0].printed.doubt, Some(Doubt::SmallCents));
 }
 
+/// A score that is no number between 0 and 1 says nothing, in a row as in a span of its own.
+#[rstest]
+#[case::nan(f32::NAN)]
+#[case::per_cent(97.0)]
+#[case::negative(-1.0)]
+fn a_score_that_is_none_gives_no_confidence(
+    #[case] score: f32,
+    #[values(false, true)] is_alone: bool,
+) {
+    let mut spans = if is_alone {
+        vec![text("Pan 20.00", 50.0, 100.0, SIZE)]
+    } else {
+        vec![text("Pan", 50.0, 100.0, SIZE), right("20.00", 330.0, 100.0)]
+    };
+    spans.last_mut().expect("a span").confidence = score;
+    let receipt = parse_receipt(&spans);
+    let printed = &receipt.items[0].printed;
+    assert_eq!(
+        (printed.confidence, printed.doubt),
+        (0.0, Some(Doubt::NoConfidence))
+    );
+}
+
 /// The receipt in one size, with a sideways text beside it.
 fn with_sideways(note: &str, x: f32) -> ParsedReceipt {
     let rows = PRICES.into_iter().zip([100.0, 130.0, 160.0, 190.0]);

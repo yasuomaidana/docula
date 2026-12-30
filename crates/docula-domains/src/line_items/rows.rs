@@ -84,7 +84,7 @@ impl Row {
 
     /// The least certain span of the row.
     fn confidence(&self, spans: &[SpatialSpan]) -> f32 {
-        let scores = self.0.iter().map(|&i| spans[i].confidence);
+        let scores = self.0.iter().map(|&i| spans[i].known_confidence());
         scores.fold(1.0, f32::min)
     }
 }
