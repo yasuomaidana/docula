@@ -59,7 +59,7 @@ fn text_in_a_deep_shadow_is_reported() {
     scene.write((452, 64, 136, 160), DARK);
     scene.write((452, 236, 136, 160), 10);
     scene.expect((440, 50, 160, 180));
-    scene.is_text_left = true;
+    scene.text_left = Some("not read, on the right:");
     scene.check();
 }
 
@@ -70,7 +70,7 @@ fn text_on_paper_without_an_edge_is_reported() {
     scene.fill((20, 30, 390, 420), DARK);
     scene.sheet(LEFT, BRIGHT);
     scene.write((452, 64, 136, 300), DARK);
-    scene.is_text_left = true;
+    scene.text_left = Some("not read, on the right:");
     scene.check();
 }
 
@@ -143,5 +143,33 @@ fn shaded_fields_of_an_invoice_are_no_documents(#[case] (field, ink): (u8, u8)) 
         scene.fill((left, 290, 230, 120), field);
         scene.write((left + 12, 300, 200, 100), ink);
     }
+    scene.check();
+}
+
+const FIELDS: [Rect; 2] = [(60, 110, 230, 230), (340, 110, 230, 230)];
+
+/// A page whose cards hold nearly all of its text. What stands beside them, often the total, is read only when the page
+/// stays whole.
+#[rstest]
+#[case::white((250, DARK))]
+#[case::shaded((190, DARK))]
+#[case::dark((60, 220))]
+fn a_page_with_cards_stays_whole(
+    #[case] (field, ink): (u8, u8),
+    #[values(Some((470, 380, 100, 14)), Some((60, 50, 130, 14)), None)] line: Option<Rect>,
+    #[values(0.0, 0.03)] slope: f64,
+) {
+    let mut scene = Scene::new(PAPER - 15);
+    // On a turned page the cards are not always seen, and then nothing is in doubt.
+    scene.may_be_several = (slope == 0.0).then_some(true);
+    for rect in FIELDS {
+        scene.fill(rect, field);
+        scene.write((rect.0 + 12, rect.1 + 14, 206, 202), ink);
+    }
+    if let Some(line) = line {
+        scene.write(line, DARK);
+    }
+    scene.turn(slope);
+    scene.expect_whole();
     scene.check();
 }

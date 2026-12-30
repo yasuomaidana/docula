@@ -26,8 +26,10 @@ pub struct Scene {
     pub has_spots: bool,
     /// The table falls apart into strips, and only that it is left out matters, not how it is counted.
     pub is_table_in_strips: bool,
-    /// Part of the text is in none of the documents, and the reasons have to say so.
-    pub is_text_left: bool,
+    /// Where text is in none of the documents. The reasons have to say so.
+    pub text_left: Option<&'static str>,
+    /// Whether the reasons say that a document may be several. `None` when either is right.
+    pub may_be_several: Option<bool>,
 }
 
 impl Scene {
@@ -40,7 +42,8 @@ impl Scene {
             dropped: DroppedRegions::default(),
             has_spots: false,
             is_table_in_strips: false,
-            is_text_left: false,
+            text_left: None,
+            may_be_several: Some(false),
         }
     }
 
@@ -183,8 +186,16 @@ impl Scene {
         }
         assert_eq!(counts(dropped), counts(self.dropped));
         let reasons = dropped.reasons();
-        let is_text_left = reasons.iter().any(|reason| reason.contains("not read"));
-        assert_eq!(is_text_left, self.is_text_left, "{reasons:?}");
+        let left = reasons.iter().find(|reason| reason.contains("not read"));
+        assert_eq!(left.is_some(), self.text_left.is_some(), "{reasons:?}");
+        if let (Some(reason), Some(place)) = (left, self.text_left) {
+            assert!(reason.contains(place), "{reason}, not {place}");
+        }
+        let may_be_several = reasons
+            .iter()
+            .any(|reason| reason.contains("may be several"));
+        let expected = self.may_be_several.unwrap_or(may_be_several);
+        assert_eq!(may_be_several, expected, "{reasons:?}");
     }
 }
 

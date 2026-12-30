@@ -91,8 +91,9 @@ impl Default for SegmentationConfig {
 ///   of them is legible.
 /// - **Straight on a bright table, or a dark receipt anywhere:** the receipt is a document if it has three lines of legible
 ///   text and its edge can be seen on three sides. Else the table with all that is on it is one document, or
-///   [`crate::DroppedRegions::review_reasons`] says that text was not read. On stone, or a cloth with strong contrast, the text
-///   cannot be told from the table: all is one document, without a reason.
+///   [`crate::DroppedRegions::review_reasons`] says that text was not read. On light wood, stone, or a cloth with strong
+///   contrast, the edge or the text often cannot be told from the table: all is one document, without a reason.
+/// - **A page with cards**, or receipts laid out as evenly as cards: one document, and the reason that it may be several.
 /// - **A table with dark stripes, joints or deep shadows:** long strips of it are left out and counted. Pieces of other
 ///   shapes can be returned as documents without text.
 /// - **Dim light:** paper darker than [`SegmentationConfig::luminance_threshold`] is found by its text only. Without

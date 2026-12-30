@@ -125,9 +125,12 @@ impl DoculaPipeline {
     /// Documents are bright regions with something dark between them, and sheets of any brightness with three lines of
     /// legible text whose edge can be seen:
     /// - Receipts that touch or overlap are one document, unless a dark line, such as a shadow, separates them.
-    /// - Receipts straight on a bright table are documents of their own if the table has another brightness than they and
-    ///   nearly all text is on them. On stone, a patterned cloth or a sheet of paper they are often one document together
-    ///   with it. This is also so if each has a dark outline, because boxes printed on a form look the same.
+    /// - Receipts straight on a bright table are documents of their own if the table has another brightness than they and all
+    ///   text is on them. On light wood, stone, a patterned cloth or a sheet of paper they are often one document together
+    ///   with it, without a reason. This is also so if each has a dark outline, because boxes printed on a form look the same.
+    /// - A page with cards, such as a bill with two shaded fields side by side, looks like receipts on a table. When a line
+    ///   stands beside the cards, or the cards are level or equally wide, all is one document, and the results go to
+    ///   review because it may be several. Receipts laid out as evenly as that are one document too.
     /// - A receipt of dark paper or in the shade is a document too. If its edge cannot be seen, for example on dark wood, or
     ///   if a shadow cuts it in two, its text is reported and the results go to review. What has fewer than three lines of
     ///   legible text is not reported.

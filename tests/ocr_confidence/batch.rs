@@ -86,7 +86,9 @@ async fn text_beside_the_documents_sends_every_result_to_review() {
         assert!(result.routed_to_triage);
         assert_eq!(
             result.triage_reasons,
-            ["1 text in the photo was not read: it is in none of the documents that were found"]
+            [
+                "1 text in the photo was not read, on the right: it is in none of the documents that were found"
+            ]
         );
         assert!(result.confidence.abs() < 1e-6);
     }

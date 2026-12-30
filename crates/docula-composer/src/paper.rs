@@ -23,8 +23,10 @@ const MIN_SIDES: usize = 3;
 /// A sheet of paper with text.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Paper {
-    /// In the reduced photo.
+    /// The sheet and all of the text, in the reduced photo.
     pub corners: Corners,
+    /// The sheet alone. Text can go on beside it, when it is a card on a page.
+    pub sheet: Corners,
     /// The share of its box that it fills.
     pub fill: f64,
     /// Darker than what is around it.
@@ -55,9 +57,10 @@ impl Paper {
         let window = Window::new(block, &photo.luma);
         let found = SPREADS.iter().find_map(|spread| window.sheet(*spread))?;
         let (dx, dy) = window.from;
-        let (left, top, right, bottom) = found.corners;
+        let place = |of: Corners| (of.0 + dx, of.1 + dy, of.2 + dx, of.3 + dy);
         Some(Self {
-            corners: (left + dx, top + dy, right + dx, bottom + dy),
+            corners: place(found.corners),
+            sheet: place(found.sheet),
             ..found
         })
     }
@@ -122,6 +125,7 @@ impl Window {
         let brighter = steps.iter().filter(|is_brighter| **is_brighter).count();
         (steps.len() >= MIN_SIDES).then_some(Paper {
             corners: whole,
+            sheet: corners,
             fill,
             is_darker: 2 * brighter > steps.len(),
         })

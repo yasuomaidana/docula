@@ -3,9 +3,7 @@
 use crate::paper::Paper;
 use crate::regions::Region;
 use crate::segment::SegmentationConfig;
-use crate::text::{
-    Block, Corners, Line, Photo, area, has_clear_line, is_surely_text, rows, shared,
-};
+use crate::text::{Block, Corners, Line, Photo, area, height, is_surely_text, rows, shared, width};
 
 /// A document has this many lines of text below each other. Fewer can be the print on a thing.
 const MIN_LINES: usize = 3;
@@ -16,11 +14,16 @@ const MIN_SHARE_TO_DOUBT: f64 = 0.5;
 /// A sheet that covers more of a document is this document.
 const MAX_SHARE_OF_DOCUMENT: f64 = 0.7;
 
+/// Two cards of a page differ by at most this share of their size, in width or in the place of the upper edge.
+const MAX_CARD_OFFSET: f64 = 0.02;
+
 /// What is left after [`complete`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Unread {
     /// Blocks of text in none of the documents.
     pub texts: usize,
+    /// See [`crate::DroppedRegions::unread_places`].
+    pub places: [bool; 9],
     /// Documents that may be several ones.
     pub may_be_several: usize,
 }
@@ -41,6 +44,20 @@ fn holds(outer: Corners, inner: Corners) -> bool {
 fn overlap(a: Corners, b: Corners) -> f64 {
     let columns = shared((a.0, a.2), (b.0, b.2));
     f64::from(columns) * f64::from(shared((a.1, a.3), (b.1, b.3)))
+}
+
+/// Whether each of these sheets is level with another one, or equally wide. The cards of a page are, also when it is
+/// turned, and receipts on a table seldom.
+fn are_laid_out(papers: &[Paper]) -> bool {
+    let is_near =
+        |a: u32, b: u32, of: u32| f64::from(a.abs_diff(b)) <= MAX_CARD_OFFSET * f64::from(of);
+    let is_like = |a: Corners, b: Corners| {
+        let is_level = is_near(a.1, b.1, height(a).min(height(b)));
+        a != b && (is_level || is_near(width(a), width(b), width(a)))
+    };
+    papers
+        .iter()
+        .all(|paper| papers.iter().any(|other| is_like(paper.sheet, other.sheet)))
 }
 
 /// The different ones of these sheets, the largest first.
@@ -77,7 +94,6 @@ pub(crate) fn complete(
         std::mem::take(documents)
     };
     let places: Vec<_> = before.iter().map(|of| photo.reduced(of.corners)).collect();
-    let mut has_table = false;
     for (document, place) in before.iter().zip(&places) {
         match texts.kind(*place, &places) {
             Kind::Document => documents.push(*document),
@@ -87,8 +103,6 @@ pub(crate) fn complete(
             }
             Kind::Table(papers) => {
                 documents.extend(papers.iter().map(|paper| paper.region(photo)));
-                // Nobody gets the table any more, so any other text on it counts.
-                has_table = true;
             }
         }
     }
@@ -108,10 +122,7 @@ pub(crate) fn complete(
     }
     // The same text can be found twice, bright on dark between the letters.
     let mut places: Vec<Corners> = Vec::new();
-    let is_unread = |lines: &[Line]| {
-        is_surely_text(lines, MIN_LINES)
-            || has_table && (is_surely_text(lines, 2) || has_clear_line(lines))
-    };
+    let is_unread = |lines: &[Line]| is_surely_text(lines, MIN_LINES);
     for (block, _) in texts.left(documents, is_unread) {
         if !places
             .iter()
@@ -121,6 +132,13 @@ pub(crate) fn complete(
         }
     }
     unread.texts = places.len();
+    for place in places {
+        let third =
+            |start: u32, end: u32, side: u32| (3 * (start + end) / 2 / side).min(2) as usize;
+        let (width, height) = photo.luma.dimensions();
+        let row = third(place.1, place.3, height);
+        unread.places[3 * row + third(place.0, place.2, width)] = true;
+    }
     unread
 }
 
@@ -183,12 +201,23 @@ impl<'a> Texts<'a> {
                 .any(|paper| holds(paper.corners, line.corners))
         });
         let share = on_sheets.len() as f64 / (on_sheets.len() + beside.len()).max(1) as f64;
+        // A heading or a total beside the sheets would be in none of the documents.
+        let every_line = self.found.iter().flat_map(|(block, _)| &block.lines);
+        let mut beside = every_line.filter(|line| {
+            let is_on_sheet = papers.iter().any(|paper| holds(paper.sheet, line.corners));
+            is_inside(line.corners) && !is_on_sheet
+        });
+        let are_cards = are_laid_out(&papers) || beside.any(Line::is_clear);
         // The shaded parts of a document are darker than the paper around them.
         let is_shaded = papers.iter().all(|paper| paper.is_darker);
         if papers.len() < 2 || share < MIN_SHARE_TO_DOUBT {
             Kind::Document
         } else if share >= MIN_SHARE_ON_SHEETS {
-            Kind::Table(papers)
+            if are_cards {
+                Kind::MayBeSeveral
+            } else {
+                Kind::Table(papers)
+            }
         } else if is_shaded {
             Kind::Document
         } else {

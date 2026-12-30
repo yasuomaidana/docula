@@ -164,6 +164,13 @@ pub(crate) struct Line {
     shapes: Shapes,
 }
 
+impl Line {
+    /// Whether these are letters, also when the line is short and alone: a total is one.
+    pub fn is_clear(&self) -> bool {
+        self.shapes.are_surely_letters() && self.shapes.level + 1 >= self.shapes.following
+    }
+}
+
 /// What stands in a line or block, to tell text from the grain of wood, stone and cloth.
 #[derive(Clone, Copy, Debug, Default)]
 struct Shapes {
@@ -241,18 +248,6 @@ pub(crate) fn is_surely_text(lines: &[Line], min_rows: usize) -> bool {
     let shapes = shapes(lines);
     let is_pattern = 20 * shapes.repeated > 9 * shapes.following;
     shapes.are_surely_letters() && !is_pattern && rows(lines) >= min_rows
-}
-
-pub(crate) fn has_clear_line(lines: &[Line]) -> bool {
-    lines.iter().any(|line| {
-        let shapes = line.shapes;
-        shapes.are_surely_letters()
-            && shapes.count >= 9
-            // The capitals of a heading have much the same size.
-            && 10 * shapes.repeated <= 7 * shapes.following
-            && 8 * shapes.streaks <= shapes.count
-            && shapes.level + 1 >= shapes.following
-    })
 }
 
 fn shapes(lines: &[Line]) -> Shapes {

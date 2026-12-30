@@ -16,6 +16,19 @@ pub(crate) const SPECK_AREA: u32 = 30;
 /// form that is ruled all over fill more.
 const MIN_PAPER_FILL: f64 = 0.15;
 
+/// The parts of a photo, in the order of [`DroppedRegions::unread_places`].
+const PLACES: [&str; 9] = [
+    "at the upper left",
+    "at the top",
+    "at the upper right",
+    "on the left",
+    "in the middle",
+    "on the right",
+    "at the lower left",
+    "at the bottom",
+    "at the lower right",
+];
+
 /// The documents found in a picture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segmentation {
@@ -43,6 +56,9 @@ pub struct DroppedRegions {
     pub largest: Option<(u32, u32)>,
     /// Texts of several lines that are in none of the documents, such as one on dark paper whose edge nobody can see.
     pub unread_texts: usize,
+    /// The parts of the photo with these texts: three rows of three parts each, from the upper left.
+    #[serde(default)]
+    pub unread_places: [bool; 9],
     /// Documents that may be several ones, with the table between them.
     pub may_be_several: usize,
 }
@@ -63,11 +79,16 @@ impl DroppedRegions {
             1 => Some(format!("1 {one}")),
             n => Some(format!("{n} {many}")),
         };
+        let places = self.places();
         let reasons = [
             sentence(
                 self.unread_texts,
-                "text in the photo was not read: it is in none of the documents that were found",
-                "texts in the photo were not read: they are in none of the documents that were found",
+                &format!(
+                    "text in the photo was not read{places}: it is in none of the documents that were found"
+                ),
+                &format!(
+                    "texts in the photo were not read{places}: they are in none of the documents that were found"
+                ),
             ),
             sentence(
                 self.may_be_several,
@@ -77,6 +98,18 @@ impl DroppedRegions {
             left_out(self.over_limit, &limit(), &limit()),
         ];
         reasons.into_iter().flatten().collect()
+    }
+
+    /// Where the unread texts are, such as ", at the upper left and in the middle".
+    fn places(&self) -> String {
+        let named = PLACES.iter().zip(self.unread_places);
+        let named = named.filter_map(|(name, is_there)| is_there.then_some(*name));
+        let named: Vec<_> = named.collect();
+        match named.as_slice() {
+            [] => String::new(),
+            [one] => format!(", {one}"),
+            [several @ .., last] => format!(", {} and {last}", several.join(", ")),
+        }
     }
 
     /// A sentence for each reason that applies, and one with the size of the largest region.
@@ -244,6 +277,7 @@ pub(crate) fn select(
     documents.sort_by(|a, b| b.area().total_cmp(&a.area()));
     let mut dropped = DroppedRegions {
         unread_texts: unread.texts,
+        unread_places: unread.places,
         may_be_several: unread.may_be_several,
         ..Default::default()
     };
