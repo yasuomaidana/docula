@@ -1,30 +1,51 @@
 //! Verification codes of Mexican invoices: Anexo 20 of the RMF 2022 (DOF, 13 January 2022), section I.D.
 
-use super::parse_amount;
-use crate::types::MexicanSatCfdiPayload;
+use super::{Defect, parse_amount};
+use crate::types::{FieldProblem, MexicanSatCfdiPayload};
 use percent_encoding::percent_decode_str;
 
-pub(super) fn is_candidate(content: &str) -> bool {
-    content.contains("sat.gob.mx")
-        || (content.contains("re=") && content.contains("rr=") && content.contains("tt="))
-}
-
-pub(super) fn parse(content: &str) -> Option<MexicanSatCfdiPayload> {
+/// `None` when the text does not claim to be such a code.
+pub(super) fn parse(content: &str) -> Option<Result<MexicanSatCfdiPayload, Defect>> {
     // Some programs write `&` as in XML.
     let content = content.replace("&amp;", "&");
     let query = content
         .split_once('?')
         .map_or(&*content, |(_, query)| query);
     let parameters = Parameters::of(query);
-    let text = |is_valid: fn(&str) -> bool| {
-        move |value: &str| Some(value.to_string()).filter(|value| is_valid(value))
+    is_claim(&content, &parameters).then(|| read(&parameters))
+}
+
+/// A code of an invoice has at least two of its parameters at an address of the SAT, or issuer, receiver and total
+/// without one, and a UUID or RFC among them: links to other pages of the SAT and to shops use the same letters. A
+/// code with `nr`, a receiver abroad, is a retention (section II), which is another kind of document.
+fn is_claim(content: &str, parameters: &Parameters) -> bool {
+    let has = |key: &&str| parameters.0.iter().any(|(name, _)| name == key);
+    let address = content.split('?').next().unwrap_or_default();
+    let has_parameters = if address.contains("sat.gob.mx") {
+        let known = ["id", "re", "rr", "tt", "fe"];
+        known.iter().filter(|key| has(key)).count() >= 2
+    } else {
+        ["re", "rr", "tt"].iter().all(has)
     };
-    Some(MexicanSatCfdiPayload {
-        uuid: parameters.read("id", text(is_uuid))?,
-        rfc_issuer: parameters.read("re", text(is_rfc))?,
-        rfc_receiver: parameters.read("rr", text(is_rfc))?,
-        total: parameters.read("tt", |total| parse_amount(total, 6))?,
-        fe: parameters.read("fe", text(|fe| fe.chars().count() == 8)),
+    let holds = |key, is_valid| parameters.read(key, "", text(is_valid)).is_ok();
+    let has_evidence = holds("id", is_uuid) || holds("re", is_rfc) || holds("rr", is_rfc);
+    has_parameters && has_evidence && !has(&"nr")
+}
+
+/// Takes a value as it is when it has the right form.
+fn text(is_valid: fn(&str) -> bool) -> impl Fn(&str) -> Option<String> {
+    move |value| Some(value.to_string()).filter(|value| is_valid(value))
+}
+
+fn read(parameters: &Parameters) -> Result<MexicanSatCfdiPayload, Defect> {
+    Ok(MexicanSatCfdiPayload {
+        uuid: parameters.read("id", "uuid", text(is_uuid))?,
+        rfc_issuer: parameters.read("re", "rfc_issuer", text(is_rfc))?,
+        rfc_receiver: parameters.read("rr", "rfc_receiver", text(is_rfc))?,
+        total: parameters.read("tt", "total", |total| parse_amount(total, 6))?,
+        fe: parameters
+            .read("fe", "fe", text(|fe| fe.chars().count() == 8))
+            .ok(),
     })
 }
 
@@ -45,21 +66,26 @@ impl Parameters {
         Self(parameters)
     }
 
-    /// The value of a parameter. `None` when it is missing, when it cannot be read, and when it is given more than
-    /// once with different values, because nobody knows which one is right.
-    fn read<T: PartialEq>(&self, key: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
+    /// The value of a parameter. It cannot be read when it is given more than once with different values, because
+    /// nobody knows which one is right.
+    fn read<T: PartialEq>(
+        &self,
+        key: &str,
+        field: &'static str,
+        parse: impl Fn(&str) -> Option<T>,
+    ) -> Result<T, Defect> {
         let mut values = self
             .0
             .iter()
-            .filter(|(name, _)| name == key)
+            .filter(|(name, value)| name == key && !value.trim().is_empty())
             .map(|(_, value)| {
                 let decoded = percent_decode_str(value.trim()).decode_utf8().ok()?;
                 parse(&decoded)
             });
-        let first = values.next()??;
-        values
-            .all(|value| value.as_ref() == Some(&first))
-            .then_some(first)
+        let first = values.next().ok_or((field, FieldProblem::Missing))?;
+        first
+            .filter(|first| values.all(|value| value.as_ref() == Some(first)))
+            .ok_or((field, FieldProblem::Unreadable))
     }
 }
 

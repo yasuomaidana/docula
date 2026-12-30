@@ -26,6 +26,10 @@ fn item() -> TriageItem {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "needs a server that runs Linux containers, which the hosted macOS and Windows runners do not have; with Docker, run it with --ignored"
+)]
 async fn corrections_of_one_layout_form_a_lineage_in_postgres() {
     let container = Postgres::default()
         .start()

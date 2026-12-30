@@ -146,6 +146,9 @@ text and graphics state of the PDF:
     characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
   - Digits that can be one number or two: 0.1 to 0.2 apart, more than 0.15 over each other, spaced out like a headline
     ("7 2 . 5 0"), in a pair with wide character spacing, or placed one by one in a font without widths.
+- **Digits in two sizes** ("$1" with a small "99", raised or on the line) are spans of their own, never "$199". The layout step
+  joins them to "$1.99" or marks them ([docs/05](05_OCR_AND_SPATIAL_EXTRACTION.md), section 3.4). A printed separator in between
+  ("12" and a small ".50") keeps the number together when both are on one line.
 - **What nobody sees is left out:** text beside the page (outside the crop box), and text and forms in a layer (optional content)
   that the default configuration of the document switches off. Layers with a visibility expression or a rule other than `AnyOn` are read.
 - **The work is limited** for the whole document, because a file of 2 KB can ask for hours of it: 4 million units and 16 for every byte
@@ -165,8 +168,7 @@ text and graphics state of the PDF:
 - **Bold text made by painting each character twice** is read once: the same character at most 0.08 of the font size from the one before it.
   Digits that lie further on top of each other, or are different, are marked.
 
-Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. A raised or lowered part of a number
-("12" with small "50" above the line) is a span of its own and comes out as "12 50". Form fields and annotations are not read.
+Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. Form fields and annotations are not read.
 
 #### Why not `pdf_oxide`
 

@@ -366,8 +366,8 @@ macro_rules! docula_invoice {
             ) -> Vec<$crate::invoice::ValidationError> {
                 let mut completion = $crate::completion::Completion::default();
                 let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
-                completion.text("payment_info.iban", &mut payment.iban, [&epc.iban]);
-                completion.text("payment_info.bic", &mut payment.bic, &epc.bic);
+                completion.iban("payment_info.iban", &mut payment.iban, &epc.iban);
+                completion.bic("payment_info.bic", &mut payment.bic, &epc.bic);
                 completion.text("payment_info.beneficiary_name", &mut payment.beneficiary_name, [&epc.beneficiary_name]);
                 completion.text(
                     "payment_info.reference",
@@ -398,9 +398,10 @@ macro_rules! docula_invoice {
                 completion.total(
                     (&mut self.currency, &mut self.total_amount),
                     None,
-                    Some(cfdi.total),
+                    // The code of a payment receipt says 0, while the document shows what was paid.
+                    Some(cfdi.total).filter(|total| *total != 0.0),
                 );
-                completion.text("vendor_tax_id", &mut self.vendor_tax_id, [&cfdi.rfc_issuer]);
+                completion.rfc("vendor_tax_id", &mut self.vendor_tax_id, &cfdi.rfc_issuer);
                 completion.folio("invoice_number", &mut self.invoice_number, &cfdi.uuid);
                 completion.into_contradictions()
             }
@@ -416,7 +417,7 @@ macro_rules! docula_invoice {
             ) -> Vec<$crate::invoice::ValidationError> {
                 let mut completion = $crate::completion::Completion::default();
                 let payment = self.payment_info.get_or_insert_with($crate::invoice::PaymentInfo::default);
-                completion.text("payment_info.iban", &mut payment.iban, [&swiss.iban]);
+                completion.iban("payment_info.iban", &mut payment.iban, &swiss.iban);
                 completion.text("payment_info.beneficiary_name", &mut payment.beneficiary_name, [&swiss.creditor_name]);
                 completion.text("payment_info.reference", &mut payment.reference, &swiss.reference);
                 completion.total(

@@ -190,7 +190,7 @@ docula/
   1. `HoughDeskewFilter` using `oxipix` detects angles between $-45^\circ$ and $+45^\circ$ and rotates within $\pm 0.5^\circ$ accuracy.
   2. `AdaptiveBinarizeFilter` via `oxipix` removes shadows and normalizes uneven lighting with local Otsu/Bradley-Roth algorithms.
   3. `SimdResizeFilter` rescales images using AVX2/NEON intrinsics without memory leaks.
-  4. Multi-image visual stitching executes pure-Rust FAST/ORB keypoint matching and RANSAC homography via `oxipix`.
+  4. Multi-image visual stitching executes pure-Rust ORB features and a block-by-block comparison of the pictures via `oxipix`.
 * **Test Scenarios:**
   * `test_deskew_rotated_image`: Pass image rotated by $15^\circ$; assert detected angle is $15^\circ \pm 0.5^\circ$.
   * `test_simd_resize_aspect_ratio`: Scale $1920\times 1080$ to width 960; verify height is 540.

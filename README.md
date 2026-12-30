@@ -186,8 +186,14 @@ Start with the [Master Architecture Specification](docs/00_MASTER_SPECIFICATION.
 ```bash
 cargo build --workspace
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
+```
+
+The PostgreSQL test runs by default only on Linux. On macOS or Windows with Docker, run it too:
+
+```bash
+cargo test -p docula-hitl --test lineage_postgres_tests -- --ignored
 ```
 
 CI (`.github/workflows/ci.yml`) runs formatting, clippy, complexity metrics, the 500-line and zero-duplication hygiene gate, a security audit with no ignored advisories, and the full test suite on Linux, macOS and Windows (stable and beta). The `quality gates` workflow (`.github/workflows/quality.yml`) runs `loom-gate` against the limits in [`.github/dendrite/directives.toml`](.github/dendrite/directives.toml): line count, clones, complexity, structure, `rstest` usage and coverage.

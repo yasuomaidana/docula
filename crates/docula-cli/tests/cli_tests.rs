@@ -87,13 +87,21 @@ fn codes_shows_a_missing_field_as_missing() {
 }
 
 #[test]
-fn codes_shows_only_the_text_of_a_cfdi_code_without_a_total() {
+fn codes_says_what_is_wrong_with_a_refused_code() {
     let uuid = "5803EB8D-81CD-4557-8719-26632D2FA434";
     codes(&format!(
         "https://sat.gob.mx/?id={uuid}&re=VISM990101474&rr=XAXX010101000&fe=rH8/bw=="
     ))
     .stdout(predicate::str::contains(uuid))
+    .stdout(predicate::str::contains(
+        "Refused: looks like a CFDI code of the SAT, but its `total` is missing",
+    ))
     .stdout(predicate::str::contains("Financial Payload").not());
+}
+
+#[test]
+fn codes_does_not_call_a_link_a_refused_code() {
+    codes("https://example.com/?id=5").stdout(predicate::str::contains("Refused").not());
 }
 
 fn white_png() -> Vec<u8> {
