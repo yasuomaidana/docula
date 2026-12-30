@@ -74,23 +74,6 @@ impl ExemplarSanitizer {
             .fold(masked, |text, name| mask_name(&text, name))
     }
 
-    fn mask_json(&self, value: &Value) -> Value {
-        match value {
-            Value::String(s) => Value::String(self.mask_text(s)),
-            Value::Array(items) => Value::Array(items.iter().map(|v| self.mask_json(v)).collect()),
-            Value::Object(map) => Value::Object(
-                map.iter()
-                    .map(|(k, v)| (k.clone(), self.mask_json(v)))
-                    .collect(),
-            ),
-            // An amount never has as many digits as a card.
-            Value::Number(n) if !n.is_f64() && self.is_pii(&n.to_string()) => {
-                Value::String(MASK.to_string())
-            }
-            other => other.clone(),
-        }
-    }
-
     /// Masks the text of each line and span. A card number may be cut into several spans, so all of them are judged
     /// together.
     fn mask_layout(&self, layout: &mut SpatialLayoutMap) {
@@ -132,8 +115,41 @@ impl ExemplarSanitizer {
             // A path on this machine says who the customer is and is of no use anywhere else.
             source_artifact_path: None,
             spatial_layout: layout,
-            ground_truth_json: self.mask_json(&pair.ground_truth_json),
+            ground_truth_json: mask_json("", &pair.ground_truth_json, &mut |_, text| {
+                self.mask_text(text)
+            }),
         }
+    }
+}
+
+/// The JSON with each text and each whole number as `mask` gives it back for its key. The keys stay.
+pub(super) fn mask_json(
+    key: &str,
+    value: &Value,
+    mask: &mut dyn FnMut(&str, &str) -> String,
+) -> Value {
+    match value {
+        Value::String(text) => Value::String(mask(key, text)),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| mask_json(key, item, mask))
+            .collect(),
+        Value::Object(fields) => {
+            let fields = fields.iter();
+            let masked = fields.map(|(key, field)| (key.clone(), mask_json(key, field, mask)));
+            Value::Object(masked.collect())
+        }
+        // An amount never has as many digits as a card.
+        Value::Number(number) if !number.is_f64() => {
+            let text = number.to_string();
+            let masked = mask(key, &text);
+            if masked == text {
+                value.clone()
+            } else {
+                Value::String(masked)
+            }
+        }
+        other => other.clone(),
     }
 }
 

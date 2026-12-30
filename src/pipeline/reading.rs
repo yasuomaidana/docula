@@ -107,7 +107,7 @@ fn removed_reason(spans: &[&SpatialSpan], one: &str, many: &str) -> Option<Strin
 }
 
 /// `one` for one line, "3 `many`" for three.
-fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
+pub(super) fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
     match lines {
         0 => None,
         1 => Some(one.to_string()),

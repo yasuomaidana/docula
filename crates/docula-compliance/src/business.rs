@@ -13,7 +13,7 @@ static UUID: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// An IBAN in one piece or in groups of four.
-static IBAN: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static IBAN: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"\b[A-Z]{2}[0-9]{2}(?:[A-Z0-9]{11,30}|(?:\s[A-Z0-9]{4}){2,7}(?:\s[A-Z0-9]{1,3})?)\b")
 });
 
@@ -39,7 +39,7 @@ pub(crate) fn ibans(text: &str) -> Vec<Range<usize>> {
 }
 
 /// The first four characters go to the end, letters count from 10, and the rest of the division by 97 is 1.
-fn passes_iban_check(iban: &str) -> bool {
+pub(crate) fn passes_iban_check(iban: &str) -> bool {
     let values: Vec<u32> = iban.chars().filter_map(|c| c.to_digit(36)).collect();
     let (start, account) = values.split_at(4);
     let shift = |rest: u32, &value: &u32| (rest * if value > 9 { 100 } else { 10 } + value) % 97;

@@ -210,8 +210,6 @@ numbers with four digits each, when the first begins like a card, and one in thr
   `6763`, UnionPay with 14 or 15 digits, Visa with 18, UATP (`1`) and old JCB (`2131`, `1800`), in the forms that need the first digits
   of a card. With blanks or dashes, or in one piece of 13 to 16 digits, they are censored;
 - a card with an `x`, or with superscript digits, between or in its groups;
-- a card number in a QR code or bar code: the prompt gets the content of a code as it is (DOCULA-94);
-- a card number in an example of the pool: the prompt gets its text and its answer as they are (DOCULA-94);
 - a card cut into rows with a misread digit, or with words between its parts, when no kind of card is named near it.
 
 And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first
@@ -222,6 +220,39 @@ sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the
 A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` has the same rules, also for
 spans that hold parts of one number and for numbers in JSON, and masks article numbers too. It does not see a number that is cut over
 several JSON strings (DOCULA-95).
+
+### 4.2 What else reaches the model
+
+While `enable_redaction` is on, everything of a document that goes into the prompt is censored:
+
+| Part of the prompt | What is done |
+|---|---|
+| Text of the page | censored span by span, as above. Tax numbers, phone numbers and e-mail addresses stay, because invoices need them |
+| Content of an optical code, and its payment fields | each value is replaced by `[MASKED]`, the rest stays |
+| Examples: text, JSON answer and document type | the same; where a page loses a whole span, the example has `[MASKED]`. The keys of the JSON stay |
+| Text of other documents from the index of `RagRetriever` | the same |
+| Errors of an answer that is asked for again | not censored: they quote the answer of the model, which saw censored text only |
+| JSON schema with its descriptions | not censored: it is written by the developer |
+| File name, document id, metadata of the file and of examples, reasons for review, corrections of reviewers | not in the prompt. A correction gets there as an example |
+| Pictures | not in the prompt |
+
+In codes, examples and texts of the index these are replaced: what the patterns of the redactor find (IBAN, card number, SSN, and your own
+patterns), and also
+
+- **e-mail addresses**;
+- **phone numbers** with the code of a country (`+52 …`), with brackets or dashes, alone in a line as `55 1234 5678`, or behind a name such
+  as `Tel.`, `phone` or `TEL:`;
+- **account numbers**: every IBAN and CLABE with the right check digits, and numbers behind a name such as `account`, `cuenta` or `Konto`;
+- **tax numbers**: RFC, CURP, the VAT numbers of the European Union, CNPJ, CPF and the Swiss UID by their form, the buyer and seller in
+  Portuguese invoice codes, and others behind a name such as `NIF`, `RUC` or `Tax ID`.
+
+The key of a JSON value and the label in front of a value or above it count as its name. A model that sees `[MASKED]` is told what it stands for.
+
+The result and the comparison with the payment codes use the complete values, inside the process. If a masked number may be no card number, the
+document goes to review; for an example, `exemplar_doubts` says so. An EAN or UPC bar code holds an article number and is sent as it is.
+
+**What can still leak from a code or an example:** a phone, account or tax number without a name that has none of these forms, such as ten digits in one piece;
+a value that is packed or encoded, except for `%40` and the like in links; names and postal addresses.
 
 ---
 

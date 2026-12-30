@@ -11,6 +11,10 @@ use docula::{
 };
 use image::{Rgba, RgbaImage};
 
+#[path = "common/remote.rs"]
+mod remote;
+use remote::RecordingRemote;
+
 mod common;
 use common::{Doc, ocr_spans, page, page_with, png};
 use rstest::rstest;
@@ -328,4 +332,94 @@ async fn a_code_cannot_write_lines_of_its_own_into_the_prompt(#[case] line_break
             .count(),
         1
     );
+}
+
+/// The page with these codes, read with a remote model.
+async fn send(codes: &[&str], config: PipelineConfig) -> (ExtractionResult<Bill>, String) {
+    let remote = Arc::new(RecordingRemote {
+        answer: BILL.to_string(),
+        ..RecordingRemote::default()
+    });
+    let pipeline = DoculaPipeline::builder()
+        .with_config(PipelineConfig {
+            zero_data_egress: false,
+            ..config
+        })
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(vec![
+            ocr_spans().remove(1),
+        ])))
+        .with_llm_backend(remote.clone())
+        .build();
+    let page = png(&page_with(codes));
+    let result = pipeline.process::<Bill>(&page).await.expect("extraction");
+    (result, remote.sent())
+}
+
+/// Personal data of a code stays on the machine. What else it holds is sent, and the result has it all.
+#[rstest]
+#[case::card("Pago 4111 1111 1111 1111 OK", &["4111", "1111 1111"], "Pago [MASKED] OK", false)]
+#[case::maybe_no_card("Folio 4111111111111112", &["41111"], "Folio [MASKED]", true)]
+#[case::cfdi(
+    &cfdi("&tt=1160.0"),
+    &["VISM990101474", "XAXX010101000"],
+    "&re=[MASKED]&rr=[MASKED]&tt=1160.0",
+    false
+)]
+#[case::epc(
+    &epc("EUR1160.00"),
+    &["ES1234567890123456789012"],
+    "Acme\\n[MASKED]\\nEUR1160.00",
+    false
+)]
+#[case::swiss(SWISS, &["CH6431961000004421557"], "Seldwyla", false)]
+#[case::contact(
+    "BEGIN:VCARD\nTEL:5512345678\nEMAIL:jane@example.com\nEND:VCARD",
+    &["5512345678", "jane@"],
+    "END:VCARD",
+    false
+)]
+#[tokio::test]
+async fn personal_data_of_a_code_does_not_reach_a_remote_model(
+    #[case] code: &str,
+    #[case] secrets: &[&str],
+    #[case] rest: &str,
+    #[case] is_doubtful: bool,
+) {
+    let (result, sent) = send(&[code], PipelineConfig::default()).await;
+    for secret in secrets {
+        assert!(!sent.contains(secret), "{secret} was sent: {sent}");
+    }
+    assert!(sent.contains(rest), "{sent}");
+    assert!(sent.contains("[MASKED] stands for a value"), "{sent}");
+    assert_eq!(result.optical_codes[0].raw_content, code);
+    assert!(!format!("{:?}", result.optical_codes[0].financial_payload).contains("[MASKED]"));
+    let doubt = "1 optical code holds what looks like a card number, but may be another number";
+    let reasons = &result.triage_reasons;
+    assert_eq!(reasons.iter().any(|reason| reason == doubt), is_doubtful);
+}
+
+/// The amounts are compared with the code itself, not with the copy for the model.
+#[tokio::test]
+async fn a_censored_code_is_still_compared() {
+    let (result, _) = send(&[&cfdi("&tt=11600.0")], PipelineConfig::default()).await;
+    let expected = "The extracted `total` is 1160, but a CFDI code of the SAT says 11600";
+    assert_eq!(result.triage_reasons, [expected]);
+}
+
+#[rstest]
+#[case::link("https://example.com/?id=5", true)]
+#[case::wifi("WIFI:T:WPA;S:guest;P:secret;;", true)]
+#[case::redaction_is_off("4111111111111111", false)]
+#[tokio::test]
+async fn a_code_without_personal_data_is_sent_as_it_is(
+    #[case] code: &str,
+    #[case] enable_redaction: bool,
+) {
+    let config = PipelineConfig {
+        enable_redaction,
+        ..PipelineConfig::default()
+    };
+    let (_, sent) = send(&[code], config).await;
+    let end = format!("PAYLOADS:\n- Format: QrCode, Raw: {code:?}\n\n");
+    assert!(sent.contains(&end), "{sent}");
 }
