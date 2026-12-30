@@ -13,9 +13,16 @@ const CARD_LENGTHS: RangeInclusive<usize> = 13..=19;
 /// quantity.
 const FIRST_PART: RangeInclusive<usize> = 3..=6;
 
-/// A date or a time.
+/// A date or a time. With four digits in front of only two others it must begin with a year.
 static DATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[0-9]{1,4}[./:-][0-9]{2}(?:[./:-][0-9]{2,4})?$").expect("static regex is valid")
+    let date = r"^(?:(?:[0-9]{1,2}|(?:19|20)[0-9]{2})[./:-][0-9]{2}|[0-9]{1,4}[./:-][0-9]{2}[./:-][0-9]{2,4})$";
+    Regex::new(date).expect("static regex is valid")
+});
+
+/// An amount with thousands or a weight, such as `1.000`, `12,999.00` or `0.350`, or a number with one decimal.
+static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:[0-9]{1,2}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{1,3}[.,][0-9])$")
+        .expect("static regex is valid")
 });
 
 /// Whether the text that begins with a number holds a sure card number there: some of its first groups have together
@@ -45,7 +52,7 @@ fn ends_with_first_part(text: &str) -> bool {
     let mut digits = 0;
     for word in text.split_whitespace().rev() {
         let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-        if is_price(word) || DATE.is_match(word) {
+        if is_price(word) || DATE.is_match(word) || AMOUNT.is_match(word) {
             return false;
         }
         let groups = word.rsplit(|c: char| !c.is_alphanumeric());

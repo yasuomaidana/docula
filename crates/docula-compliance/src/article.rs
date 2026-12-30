@@ -16,15 +16,15 @@ const MAX_PRICES: usize = 3;
 static CARD_NAME: LazyLock<Regex> = LazyLock::new(|| {
     regex(
         r"(?ix)(?:\b|[0-9])(?: cards? | [a-z]*karten?(?:zahlung|nummer)? | girocard | carte | tarjetas? | (?:cr[eé]dit|d[eé]bit)\w*
-        | visa | master | master\s?card | maestro | amex | american\s?express | discover | diners | unionpay | jcb
-        | cvv | cvc | ec )(?:\b|[0-9])",
+        | visa(?:\s?electron)? | master | master\s?card | maestro | amex | american\s?express | discover | diners | unionpay | jcb
+        | carnet | tdc | cvv | cvc | ec )(?:\b|[0-9])",
     )
 });
 
 /// What else stands in the line of a payment. These words are in the names of articles too, so they do not always count.
 static PAYMENT: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"(?ix)\b(?: total | compra | venta | pago | importe | titular | aprobad\w* | autoriz\w* | auth | aut | exp
+        r"(?ix)\b(?: total | summe | betrag | gezahlt | efectivo | cargo | compra | venta | pago | importe | titular | aprobad\w* | autoriz\w* | auth | aut | exp
         | vto | vence | valid | [0-9]{1,2}\s?/\s?(?:20)?[0-9]{2} )\b",
     )
 });

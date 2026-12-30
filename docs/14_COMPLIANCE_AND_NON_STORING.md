@@ -163,8 +163,10 @@ may be another number") when the number is in doubt: it fails the check of card 
 misread digit; or it is an EAN-13.
 
 **These correct receipts still go to review:** about one article in ten whose number begins like a card and passes the check of card
-numbers by chance; article numbers alone in a column or behind the name of the article; and any other number of 13 to 16 digits, such
-as the one under the bar code of the receipt, nine times in ten.
+numbers by chance, which is two in three German receipts with ten articles, and all such articles when the price stands in a column of
+its own; article numbers alone in a column or behind the name of the article; an article under a row that ends with three to six digits,
+such as `SHAMPOO 400`, `Folio 4521` or `C.P. 06600`; and any other number of 13 to 16 digits, such as the one under the bar code of the
+receipt, nine times in ten.
 
 **What can still leak.** The pattern never found these, alone in a line:
 
@@ -176,7 +178,8 @@ as the one under the bar code of the receipt, nine times in ten.
 
 And since article numbers are kept: an old card of 13 digits with a misread digit, or the last 13 digits of a longer card whose first
 part was not recognised, if the check digit of an EAN-13 fits by chance (one in ten) and the line looks like that of an article in every
-other way.
+other way. A card behind an article number can also pass when three or more misread characters make its digits look like quantities,
+sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the cards that were misread so badly).
 
 A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` masks article numbers too.
 
