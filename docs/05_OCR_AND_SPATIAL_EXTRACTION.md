@@ -159,8 +159,9 @@ Known limits:
   raised cents go to a person. Plain prices with a printed separator do not, but rows with a whole number ("750 ml", "2500") do
   more often: 40 of 189 drawn rows in Georgia, Georgia Bold and Hoefler Text, against 5 of 126 in six other fonts. Fonts with thin
   strokes (Big Caslon, Bodoni, Didot, Athelas) are marked more often too.
-- Raised cents are more often marked than read when the print is blurred or small. Measured on drawn prices with raised cents of
-  0.45 to 0.75 of the size. These pictures were not used to set the limits; other prices in the fonts of the last three rows were:
+- Raised cents are more often marked than read when the print is blurred or small. These drawn prices, with raised cents of
+  0.45 to 0.75 of the size, were read before the rule on whole amounts below was added. The pictures were not used to set the
+  limits; other prices in the fonts of the last three rows were:
 
   | Raised cents | Fonts | Prices | Right | To a person | Wrong, not marked |
   |---|---|---|---|---|---|
@@ -171,10 +172,23 @@ Known limits:
 
   Five of the 8 wrong ones are 100 times the amount ("890" for 8,90), 4 of them in fonts with old-style figures. In the other
   3 the cents or the whole price are missing. In 17 fonts that were never used for tuning, 19 of 1071 raised prices (about 2 %)
-  are wrong and not marked: 8 of 357 with "€" behind, 11 of 357 without a currency, none with "$" in front. Compare the totals.
+  were wrong and not marked, also before that rule: 8 of 357 with "€" behind, 11 of 357 without a currency, none with "$" in
+  front. Compare the totals.
 - The pictures of that table also hold two prices with printed cents, and a price without a currency is joined only beside such a
   column (section 3.4). A receipt where every price has raised cents and no currency is not read: of 357 such prices none is
   right and 346 go to a person.
+- On a page where at least two other rows have small cents, or digits whose sizes are not clear, an amount without printed cents at
+  the end of a row gets confidence 0. It can be "8" and a small "90" read as "890". This rule catches 24 of the 26 wrong prices that
+  were known (the 19 above among them); the row of the other two shows no price. It costs a look at every real whole amount on
+  such a page, and also on a page without small cents if its font (Skia, Georgia Italic) or blurred print makes two amounts
+  unclear. A page with one such row, or none, is not touched, and neither is the text layer of a PDF file.
+- Without a currency beside it, a number is not taken for such an amount if it starts with "0" and has more than 3 digits, has
+  more than 7 digits, is a date with points, ends with "%", has "*" in front, is a single digit, or starts with a letter that
+  does not look like a digit. So a folio or postcode with a leading zero, a phone number with more than 7 digits, and a
+  count of one digit change nothing. Limits: "Mesa 12", "Articulo 30417", a year, a phone number of 7 digits ("481 9034"), a
+  number without a leading zero ("100482") and a code that begins with S or B ("S20417") look like amounts, and send the page
+  to a person when the number stands apart from its name. A single digit without a currency whose raised cents were lost is
+  not marked.
 - A quantity close to a smaller price can be read as one number: "49.78" for 4 and 9.78 on noisy print, but also "18570.97" for 18
   and 570.97 on clean print in Bodoni. Of 105 drawn rows in 7 fonts 2 are wrong and not marked, of 119 rows in 17 other fonts 10.
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.

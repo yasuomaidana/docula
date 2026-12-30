@@ -247,6 +247,19 @@ fn a_name_is_masked_whatever_the_length_of_its_lowercase_neighbours(
     );
 }
 
+/// What leaves the machine holds no number that could be that of a card, not even a sure article number.
+#[rstest]
+#[case::card("4111 1111 1111 1111", "4111 1111")]
+#[case::article("7501055300075 COCA COLA 37.00", "7501055300075")]
+fn numbers_that_look_like_cards_do_not_leave_with_a_shared_exemplar(
+    #[case] line: &str,
+    #[case] number: &str,
+) {
+    let masked = ExemplarSanitizer::default().sanitize(&exemplar_with_vendor(line));
+    let shown = serde_json::to_string(&masked).expect("json");
+    assert!(!shown.contains(number), "{shown}");
+}
+
 #[rstest]
 fn vendor_identity_and_the_local_path_do_not_leave_with_a_shared_exemplar(
     #[from(exemplar)] mut pair: TemplatePair,
