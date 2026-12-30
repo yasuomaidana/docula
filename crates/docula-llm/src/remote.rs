@@ -13,7 +13,7 @@ use async_trait::async_trait;
 /// The inference engines a pipeline can be configured with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LlmBackendKind {
-    /// Deterministic mock for tests.
+    /// A canned answer, for tests (feature `mock`).
     Mock,
     /// Local `candle` tensors.
     Candle,
@@ -33,7 +33,7 @@ impl LlmBackendKind {
     }
 }
 
-/// A remote backend that has not got an HTTP client yet: it reports that inference is not implemented.
+/// A remote backend that has not got an HTTP client yet: every generation is [`LlmError::NotImplemented`].
 #[derive(Clone, Debug)]
 pub struct RemoteLlmBackend {
     kind: LlmBackendKind,
@@ -57,6 +57,12 @@ impl RemoteLlmBackend {
             endpoint: endpoint.into(),
         })
     }
+
+    /// The address of the model server.
+    #[must_use]
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
 }
 
 #[async_trait]
@@ -72,15 +78,17 @@ impl LlmBackend for RemoteLlmBackend {
         true
     }
 
+    /// To be removed with the HTTP client (DOC-1201).
+    fn check_ready(&self) -> Result<(), LlmError> {
+        Err(LlmError::NotImplemented(self.name()))
+    }
+
     async fn generate_constrained(
         &self,
         _system_prompt: &str,
         _user_prompt: &str,
         _schema: &schemars::Schema,
     ) -> Result<String, LlmError> {
-        Err(LlmError::InferenceFailure(format!(
-            "no HTTP client for {} yet (DOC-1201)",
-            self.endpoint
-        )))
+        Err(LlmError::NotImplemented(self.name()))
     }
 }

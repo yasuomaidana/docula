@@ -17,6 +17,8 @@ local-candle = ["dep:candle-core"]
 local-onnx = []
 remote-ollama = []
 remote-openai = []
+# `MockLlmBackend`, which answers with a given text. For the dev-dependencies of tests only.
+mock = []
 
 [dependencies]
 docula-schema = { workspace = true }
@@ -28,5 +30,4 @@ candle-core = { version = "0.11", default-features = false, optional = true }
 
 [dev-dependencies]
 rstest = "0.28.0"
-serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1.43", features = ["macros", "rt-multi-thread"] }
