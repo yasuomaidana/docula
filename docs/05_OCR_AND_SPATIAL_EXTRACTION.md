@@ -156,10 +156,22 @@ Known limits:
   person if a currency stands before it. Cents that are hardly smaller than the amount (more than 0.78 of its height) and on
   the same line are read as one number.
 - In fonts with old-style figures (Georgia, Hoefler Text) the digits of every number have several heights. There most prices with
-  raised cents go to a person; plain prices with a printed separator do not.
-- Raised cents are more often marked than read when the print is blurred or small. Drawn prices with raised cents of 0.45 to 0.75 of
-  the size, 5 in each of 7 fonts and 3 kinds of picture (105, not used to set the limits): 62 are read right, 41 go to a person
-  and 2 are wrong, both on a noisy picture where the cents were lost or read as a quotation mark.
+  raised cents go to a person. Plain prices with a printed separator do not, but rows with a whole number ("750 ml", "2500") do
+  more often: 40 of 189 drawn rows in Georgia, Georgia Bold and Hoefler Text, against 5 of 126 in other fonts.
+- Raised cents are more often marked than read when the print is blurred or small. Measured on drawn prices with raised cents of
+  0.45 to 0.75 of the size. These pictures were not used to set the limits; other prices in the fonts of the last three rows were:
+
+  | Raised cents | Fonts | Prices | Right | To a person | Wrong, not marked |
+  |---|---|---|---|---|---|
+  | "$" in front | 7 | 105 | 66 | 37 | 2 |
+  | "$" in front | 9 | 135 | 51 | 83 | 1 |
+  | No currency | the same 9 | 135 | 66 | 64 | 5 |
+  | "€" behind | the same 9 | 135 | 71 | 64 | 0 |
+
+  Five of the 8 wrong ones are 100 times the amount ("890" for 8,90), 4 of them in fonts with old-style figures. In the other
+  3 the cents or the whole price are missing. Compare the totals.
+- A quantity close to a smaller price can be read as one number on noisy print: "49.78" for 4 and 9.78. Of 105 such drawn rows
+  58 are right, 45 go to a person and 2 are wrong, this one and a price with a wrong character.
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
 - Faint print can be missed entirely, and then no confidence tells. Compare the totals (`reconcile`, below).
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
@@ -262,7 +274,8 @@ To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are conv
    So do two raised digits behind a whole amount when another whole amount ends at the same place in another row. Units ("m²")
    and ordinals ("1st") are no amounts and stay as they are.
 
-   Digits behind a blank are never joined: "2 12.50" is a quantity and a price, also when the price is smaller. Two small or
+   Digits behind a blank are never joined: "2 12.50" is a quantity and a price, also when the price is smaller. If the separator
+   stands beside that blank ("12" and a raised ".50"), both parts are marked. Two small or
    raised digits without a separator ("$3 50") are marked there, up to 0.7 of the font size apart; all else is two numbers.
    **Remaining risk:** a footnote mark of two digits behind the only whole amount of its column ("$25" with a raised "12") looks
    exactly like cents and is read as "$25.12". **Always marked:** raised cents before "kr" or "zł" without a price column,
