@@ -20,6 +20,8 @@ const NUMBERS_APART: f32 = 0.2;
 const SAME_PLACE: f32 = 0.08;
 /// How much two gaps may differ and still look the same.
 const SAME_GAP: f32 = 0.03;
+/// Digits whose sizes have a ratio below this are of two sizes, as in a price with small cents.
+const SAME_SIZE: f32 = 0.9;
 /// How far two characters of a line may differ in height.
 pub(super) const BASELINE: f32 = 0.1;
 /// How far their directions may differ, as a slope.
@@ -126,6 +128,10 @@ impl Spacing {
                 ..Self::APART
             };
         }
+        if are_in_two_sizes(end, start) && !start.follows_blank {
+            // "1" with a small "99" is not 199. The layout step sees what is around them and decides.
+            return Self::APART;
+        }
         let made_gap = (are_digits && !start.follows_blank && gap >= WORD_GAP).then_some(gap);
         let is_doubtful = is_unclear(start.follows_blank, gap, distance)
             || end.is_in_spaced_pair
@@ -183,6 +189,16 @@ fn distance(end: Matrix, start: Matrix) -> Option<f32> {
     let is_same_direction = a > 0.0 && d > 0.0 && b.abs() < SLOPE * a && c.abs() < SLOPE * d;
     let is_same_line = is_same_direction && y.abs() < BASELINE * d.min(1.0);
     is_same_line.then(|| -x / a.min(1.0))
+}
+
+/// Whether both are digits, and one is clearly smaller.
+fn are_in_two_sizes(end: &End, start: &Start) -> bool {
+    let Some(inverse) = start.place.inverse() else {
+        return false;
+    };
+    let Matrix([.., ratio, _, _]) = end.ink.then(inverse);
+    let is_one_size = (SAME_SIZE..=1.0 / SAME_SIZE).contains(&ratio);
+    end.character.is_ascii_digit() && start.character.is_ascii_digit() && !is_one_size
 }
 
 /// Whether two characters can stand side by side in a number.

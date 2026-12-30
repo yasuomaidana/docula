@@ -32,7 +32,8 @@ docula-preprocess = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false }
 thiserror = "2.0"
 memmap2 = "0.9"
-oxipix = { workspace = true, features = ["imgproc"], optional = true }
+# Grey levels are in `mosaic`.
+oxipix = { workspace = true, features = ["imgproc", "mosaic"], optional = true }
 serde = { version = "1.0", features = ["derive"] }
 rten = { version = "0.28", default-features = false, features = ["onnx_format"], optional = true }
 rten-imageproc = { version = "0.28", optional = true }

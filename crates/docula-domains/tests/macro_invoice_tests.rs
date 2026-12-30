@@ -169,17 +169,17 @@ fn test_macro_invoice_optical_barcode_adapters() {
         version: "001".to_string(),
         character_set: "1".to_string(),
         identification: "SCT".to_string(),
-        bic: "BNPAFRPP".to_string(),
+        bic: Some("BNPAFRPP".to_string()),
         beneficiary_name: "Global Tech".to_string(),
         iban: "FR7630006000011234567890189".to_string(),
         amount: Some(1000.0),
-        currency: "EUR".to_string(),
+        currency: Some("EUR".to_string()),
         purpose: None,
         remittance_reference: None,
         remittance_text: Some("Consulting Oct".to_string()),
     };
 
-    invoice.apply_sepa_epc(&epc);
+    assert_eq!(invoice.apply_sepa_epc(&epc), []);
     assert_eq!(invoice.currency, "EUR");
     assert_eq!(invoice.total_amount, 1000.0);
     let payment = invoice.payment_info.as_ref().unwrap();

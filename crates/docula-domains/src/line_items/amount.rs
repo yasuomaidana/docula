@@ -1,5 +1,6 @@
 //! Reading printed amounts as fixed-point integers. Nothing here goes through floating point.
 
+pub(super) use docula_core::layout::CURRENCIES;
 use fair_split::Scaled;
 
 /// An amount or a quantity in ten-thousandths, held in an `i64`.
@@ -46,11 +47,6 @@ impl DecimalMark {
         seen.filter(|_| decided)
     }
 }
-
-/// Currency signs and codes that may stand next to an amount.
-pub(super) const CURRENCIES: [&str; 12] = [
-    "$", "€", "£", "MXN", "USD", "EUR", "CHF", "GBP", "M.N.", "MN", "US$", "MX$",
-];
 
 /// True for a word that only names a currency, such as `CHF` or `CHF:`.
 pub(super) fn is_currency(word: &str) -> bool {

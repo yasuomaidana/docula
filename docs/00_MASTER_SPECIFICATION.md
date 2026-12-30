@@ -59,7 +59,7 @@ flowchart TD
    - Ingests raw multi-modal inputs without external C/C++ libraries.
    - Deconstructs born-digital PDFs or rasterizes scanned documents via pure-Rust engines (`pdf_oxide`, `tiny-skia`).
    - Normalizes images using **`oxipix`** (pure-Rust OpenCV and FFmpeg alternative): Hough deskewing, Otsu/Bradley-Roth adaptive binarization, morphological filtering, and SIMD resizing.
-   - Multi-photo camera captures are seamlessly stitched using `oxipix` pure-Rust FAST/ORB keypoints and RANSAC homography.
+   - Multi-photo camera captures are seamlessly stitched using `oxipix` pure-Rust ORB features and a block-by-block comparison of the pictures.
    - Detects and recognizes text tokens in Latin and CJK scripts using PP-OCRv6 small on `rten`.
    - Slices full-page screenshots and spatial region-of-interest (ROI) image crops (`ImageCrop` for signatures, seals, logos, stamps) via `oxipix`.
    - Scans 1D and 2D optical barcodes/QR codes (`rxing`).

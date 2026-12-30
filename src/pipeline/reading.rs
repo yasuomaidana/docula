@@ -5,7 +5,7 @@
 //! [`DoculaPipeline::doubts`] gets both, so text cannot be removed without being judged.
 
 use super::{DoculaPipeline, DoculaPipelineError};
-use docula_core::{BoundingBox, DocumentSource, SpatialSpan};
+use docula_core::{BoundingBox, DocumentSource, JoinedSpan, SpatialSpan, join_split_amounts};
 use docula_ingest::{DocumentRoutingReport, PageRoute};
 use docula_ocr::SpatialLayoutMap;
 use docula_preprocess::PageRasterBuffer;
@@ -127,11 +127,17 @@ impl Reading {
     }
 }
 
-/// The spans that hold text, with a confidence between 0 and 1.
+/// The spans that hold text, with a confidence between 0 and 1. Digits in two sizes that may not be one amount are marked,
+/// so that the confidence of the result shows it too. The others are joined when the text is laid out.
 pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans.retain(|span| !span.text.trim().is_empty());
     for span in &mut spans {
         span.confidence = span.known_confidence();
+    }
+    for JoinedSpan { span, sources } in join_split_amounts(spans.clone()) {
+        if let [source] = sources[..] {
+            spans[source].confidence = span.confidence;
+        }
     }
     spans
 }

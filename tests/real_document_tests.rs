@@ -395,7 +395,7 @@ fn get_or_create_real_qr_bill_png() -> (PathBuf, Vec<u8>) {
         return (path, bytes);
     }
 
-    let epc_payload = "BCD\n001\n1\nSCT\nTESTBIC\nPioneer Tech Inc\nES1234567890123456789012\nEUR715.00\n\nRF18539007547034\nINV-REAL-2026-999\n";
+    let epc_payload = "BCD\n001\n1\nSCT\nTESTBICX\nPioneer Tech Inc\nES1234567890123456789012\nEUR715.00\n\nRF18539007547034\nINV-REAL-2026-999\n";
     let bitmatrix = MultiFormatWriter
         .encode(epc_payload, &BarcodeFormat::QR_CODE, 200, 200)
         .expect("generate real QR code");
