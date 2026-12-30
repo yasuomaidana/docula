@@ -10,6 +10,8 @@ pub use docula_schema;
 #[doc(hidden)]
 pub use docula_vision_codes;
 
+#[cfg(feature = "vision-codes")]
+pub mod comparison;
 #[cfg(all(feature = "invoice", feature = "vision-codes"))]
 #[doc(hidden)]
 pub mod completion;

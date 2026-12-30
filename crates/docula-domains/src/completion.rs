@@ -1,9 +1,10 @@
 //! Completes a document from the fields of a payment code; used by the macro `docula_invoice!`.
 
+use crate::comparison::{
+    CENT, has_form_of_uuid, is_other_currency, is_same, is_same_bic, is_same_id, is_same_rfc,
+    masked_pair,
+};
 use docula_schema::ValidationError;
-
-/// A smaller difference comes from rounding: a code may hold more decimals than the document prints.
-const CENT: f64 = 0.009;
 
 /// Sets what the document does not say. What it does say is kept, and a code that says something else is noted for
 /// a person to review: neither of the two is known to be right.
@@ -24,6 +25,29 @@ impl Completion {
         field: &mut Option<String>,
         values: impl IntoIterator<Item = &'a String>,
     ) {
+        self.complete(field_path, field, values, is_same, in_full);
+    }
+
+    pub fn iban(&mut self, field_path: &str, field: &mut Option<String>, iban: &String) {
+        self.complete(field_path, field, [iban], is_same_id, masked_pair);
+    }
+
+    pub fn rfc(&mut self, field_path: &str, field: &mut Option<String>, rfc: &String) {
+        self.complete(field_path, field, [rfc], is_same_rfc, masked_pair);
+    }
+
+    pub fn bic(&mut self, field_path: &str, field: &mut Option<String>, bic: &Option<String>) {
+        self.complete(field_path, field, bic, is_same_bic, in_full);
+    }
+
+    fn complete<'a>(
+        &mut self,
+        field_path: &str,
+        field: &mut Option<String>,
+        values: impl IntoIterator<Item = &'a String>,
+        is_same: impl Fn(&str, &str) -> bool,
+        show: impl Fn(&str, &str) -> (String, String),
+    ) {
         let values: Vec<&String> = values.into_iter().collect();
         let Some(first) = values.first() else {
             return;
@@ -31,19 +55,18 @@ impl Completion {
         match field.as_deref().filter(|read| !read.trim().is_empty()) {
             None => *field = Some(first.to_string()),
             Some(read) if values.iter().any(|value| is_same(read, value)) => {}
-            Some(read) => self.note(field_path, read, first),
+            Some(read) => {
+                let (read, code) = show(read, first);
+                self.note(field_path, read, code);
+            }
         }
     }
 
     /// The folio of a CFDI. A printed number of another form is the number of the vendor, a different thing.
     pub fn folio(&mut self, field_path: &str, field: &mut Option<String>, uuid: &String) {
-        let has_form_of_uuid = |text: &str| {
-            let groups = text.trim().split('-').map(str::len);
-            groups.eq([8, 4, 4, 4, 12])
-        };
         let printed = field.as_deref().unwrap_or_default();
         if printed.trim().is_empty() || has_form_of_uuid(printed) {
-            self.text(field_path, field, [uuid]);
+            self.complete(field_path, field, [uuid], is_same_id, in_full);
         }
     }
 
@@ -58,7 +81,7 @@ impl Completion {
         if let Some(value) = code_currency {
             if currency.trim().is_empty() {
                 *currency = value.to_string();
-            } else if !is_same(currency, value) {
+            } else if is_other_currency(currency, value) {
                 return self.note("currency", currency, value);
             }
         }
@@ -82,8 +105,6 @@ impl Completion {
     }
 }
 
-/// Spaces and upper or lower case make no difference in names, IBANs and references.
-fn is_same(a: &str, b: &str) -> bool {
-    let plain = |text: &str| text.split_whitespace().collect::<String>().to_lowercase();
-    plain(a) == plain(b)
+fn in_full(read: &str, code: &str) -> (String, String) {
+    (read.to_string(), code.to_string())
 }

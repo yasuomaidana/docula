@@ -17,8 +17,8 @@ pub use detector::OpticalCodeDetector;
 pub use error::OpticalCodeError;
 pub use parser::parse_financial_payload;
 pub use types::{
-    FinancialQrPayload, MexicanSatCfdiPayload, OpticalCodeResult, OpticalCodeType, SepaEpcPayload,
-    SwissQrPayload,
+    FieldProblem, FinancialQrPayload, MexicanSatCfdiPayload, OpticalCodeResult, OpticalCodeType,
+    PaymentStandard, RefusedPaymentCode, SepaEpcPayload, SwissQrPayload,
 };
 
 #[cfg(test)]
@@ -54,6 +54,7 @@ mod tests {
             bounding_box: BoundingBox::from_coords_clamped(0.1, 0.1, 0.2, 0.2),
             points: vec![],
             financial_payload: None,
+            refused_payment: None,
         };
         assert_eq!(result.code_type, OpticalCodeType::QrCode);
         assert_eq!(result.raw_content, "HELLO");

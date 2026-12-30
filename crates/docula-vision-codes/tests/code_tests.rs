@@ -29,6 +29,7 @@ fn test_decode_sepa_epc_qr() {
         .financial_payload
         .as_ref()
         .expect("should have financial payload");
+    assert_eq!(code.refused_payment, None);
     if let FinancialQrPayload::SepaEpc(sepa) = financial {
         assert_eq!(sepa.service_tag, "BCD");
         assert_eq!(sepa.beneficiary_name, "Acme Corp");

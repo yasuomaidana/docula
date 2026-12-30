@@ -7,13 +7,22 @@ use serde_json::{Value, json};
 
 /// The fields of the payload, or `Null` when the code is refused.
 fn read(raw: &str) -> Value {
-    match parse_financial_payload(raw) {
+    match parse_financial_payload(raw).and_then(Result::ok) {
         Some(FinancialQrPayload::SepaEpc(epc)) => json!(epc),
         Some(FinancialQrPayload::SwissQr(swiss)) => json!(swiss),
         Some(FinancialQrPayload::MexicanSatCfdi(cfdi)) => json!(cfdi),
-        Some(FinancialQrPayload::Raw(raw)) => json!(raw),
-        None => Value::Null,
+        _ => Value::Null,
     }
+}
+
+/// What is said about a code that was refused, as `standard, field, problem`; empty for any other code.
+fn refusal(raw: &str) -> String {
+    let refused = json!(parse_financial_payload(raw).and_then(Result::err));
+    ["standard", "field", "problem"]
+        .iter()
+        .filter_map(|key| refused[key].as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `lines` as a code, with some of them replaced.
@@ -380,7 +389,7 @@ fn a_cfdi_code_without_the_end_of_the_seal_says_so(#[case] fe: Option<&str>) {
 /// A payment receipt (type P) has a total of zero, which is not the same as no total.
 #[rstest]
 #[case::zero("0", 0.0)]
-#[case::six_decimals("1234.560001", 1234.560_001)]
+#[case::six_decimals("1234.560001", 1_234.560_001)]
 #[case::large("999999999.999999", 999_999_999.999_999)]
 #[case::larger_without_cents("12345678901234.000000", 12_345_678_901_234.0)]
 fn a_cfdi_total_is_what_the_code_holds(#[case] total: &str, #[case] expected: f64) {
@@ -424,4 +433,102 @@ fn an_rfc_with_special_letters_is_read(#[case] rfc: &str) {
 #[case::link("https://www.sat.gob.mx/home")]
 fn other_codes_have_no_payment_fields(#[case] raw: &str) {
     assert_eq!(read(raw), Value::Null);
+}
+
+#[rstest]
+#[case::epc_version(&EPC, &[(1, "")], "SepaEpc, version, Missing")]
+#[case::epc_unknown_version(&EPC, &[(1, "003")], "SepaEpc, version, Unreadable")]
+#[case::epc_character_set(&EPC, &[(2, "9")], "SepaEpc, character_set, Unreadable")]
+#[case::epc_identification(&EPC, &[(3, "")], "SepaEpc, identification, Missing")]
+#[case::epc_bic(&EPC, &[(4, "")], "SepaEpc, bic, Missing")]
+#[case::epc_name(&EPC, &[(5, "")], "SepaEpc, beneficiary_name, Missing")]
+#[case::epc_iban(&EPC, &[(6, "")], "SepaEpc, iban, Missing")]
+#[case::epc_damaged_iban(&EPC, &[(6, "D?71")], "SepaEpc, iban, Unreadable")]
+#[case::epc_amount(&EPC, &[(7, "12.3")], "SepaEpc, amount, Unreadable")]
+#[case::epc_purpose(&EPC, &[(8, "RF18539007547034")], "SepaEpc, purpose, Unreadable")]
+#[case::epc_the_first_of_two(&EPC, &[(6, ""), (1, "")], "SepaEpc, version, Missing")]
+#[case::swiss_version(&SWISS, &[(1, "0300")], "SwissQr, version, Unreadable")]
+#[case::swiss_coding(&SWISS, &[(2, "")], "SwissQr, coding, Missing")]
+#[case::swiss_iban(&SWISS, &[(3, "")], "SwissQr, iban, Missing")]
+#[case::swiss_iban_of_another_country(&SWISS, &[(3, "DE71110220330123456789")], "SwissQr, iban, Unreadable")]
+#[case::swiss_address_type(&SWISS, &[(4, "")], "SwissQr, address_type, Missing")]
+#[case::swiss_name(&SWISS, &[(5, "")], "SwissQr, creditor_name, Missing")]
+#[case::swiss_town(&SWISS, &[(9, "")], "SwissQr, creditor_address, Missing")]
+#[case::swiss_country(&SWISS, &[(10, "C?")], "SwissQr, creditor_address, Unreadable")]
+#[case::swiss_currency(&SWISS, &[(19, "")], "SwissQr, currency, Missing")]
+#[case::swiss_reference_type(&SWISS, &[(27, "XXX")], "SwissQr, reference_type, Unreadable")]
+#[case::swiss_reference(&SWISS, &[(28, "")], "SwissQr, reference, Missing")]
+#[case::swiss_trailer(&SWISS, &[(30, "")], "SwissQr, trailer, Missing")]
+#[case::swiss_lines_moved(&SWISS, &[(30, "x"), (19, "")], "SwissQr, trailer, Unreadable")]
+fn a_refused_code_names_the_field(
+    #[case] lines: &[&str],
+    #[case] changes: &[(usize, &str)],
+    #[case] expected: &str,
+) {
+    assert_eq!(refusal(&code(lines, changes)), expected);
+}
+
+#[test]
+fn an_epc_code_that_ends_early_or_late_names_what_is_wrong() {
+    assert_eq!(
+        refusal(&EPC[..5].join("\n")),
+        "SepaEpc, beneficiary_name, Missing"
+    );
+    let too_long = [&EPC[..], &["note", "more"]].concat().join("\n");
+    assert_eq!(refusal(&too_long), "SepaEpc, lines, Unreadable");
+}
+
+#[rstest]
+#[case::uuid("id", Some("5803EB8D"), "uuid, Unreadable")]
+#[case::issuer("re", None, "rfc_issuer, Missing")]
+#[case::receiver("rr", Some(""), "rfc_receiver, Missing")]
+#[case::total("tt", None, "total, Missing")]
+#[case::damaged_total("tt", Some("1,160.00"), "total, Unreadable")]
+#[case::two_totals("tt", Some("1.0&tt=2.0"), "total, Unreadable")]
+fn a_refused_cfdi_code_names_the_field(
+    #[case] key: &str,
+    #[case] value: Option<&str>,
+    #[case] expected: &str,
+) {
+    assert_eq!(
+        refusal(&cfdi(&[(key, value)])),
+        format!("MexicanSatCfdi, {expected}")
+    );
+}
+
+/// Older codes hold the parameters without the address of the SAT.
+#[test]
+fn a_cfdi_expression_without_an_address_is_a_payment_code() {
+    let expression = "?re=VISM990101474&rr=XAXX010101000&tt=1160.00";
+    assert_eq!(refusal(expression), "MexicanSatCfdi, uuid, Missing");
+}
+
+/// None of these claims to be a payment code, so nobody has to look at them.
+#[rstest]
+#[case::link("https://example.com/invoice?id=5&total=3")]
+#[case::link_with_similar_parameters("https://example.com/?store=1&corr=2&att=3")]
+#[case::wifi("WIFI:T:WPA;S=BCD;P:secret;;")]
+#[case::card("BEGIN:VCARD\nFN:Acme\nEND:VCARD")]
+#[case::text_that_begins_with_bcd("BCDEF\n001\n1")]
+#[case::list_under_bcd("BCD\n001\n1\nblue\nred")]
+#[case::list_under_spc("SPC\n0200\n1\nEPDM")]
+#[case::shop_with_the_same_parameters("https://shop.example/?re=1&rr=2&tt=3")]
+#[case::shop_that_names_the_sat(
+    "https://shop.example/?from=sat.gob.mx&id=5803EB8D-81CD-4557-8719-26632D2FA434&re=2"
+)]
+#[case::sat_page_with_numbers("https://www.sat.gob.mx/consulta?id=5&re=3")]
+#[case::stock_number("SPC")]
+#[case::sat_home_page("https://www.sat.gob.mx/home")]
+#[case::sat_page_with_an_id("https://www.sat.gob.mx/consulta?id=5")]
+#[case::sat_proof_of_tax_status(
+    "https://siat.sat.gob.mx/app/qr/faces/pages/mobile/validadorqr.jsf?D1=10&D2=1&D3=1_VISM990101474"
+)]
+#[case::sat_transport_document(
+    "https://verificacfdi.facturaelectronica.sat.gob.mx/verificaccp/default.aspx?IdCCP=CCC5803E&FechaOrig=2026"
+)]
+#[case::sat_foreign_retention(
+    "https://prodretencionverificacion.clouda.sat.gob.mx?id=ad662d33-6934-459c-a128-BDf0393f0f44&re=XAXX010101000&nr=22101000&tt=1234567890.123456&fe=rH8/bw=="
+)]
+fn a_code_that_is_no_payment_code_is_not_refused(#[case] raw: &str) {
+    assert_eq!(parse_financial_payload(raw), None);
 }
