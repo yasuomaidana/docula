@@ -4,6 +4,7 @@
 //! states what it holds: `/V` of a field, `/Contents` of a note. Both are read and compared, see [`evidence`]. What
 //! they do not agree on, what is seen only on the screen or only on paper, and what cannot be read is in doubt.
 
+mod amount;
 mod appearance;
 mod evidence;
 mod field;
@@ -28,6 +29,38 @@ use std::collections::HashSet;
 /// What an entry of `/Annots` costs, and what one that is not a link costs beside it.
 const ENTRY_COST: usize = 10;
 const ANNOTATION_COST: usize = 100;
+
+/// The kinds of annotations in ISO 32000-2, table 171. Only for others the flag `Invisible` means something.
+const KINDS: [&[u8]; 28] = [
+    b"Text",
+    b"Link",
+    b"FreeText",
+    b"Line",
+    b"Square",
+    b"Circle",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"Squiggly",
+    b"StrikeOut",
+    b"Caret",
+    b"Stamp",
+    b"Ink",
+    b"Popup",
+    b"FileAttachment",
+    b"Sound",
+    b"Movie",
+    b"Screen",
+    b"Widget",
+    b"PrinterMark",
+    b"TrapNet",
+    b"Watermark",
+    b"3D",
+    b"Redact",
+    b"Projection",
+    b"RichMedia",
+];
 
 /// Bits of `/F`.
 const INVISIBLE: i64 = 1;
@@ -120,8 +153,10 @@ impl<'a> PageReader<'_, 'a> {
         if !self.can_do(ANNOTATION_COST) {
             return false;
         }
-        if self.is_hidden(entries) {
-            return true;
+        match self.is_hidden(entries) {
+            Some(false) => {}
+            Some(true) => return true,
+            None => return false,
         }
         let Some(annotation) = Annotation::of(doc, entries, shared.page) else {
             return false;
@@ -136,20 +171,35 @@ impl<'a> PageReader<'_, 'a> {
         };
         // Two lines of one annotation can be the same.
         let earlier = content.annotations.len();
+        let undrawn = notes.iter().filter(|note| note.in_picture == InPicture::No);
+        let undrawn = letters(undrawn.map(|note| note.run.text.as_str()));
         for note in notes {
-            if !add(note, &annotation, content, earlier, &mut self.known.budget) {
+            let place = overlap::Place {
+                estimate: (note.in_picture == InPicture::No)
+                    .then_some((annotation.place.area, undrawn.as_str())),
+                is_disputed: note.in_picture == InPicture::Disputed,
+            };
+            if !add(
+                note,
+                &place,
+                &annotation,
+                content,
+                earlier,
+                &mut self.known.budget,
+            ) {
                 return false;
             }
         }
         true
     }
 
-    /// Whether nobody sees the annotation, on the screen or on paper.
-    fn is_hidden(&self, entries: &Dictionary) -> bool {
+    /// Whether nobody sees the annotation, on the screen or on paper. `None` if that takes too much work to find out.
+    fn is_hidden(&mut self, entries: &Dictionary) -> Option<bool> {
         let flags = flags(self.known.doc, entries);
-        flags & HIDDEN != 0
-            || flags & (NO_VIEW | PRINT) == NO_VIEW
-            || self.known.is_in_hidden_layer(entries)
+        if flags & HIDDEN != 0 || flags & (NO_VIEW | PRINT) == NO_VIEW {
+            return Some(true);
+        }
+        self.known.is_in_hidden_layer(entries)
     }
 
     /// Text that was written on the page.
@@ -189,13 +239,20 @@ impl<'a> PageReader<'_, 'a> {
         let contents = contents.flatten().filter(|text| plain(text) != shown);
 
         let is_picture = matches!(kind, b"Stamp" | b"Ink");
-        let is_unread = !drawing.is_complete
+        // The text below it is still on the page, but somebody wants it removed.
+        let is_removal = matches!(kind, b"Redact" | b"StrikeOut");
+        let is_unread = is_removal
+            || !drawing.is_complete
             || (is_picture && drawing.has_picture)
             || (is_picture && drawing.runs.is_empty() && contents.is_none());
         let mut notes: Vec<_> = drawing.runs.into_iter().map(Note::shown).collect();
         notes.extend(is_unread.then(|| {
             let unread = Note::unread(annotation.place);
-            if is_missing { unread.undrawn() } else { unread }
+            if is_missing || is_removal {
+                unread.undrawn()
+            } else {
+                unread
+            }
         }));
         notes.extend(
             contents
@@ -221,9 +278,11 @@ impl<'a> PageReader<'_, 'a> {
     }
 }
 
-/// Puts a note into `content`, unless the page or one of the `earlier` annotations holds it already. Gives `false` if the file asks for too much work.
+/// Puts a note into `content`, unless the page or one of the `earlier` annotations holds it already at this `place`.
+/// Gives `false` if the file asks for too much work.
 fn add(
     note: Note,
+    place: &overlap::Place,
     annotation: &Annotation,
     content: &mut PageContent,
     earlier: usize,
@@ -237,19 +296,14 @@ fn add(
         mut run,
         in_picture,
     } = note;
-    let is_disputed = in_picture == InPicture::Disputed;
     let known = content
         .runs
         .iter_mut()
         .chain(&mut content.annotations[..earlier]);
-    // The place of a line that nobody painted is an estimate, so the page can hold it anywhere in the annotation.
-    let around = if in_picture == InPicture::No {
-        annotation.place.area
-    } else {
-        run.area
+    let Some(held) = overlap::find(&run, place, known, budget) else {
+        return false;
     };
-    let held = overlap::find(&run, around, known, is_disputed);
-    if is_disputed {
+    if place.is_disputed {
         content.undrawn.push(Run::unread(run.area));
     } else if held != Held::Same && (in_picture == InPicture::No || !annotation.is_on_screen) {
         let mut undrawn = run.clone();
@@ -284,11 +338,14 @@ impl<'a> Annotation<'a> {
     fn of(doc: &Document, entries: &'a Dictionary, page: Matrix) -> Option<Self> {
         let [x0, y0, x1, y1] = numbers(array(doc, entries, b"Rect")?)?;
         let flags = flags(doc, entries);
+        let kind = value(doc, entries, b"Subtype").and_then(|kind| kind.as_name().ok());
+        let is_known = kind.is_some_and(|kind| KINDS.contains(&kind));
+        let may_be_unseen = !is_known && flags & INVISIBLE != 0;
         Some(Self {
             entries,
             corners: [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
             place: Place::new(Rect::enclosing(page, (x0, y0), (x1, y1)), page),
-            is_in_one_medium: flags & (INVISIBLE | NO_VIEW | PRINT) != PRINT,
+            is_in_one_medium: may_be_unseen || flags & (NO_VIEW | PRINT) != PRINT,
             is_on_screen: flags & NO_VIEW == 0,
         })
     }

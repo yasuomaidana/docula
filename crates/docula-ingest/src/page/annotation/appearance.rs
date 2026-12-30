@@ -61,8 +61,10 @@ impl<'a> PageReader<'_, 'a> {
             Appearance::Broken => return Some(Drawing::unread()),
             Appearance::Drawn(stream) => stream,
         };
-        if self.known.is_in_hidden_layer(&stream.dict) {
-            return Some(Drawing::blank());
+        match self.known.is_in_hidden_layer(&stream.dict) {
+            Some(false) => {}
+            Some(true) => return Some(Drawing::blank()),
+            None => return Some(Drawing::unread()),
         }
         let place = place(self.known.doc, stream, annotation.corners);
         let Some(place) = place.filter(|_| self.can_do(super::ANNOTATION_COST)) else {

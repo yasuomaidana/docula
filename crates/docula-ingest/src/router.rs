@@ -123,6 +123,7 @@ impl DocumentRouter {
                     page_index: page_idx,
                     text_layer: inspection.spatial_spans,
                     is_searchable_scan: inspection.is_searchable_scan,
+                    undrawn_text: inspection.undrawn_text,
                 }
             } else {
                 self.needs_ocr(page_idx, inspection.undrawn_text)

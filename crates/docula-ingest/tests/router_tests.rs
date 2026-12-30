@@ -170,6 +170,7 @@ fn test_route_born_digital_pdf() {
             page_index,
             text_layer,
             is_searchable_scan,
+            ..
         } => {
             assert!(!is_searchable_scan);
             assert_eq!(*page_index, 0);

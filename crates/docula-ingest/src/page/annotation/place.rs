@@ -10,6 +10,8 @@ use lopdf::{Dictionary, Document};
 const USUAL_SIZE: f32 = 12.0;
 /// Smaller print cannot be read; such a size is a mistake or a trick.
 const MIN_SIZE: f32 = 4.0;
+/// A style is a few operators. A longer one is not read, because all fields of a form can share it.
+const MAX_STYLE: usize = 1_000;
 /// The height of a line in parts of the font size, as that of painted text.
 const LINE: f32 = 1.2;
 
@@ -57,6 +59,7 @@ impl Place {
 
 /// The number before the last `Tf`; 0 leaves the size to the viewer.
 fn font_size(style: &[u8]) -> Option<f32> {
+    let style = Some(style).filter(|style| style.len() <= MAX_STYLE)?;
     let style = std::str::from_utf8(style).ok()?;
     let (before, _) = style.rsplit_once("Tf")?;
     let size: f32 = before.split_whitespace().next_back()?.parse().ok()?;

@@ -71,8 +71,10 @@ impl<'a> Ancestry<'a> {
         self.0.len() == MAX_TREE_DEPTH
     }
 
+    /// An entry of the nearest node that has it. An entry that is null counts as missing (ISO 32000, 7.3.9).
     pub fn attribute(&self, doc: &'a Document, key: &[u8]) -> Option<&'a Object> {
-        self.0.iter().find_map(|node| value(doc, node, key))
+        let mut values = self.0.iter().filter_map(|node| value(doc, node, key));
+        values.find(|value| !matches!(value, Object::Null))
     }
 
     /// The resources of the page, then those of the nodes above it.

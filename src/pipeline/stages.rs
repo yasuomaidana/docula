@@ -1,5 +1,6 @@
 //! Pipeline stages and facade extensions.
 
+use super::reading::Unread;
 use super::{DoculaPipeline, DoculaPipelineError, ExtractionResult};
 use docula_composer::{
     DocumentReconstructor, DroppedRegions, MultiDocumentSegmenter, ReconstructedDocument,
@@ -78,7 +79,8 @@ impl DoculaPipeline {
 
     /// **Scenario 1 Facade**: Reconstructs a large document from multiple camera shots,
     /// applies physical restoration, and extracts structured data `T`. Only the first page of each fragment is
-    /// used; a fragment with more pages sends the result to review.
+    /// used; a fragment with more pages sends the result to review, and so does one with values of form fields or notes
+    /// that a picture of the page does not show.
     pub async fn reconstruct_and_extract<T>(
         &self,
         fragments: &[DocumentSource],
@@ -91,13 +93,14 @@ impl DoculaPipeline {
             .first()
             .map(|s| s.infer_document_id())
             .unwrap_or_else(|| "reconstructed-doc".to_string());
-        let mut unread = Vec::new();
-        for (i, fragment) in fragments.iter().enumerate() {
-            let pages = self.unread_pages(fragment)?;
-            unread.extend(pages.into_iter().map(|page| match fragments.len() {
-                1 => page,
-                _ => format!("{page} of fragment {}", i + 1),
-            }));
+        let mut unread = Unread::default();
+        if let [only] = fragments {
+            unread = self.unread_beside_picture(only)?;
+        } else {
+            for (i, fragment) in fragments.iter().enumerate() {
+                let name = format!("fragment {}", i + 1);
+                unread.add(self.unread_beside_picture(fragment)?, &name);
+            }
         }
         // The router has refused what would fill the memory, so the fragments can be rendered.
         let merged = self.merge_document_source(fragments, config)?;
@@ -107,7 +110,8 @@ impl DoculaPipeline {
 
     /// **Scenario 2 Facade**: Ingests a single photo containing multiple smaller documents,
     /// identifies each document instance, perspective-rectifies each, and extracts batch schema `T`. Only the first page of
-    /// `source` is used; if it has more pages, every result goes to review.
+    /// `source` is used; if it has more pages, or values of form fields or notes that a picture of the page does not show,
+    /// every result goes to review.
     ///
     /// Regions are dropped by size and shape (see [`SegmentationConfig`]), and only the 32 largest are kept.
     /// [`BatchExtraction::dropped`] says how many were dropped and why.
@@ -143,7 +147,7 @@ impl DoculaPipeline {
         T: DocuValidate + schemars::JsonSchema + DeserializeOwned + Serialize + Send + Sync + Clone,
     {
         // First, because it refuses what would fill the memory.
-        let unread = self.unread_pages(source)?;
+        let unread = self.unread_beside_picture(source)?;
         let Segmentation { documents, dropped } =
             self.segment_multi_document_source(source, config)?;
         let mut results = Vec::with_capacity(documents.len());

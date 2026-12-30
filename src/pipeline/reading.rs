@@ -18,8 +18,80 @@ pub(super) const SEARCHABLE_SCAN: &str =
 pub(super) struct Reading {
     pub buffer: PageRasterBuffer,
     spans: Vec<SpatialSpan>,
-    unread: Vec<String>,
+    unread: Unread,
     is_searchable_scan: bool,
+}
+
+/// What a document holds that is not in the picture that is read.
+#[derive(Clone, Default)]
+pub(super) struct Unread {
+    /// Names the pages that are not in it, such as "page 2".
+    pages: Vec<String>,
+    /// Names the pages in it that have values of form fields, or notes, which no picture of the page shows.
+    undrawn: Vec<String>,
+}
+
+impl Unread {
+    /// The pages after the first: the pipeline reads one page of a document.
+    fn later_pages(report: &DocumentRoutingReport) -> Self {
+        let pages = report.routes.iter().skip(1).map(name).collect();
+        Self {
+            pages,
+            ..Self::default()
+        }
+    }
+
+    /// What is lost when only a picture of the first page is read.
+    fn beside_picture(report: &DocumentRoutingReport) -> Self {
+        let first = report.routes.first();
+        let undrawn = first.filter(|route| !undrawn_text(route).is_empty());
+        Self {
+            undrawn: undrawn.map(name).into_iter().collect(),
+            ..Self::later_pages(report)
+        }
+    }
+
+    /// Adds what is unread of another document, called `document`.
+    pub fn add(&mut self, other: Self, document: &str) {
+        let named = |page: String| format!("{page} of {document}");
+        self.pages.extend(other.pages.into_iter().map(named));
+        self.undrawn.extend(other.undrawn.into_iter().map(named));
+    }
+
+    fn is_empty(&self) -> bool {
+        self.pages.is_empty() && self.undrawn.is_empty()
+    }
+
+    /// Never quotes the text: it may be a secret.
+    fn reasons(&self) -> impl Iterator<Item = String> {
+        let pages = match self.pages.as_slice() {
+            [] => None,
+            [page] => Some(format!("1 page was not read: {page}")),
+            [first, ..] => Some(format!(
+                "{} pages were not read, the first is {first}",
+                self.pages.len()
+            )),
+        };
+        let undrawn = (!self.undrawn.is_empty()).then(|| {
+            format!(
+                "Values of form fields or notes are not in the picture that was read: {}",
+                self.undrawn.join(", ")
+            )
+        });
+        pages.into_iter().chain(undrawn)
+    }
+}
+
+fn name(route: &PageRoute) -> String {
+    format!("page {}", route.page_index() + 1)
+}
+
+fn undrawn_text(route: &PageRoute) -> &[SpatialSpan] {
+    match route {
+        PageRoute::BornDigital { undrawn_text, .. } | PageRoute::NeedsOcr { undrawn_text, .. } => {
+            undrawn_text
+        }
+    }
 }
 
 /// Why the text of a reading needs a person, and the confidence of its weakest part.
@@ -31,8 +103,8 @@ pub(super) struct Doubts {
 }
 
 impl Reading {
-    /// `unread` names the pages of the document that are not in `buffer`, such as "page 2".
-    pub fn new(buffer: PageRasterBuffer, spans: Vec<SpatialSpan>, unread: Vec<String>) -> Self {
+    /// `unread` is what the document holds beside `buffer`.
+    pub fn new(buffer: PageRasterBuffer, spans: Vec<SpatialSpan>, unread: Unread) -> Self {
         Self {
             buffer,
             spans: usable_spans(spans),
@@ -64,25 +136,6 @@ pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans
 }
 
-/// Names the pages after the first: the pipeline reads one page of a document.
-fn unread_pages(report: &DocumentRoutingReport) -> Vec<String> {
-    let later = report.routes.iter().skip(1);
-    later
-        .map(|route| format!("page {}", route.page_index() + 1))
-        .collect()
-}
-
-fn unread_reason(unread: &[String]) -> Option<String> {
-    match unread {
-        [] => None,
-        [page] => Some(format!("1 page was not read: {page}")),
-        [first, ..] => Some(format!(
-            "{} pages were not read, the first is {first}",
-            unread.len()
-        )),
-    }
-}
-
 fn weakest(spans: &[&SpatialSpan]) -> Option<f32> {
     let confidences = spans.iter().map(|span| span.confidence);
     confidences.min_by(f32::total_cmp)
@@ -104,7 +157,7 @@ impl DoculaPipeline {
         source: &DocumentSource,
     ) -> Result<Reading, DoculaPipelineError> {
         let report = self.router.route_source(source)?;
-        let unread = unread_pages(&report);
+        let unread = Unread::later_pages(&report);
         let (text_layer, is_searchable_scan) = match report.routes.into_iter().next() {
             Some(PageRoute::BornDigital {
                 text_layer,
@@ -135,18 +188,18 @@ impl DoculaPipeline {
     pub(super) fn read_buffer(
         &self,
         buffer: PageRasterBuffer,
-        unread: Vec<String>,
+        unread: Unread,
     ) -> Result<Reading, DoculaPipelineError> {
         let spans = self.ocr_engine.extract_spans(&buffer.image)?;
         Ok(Reading::new(buffer, spans, unread))
     }
 
-    /// The pages of `source` that are lost when only its first page is rendered.
-    pub(super) fn unread_pages(
+    /// What of `source` is lost when only a picture of its first page is read.
+    pub(super) fn unread_beside_picture(
         &self,
         source: &DocumentSource,
-    ) -> Result<Vec<String>, DoculaPipelineError> {
-        Ok(unread_pages(&self.router.route_source(source)?))
+    ) -> Result<Unread, DoculaPipelineError> {
+        Ok(Unread::beside_picture(&self.router.route_source(source)?))
     }
 
     /// Judges a reading. `kept` is the text that is left of it for the model, `layout` the same text in
@@ -201,7 +254,7 @@ impl DoculaPipeline {
         if reading.is_searchable_scan {
             reasons.push(SEARCHABLE_SCAN.to_string());
         }
-        reasons.extend(unread_reason(&reading.unread));
+        reasons.extend(reading.unread.reasons());
 
         let is_complete = reading.unread.is_empty();
         Doubts {

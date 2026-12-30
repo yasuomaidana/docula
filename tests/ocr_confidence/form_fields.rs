@@ -1,7 +1,8 @@
 //! Values of form fields reach the result, or a person hears of them, also on a page that OCR reads.
 
+use super::every_path::{Entry, clear, reasons};
 use super::pdf_fixture::{HELVETICA, form, pdf_with_page, picture};
-use super::{ANSWER, NoOcrExpected, extract, pipeline, row};
+use super::{ANSWER, Doc, ExtractionResult, NoOcrExpected, extract, pipeline, row, scan};
 use docula::ocr::{MockOcrEngine, OcrEngine, OcrError};
 use docula::{DoculaPipeline, DocumentSource, SpatialSpan};
 use image::RgbaImage;
@@ -109,4 +110,60 @@ fn an_example_whose_picture_lacks_a_value_is_warned_about() {
     let doubts = example.exemplar_doubts();
     assert_eq!(doubts.len(), 1, "{doubts:?}");
     assert!(doubts[0].contains("72.50"), "{doubts:?}");
+}
+
+/// A form filled in by a program that writes the value and no appearance: no picture of the page shows it.
+#[rstest]
+#[case::digital("BT /F1 12 Tf 72 700 Td (Acme invoice) Tj ET", "/V (72.50)")]
+#[case::scan("q 595 0 0 842 0 0 cm /X Do Q", "/V (72.50)")]
+#[case::other_value(
+    "BT /F1 12 Tf 72 700 Td (Acme invoice) Tj ET",
+    "/V (72.50) /AP << /N 6 0 R >>"
+)]
+#[tokio::test]
+async fn a_value_that_the_picture_lacks_goes_to_review_when_only_the_picture_is_read(
+    #[values(Entry::Reconstruct, Entry::Segment)] entry: Entry,
+    #[case] content: &str,
+    #[case] field: &str,
+) {
+    let shown = "BT /F1 12 Tf 300 400 Td (99.90) Tj ET";
+    let source = DocumentSource::from_pdf_bytes(page(content, field, shown));
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let result = entry.run(&pipeline, &source).await;
+    assert_eq!(
+        reasons(&result),
+        "Values of form fields or notes are not in the picture that was read: page 1"
+    );
+    assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
+}
+
+/// What the picture shows is not reported.
+#[rstest]
+#[tokio::test]
+async fn a_value_that_the_picture_shows_is_no_doubt(
+    #[values(Entry::Reconstruct, Entry::Segment)] entry: Entry,
+) {
+    let shown = "BT /F1 12 Tf 300 400 Td (72.50) Tj ET";
+    let content = "BT /F1 12 Tf 72 700 Td (Acme invoice) Tj ET";
+    let bytes = page(content, "/V (72.50) /AP << /N 6 0 R >>", shown);
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let source = DocumentSource::from_pdf_bytes(bytes);
+    let result = entry.run(&pipeline, &source).await;
+    assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+}
+
+#[rstest]
+#[tokio::test]
+async fn a_value_that_the_picture_of_a_fragment_lacks_names_the_fragment(scan: DocumentSource) {
+    let form = page("q 595 0 0 842 0 0 cm /X Do Q", "/V (72.50)", "");
+    let fragments = [scan, DocumentSource::from_pdf_bytes(form)];
+    let pipeline = pipeline(MockOcrEngine::with_spans(vec![clear(0.1)]));
+    let result: ExtractionResult<Doc> = pipeline
+        .reconstruct_and_extract(&fragments, None)
+        .await
+        .expect("extraction");
+    assert_eq!(
+        reasons(&result),
+        "Values of form fields or notes are not in the picture that was read: page 1 of fragment 2"
+    );
 }

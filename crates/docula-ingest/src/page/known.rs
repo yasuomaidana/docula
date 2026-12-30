@@ -156,8 +156,8 @@ impl<'a> PdfReader<'a> {
     fn read(&mut self, kind: Kind, entry: &'a Object) -> Resource<'a> {
         let doc = self.doc;
         if matches!(kind, Kind::Properties) {
-            let is_hidden = self.hidden_layers.hide(doc, entry);
-            return if is_hidden {
+            let is_hidden = self.hidden_layers.hide(doc, entry, &mut self.budget);
+            return if is_hidden == Some(true) {
                 Resource::Hidden
             } else {
                 Resource::Nothing
@@ -172,7 +172,7 @@ impl<'a> PdfReader<'a> {
                 Resource::State(Rc::new(StateEntries::read(doc, entries)))
             }
             (Kind::XObject, Object::Stream(stream)) => {
-                if self.is_in_hidden_layer(&stream.dict) {
+                if self.is_in_hidden_layer(&stream.dict) == Some(true) {
                     return Resource::Hidden;
                 }
                 let subtype = value(doc, &stream.dict, b"Subtype");
@@ -188,10 +188,13 @@ impl<'a> PdfReader<'a> {
         }
     }
 
-    /// Whether a form, a picture or an annotation with these entries belongs to a layer that is off.
-    pub(super) fn is_in_hidden_layer(&self, entries: &Dictionary) -> bool {
-        let layer = entries.get(b"OC");
-        layer.is_ok_and(|layer| self.hidden_layers.hide(self.doc, layer))
+    /// Whether a form, a picture or an annotation with these entries belongs to a layer that is off. `None` if
+    /// that takes too much work to find out.
+    pub(super) fn is_in_hidden_layer(&mut self, entries: &Dictionary) -> Option<bool> {
+        let Ok(layer) = entries.get(b"OC") else {
+            return Some(false);
+        };
+        self.hidden_layers.hide(self.doc, layer, &mut self.budget)
     }
 
     fn font(&mut self, font: &'a Dictionary) -> Rc<Font> {

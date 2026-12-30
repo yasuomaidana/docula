@@ -70,14 +70,18 @@ pub(super) struct PageReader<'r, 'a> {
 }
 
 impl<'r, 'a> PageReader<'r, 'a> {
-    pub fn read(known: &'r mut PdfReader<'a>, page_id: ObjectId) -> PageContent {
-        let mut reader = Self {
+    pub fn new(known: &'r mut PdfReader<'a>) -> Self {
+        Self {
             known,
             content: PageContent::default(),
             is_incomplete: false,
             has_damaged_font: false,
             open_forms: Vec::new(),
-        };
+        }
+    }
+
+    pub fn read(known: &'r mut PdfReader<'a>, page_id: ObjectId) -> PageContent {
+        let mut reader = Self::new(known);
         reader.read_page(page_id);
         let mut content = std::mem::take(&mut reader.content);
         content.runs.retain(|run| run.area.is_on_page());
@@ -85,7 +89,6 @@ impl<'r, 'a> PageReader<'r, 'a> {
             content.runs.truncate(MAX_RUNS);
             content.runs.push(Run::of_unread_rest());
         }
-        reader.read_annotations(page_id, &mut content);
         content
     }
 

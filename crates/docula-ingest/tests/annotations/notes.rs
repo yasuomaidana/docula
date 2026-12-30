@@ -1,15 +1,10 @@
 //! Notes, stamps and marks that lie on top of a page.
 
-#[path = "common/annotation_fixture.rs"]
-mod annotation_fixture;
-#[path = "common/pdf_fixture.rs"]
-mod pdf_fixture;
-
-use annotation_fixture::{
+use crate::fixture::{
     RECT, annotation, appearance, assert_is_in, drawn, field, form_of, found, page_of, page_with,
     read, undrawn,
 };
-use pdf_fixture::{HELVETICA, picture, stream};
+use crate::pdf_fixture::{HELVETICA, picture, stream};
 use rstest::rstest;
 
 const AP: &str = "/AP << /N 6 0 R >>";
@@ -123,7 +118,7 @@ fn an_annotation_turns_with_its_page() {
     );
     let content = "BT /F1 10 Tf 72 500 Td (Invoice of Acme Corp) Tj ET";
     let note = "<< /Type /Annot /F 4 /Rect [100 50 300 70] /Subtype /FreeText /Contents (Pay) >>";
-    let spans = found(&pdf_fixture::pdf_with_page(
+    let spans = found(&crate::pdf_fixture::pdf_with_page(
         &page,
         content,
         &[note.to_string()],
@@ -144,13 +139,15 @@ fn page_with_flags(entries: &str, catalog: &str, form: &str) -> Vec<u8> {
     let note = format!("<< /Type /Annot {RECT} {FREE} /Contents (Pay) {AP} {entries} >>");
     let layer = "<< /Type /OCG /Name (Notes) >>";
     let objects = [note, form.to_string(), layer.to_string()];
-    pdf_fixture::pdf_with_catalog(catalog, &page, content, &objects)
+    crate::pdf_fixture::pdf_with_catalog(catalog, &page, content, &objects)
 }
 
 /// What nobody sees is left out. What is only on the screen or only on paper goes to a person.
 #[rstest]
 #[case::printed("/F 4", &[("Pay", true)])]
 #[case::printed_and_locked("/F 196", &[("Pay", true)])]
+#[case::invisible_if_it_were_of_an_unknown_kind("/F 5", &[("Pay", true)])]
+#[case::invisible_and_of_an_unknown_kind("/F 5 /Subtype /Hologram", &[("Pay", false)])]
 #[case::hidden("/F 6", &[])]
 #[case::hidden_and_not_printed("/F 2", &[])]
 #[case::not_on_the_screen_and_not_printed("/F 32", &[])]
@@ -177,7 +174,8 @@ fn an_appearance_in_a_layer_that_is_off_is_not_shown() {
 /// The text at the place of the annotation, whether the page wrote it in one piece or in several.
 #[rstest]
 #[case::same("BT /F1 10 Tf 102 606 Td (72.50) Tj ET", &[("72.50", true)])]
-#[case::part_of_a_line("BT /F1 10 Tf 60 606 Td (Total: 72.50 EUR) Tj ET", &[("Total: 72.50 EUR", true)])]
+#[case::part_of_a_line("BT /F1 10 Tf 74.21 606 Td (Total: 72.50 EUR) Tj ET", &[("Total: 72.50 EUR", true)])]
+#[case::beside_it_in_the_line("BT /F1 10 Tf 60 606 Td (Total: 72.50 EUR) Tj ET", &[("Total: 72.50 EUR", true), ("72.50", false)])]
 #[case::elsewhere("BT /F1 10 Tf 102 500 Td (72.50) Tj ET", &[("72.50", true), ("72.50", true)])]
 #[case::other_text("BT /F1 10 Tf 102 606 Td (99.90) Tj ET", &[("99.90", true), ("72.50", false)])]
 #[case::part_of_a_number("BT /F1 10 Tf 102 606 Td (172.50) Tj ET", &[("172.50", true), ("72.50", false)])]
@@ -228,14 +226,10 @@ fn a_font_with_a_damaged_map_is_marked() {
 }
 
 const SCAN: &str = "q 595 0 0 842 0 0 cm /X Do Q";
-
-fn scan_with(annotation: String, form: String) -> Vec<u8> {
-    let page = "/MediaBox [0 0 595 842] /Annots [5 0 R] /Resources << /XObject << /X 7 0 R >> >>";
-    pdf_fixture::pdf_with_page(page, SCAN, &[annotation, form, picture("")])
-}
+const DIGITAL: &str = "BT /F1 10 Tf 72 780 Td (Invoice of Acme Corp) Tj ET";
 
 /// Fields on a scan do not make it a digital page, however much text they hold. The rendered page shows their
-/// appearances; what it does not show comes beside it.
+/// appearances; what it does not show comes beside it, on a digital page too.
 #[rstest]
 #[case::drawn(field(&format!("/V (72.50) {AP}")), appearance("72.50"), &[])]
 #[case::no_appearance(field("/V (72.50)"), "null".to_string(), &["72.50"])]
@@ -247,8 +241,15 @@ fn a_scan_with_fields_stays_a_scan(
     #[case] annotation: String,
     #[case] form: String,
     #[case] expected: &[&str],
+    #[values(SCAN, DIGITAL)] content: &str,
 ) {
-    let spans = undrawn(&scan_with(annotation, form));
+    let objects = [annotation, form, picture("")];
+    let page = format!(
+        "/MediaBox [0 0 595 842] /Annots [5 0 R] /Resources << /Font << /F1 {HELVETICA} >> /XObject << /X 7 0 R >> >>"
+    );
+    let bytes = crate::pdf_fixture::pdf_with_page(&page, content, &objects);
+    let (spans, is_digital) = undrawn(&bytes);
+    assert_eq!(is_digital, content == DIGITAL);
     let expected: Vec<_> = expected.iter().map(|text| (*text, false)).collect();
     assert_eq!(read(&spans), expected);
 }
@@ -260,7 +261,7 @@ fn a_scan_with_fields_stays_a_scan(
 fn a_page_of_annotations_only(#[case] content: &str, #[case] is_digital: bool) {
     let page = "/MediaBox [0 0 595 842] /Annots [5 0 R]";
     let note = annotation(&format!("{FREE} /Contents (Pay by Friday, please)"));
-    let bytes = pdf_fixture::pdf_with_page(page, content, &[note]);
+    let bytes = crate::pdf_fixture::pdf_with_page(page, content, &[note]);
     let report = docula_ingest::DocumentRouter::new().route_pdf_bytes(&bytes);
     assert_eq!(
         report.expect("route").routes[0].is_born_digital(),

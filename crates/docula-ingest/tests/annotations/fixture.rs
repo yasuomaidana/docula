@@ -1,6 +1,4 @@
 //! Pages with annotations and form fields, written as PDF source.
-#![allow(dead_code)]
-
 use crate::pdf_fixture::{HELVETICA, pdf_with_catalog, stream, text_layer};
 use docula_core::SpatialSpan;
 use docula_ingest::{DocumentRouter, PageRoute};
@@ -68,12 +66,13 @@ pub fn read(spans: &[SpatialSpan]) -> Vec<(&str, bool)> {
         .collect()
 }
 
-/// The text that is missing in the picture of the first page, which has to need OCR.
-pub fn undrawn(bytes: &[u8]) -> Vec<SpatialSpan> {
+/// The text that is missing in the picture of the first page, and whether the page is a digital one.
+pub fn undrawn(bytes: &[u8]) -> (Vec<SpatialSpan>, bool) {
     let report = DocumentRouter::new().route_pdf_bytes(bytes).expect("route");
     match report.routes.into_iter().next() {
-        Some(PageRoute::NeedsOcr { undrawn_text, .. }) => undrawn_text,
-        route => panic!("the page has to be read by OCR: {route:?}"),
+        Some(PageRoute::NeedsOcr { undrawn_text, .. }) => (undrawn_text, false),
+        Some(PageRoute::BornDigital { undrawn_text, .. }) => (undrawn_text, true),
+        None => panic!("the file has a page"),
     }
 }
 

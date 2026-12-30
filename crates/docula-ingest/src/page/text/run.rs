@@ -13,6 +13,8 @@ pub(crate) struct Run {
     /// Holds U+FFFD for each code that has no known character.
     pub text: String,
     pub(in crate::page) area: Rect,
+    /// Where the words start in `text`, and where each stands on the page.
+    words: Vec<(usize, Rect)>,
     /// Whether a reader of the page can see it.
     pub is_visible: bool,
     /// Characters that are not blank, known or not.
@@ -30,6 +32,7 @@ impl Run {
         Self {
             text: String::new(),
             area,
+            words: Vec::new(),
             is_visible,
             characters: 0,
             unread: 0,
@@ -59,10 +62,30 @@ impl Run {
 
     pub(super) fn push(&mut self, text: Option<&str>, area: Rect) {
         self.area = self.area.union(area);
+        let start = self.text.len();
+        let text_before = self.text.chars().next_back();
         self.text.push_str(text.unwrap_or(UNREAD));
         let visible = text.map_or(1, |text| text.chars().filter(|c| !is_blank(*c)).count());
         self.characters += visible;
         self.unread += usize::from(text.is_none());
+        match self.words.last_mut() {
+            _ if visible == 0 => {}
+            Some((_, word)) if !text_before.is_none_or(char::is_whitespace) => {
+                *word = word.union(area);
+            }
+            _ => self.words.push((start, area)),
+        }
+    }
+
+    /// The words, each with its place on the page.
+    pub(in crate::page) fn words(&self) -> impl Iterator<Item = (&str, Rect)> {
+        let ends = self.words.iter().skip(1).map(|(start, _)| *start);
+        let ends = ends.chain(std::iter::once(self.text.len()));
+        let words = self.words.iter().zip(ends);
+        words.flat_map(|((start, area), end)| {
+            let texts = self.text[*start..end].split_whitespace();
+            texts.map(|text| (text, *area))
+        })
     }
 
     pub fn bounding_box(&self) -> docula_core::BoundingBox {
@@ -87,6 +110,13 @@ impl Run {
             return Some(next);
         }
         *end = next_end;
+        let mut words = next.words.into_iter();
+        if let (Some((_, last)), Some((_, first))) = (self.words.last_mut(), words.next()) {
+            *last = last.union(first);
+        }
+        let length = self.text.len();
+        self.words
+            .extend(words.map(|(start, area)| (length + start, area)));
         self.text += &next.text;
         self.area = self.area.union(next.area);
         self.characters += next.characters;

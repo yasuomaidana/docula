@@ -1,12 +1,7 @@
 //! Annotations that ask for endless work, or lead nowhere. What is not read is marked.
 
-#[path = "common/annotation_fixture.rs"]
-mod annotation_fixture;
-#[path = "common/pdf_fixture.rs"]
-mod pdf_fixture;
-
-use annotation_fixture::{TITLE, annotation, field, found, page_of, page_with, read};
-use pdf_fixture::{form, text_layer};
+use crate::fixture::{TITLE, annotation, field, found, page_of, page_with, read};
+use crate::pdf_fixture::{HELVETICA, form, pdf_with_catalog, text_layer};
 use rstest::rstest;
 
 const UNREAD: (&str, bool) = ("\u{FFFD}", false);
@@ -95,6 +90,50 @@ fn work_that_multiplies_ends_soon_and_is_marked(#[case] list: String, #[case] ob
     let (length, is_marked) = length_and_mark(&page_with("", "", &list, &[object, next]));
     assert!(is_marked);
     assert!(length < 5_000_000, "{length}");
+}
+
+/// Notes that cover the middle of the page, with these entries.
+fn over_the_middle(count: usize, entries: &str) -> String {
+    let one = |i: usize| format!("<< /F 4 /Rect [0 {} 595 842] {entries} >>", i % 100);
+    let all: String = (0..count).map(one).collect();
+    format!("[{all}]")
+}
+
+/// Print in the middle of the page, too small to reach its edges.
+fn tiny(text: &str) -> String {
+    format!("BT /F1 0.001 Tf 297 421 Td ({text}) Tj ET")
+}
+
+const NOTE: &str = "/Subtype /FreeText /Contents (z)";
+
+/// One annotation needs little work, but each of very many looks at the same long line or list of layers.
+#[rstest]
+#[case::one_long_line(tiny(&"ab ".repeat(300_000)), over_the_middle(3_000, NOTE))]
+#[case::one_long_word(tiny(&"a".repeat(1_000_000)), over_the_middle(3_000, NOTE))]
+#[case::layers(String::new(), over_the_middle(10_000, &format!("{NOTE} /OC 6 0 R")))]
+#[case::layers_of_appearances(
+    String::new(),
+    over_the_middle(10_000, "/Subtype /FreeText /AP << /N 7 0 R >>")
+)]
+#[case::long_list_of_choices(
+    String::new(),
+    over_the_middle(1, "/Subtype /Widget /FT /Ch /V 8 0 R /AP << /N 9 0 R >>")
+)]
+fn work_that_annotations_share_is_counted(#[case] content: String, #[case] list: String) {
+    let page = format!(
+        "/MediaBox [0 0 595 842] /Resources << /Font << /F1 {HELVETICA} >> >> /Annots {list}"
+    );
+    let objects = [
+        "<< /Type /OCG >>".to_string(),
+        format!("<< /Type /OCMD /OCGs [{}] >>", "5 0 R ".repeat(300_000)),
+        form("/OC 6 0 R", "BT ET"),
+        format!("({})", "ab\\n".repeat(100_000)),
+        form("", &tiny(&format!("{}b", "a".repeat(500_000)))),
+    ];
+    let content = format!("BT /F1 10 Tf 72 780 Td ({TITLE}) Tj ET {content}");
+    let layers = "/OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] >> >>";
+    let bytes = pdf_with_catalog(layers, &page, &content, &objects);
+    assert!(length_and_mark(&bytes).1);
 }
 
 /// Many lines in one value are many spans.
