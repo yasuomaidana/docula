@@ -7,3 +7,6 @@ picture is set in DejaVu Sans.
 `quantities.pdf` and `quantities.png` are rows with a quantity and a smaller price one blank behind it.
 
 `without-dollars.png` has raised cents of 0.7 of the size, once without a currency and once with "€" behind.
+
+`old-style-figures.png` is set in Georgia, whose digits have several heights. The engine reads "12" with raised "46" as "1246" there, and
+only the other rows show that cents are missing.

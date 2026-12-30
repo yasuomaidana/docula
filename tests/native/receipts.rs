@@ -114,6 +114,26 @@ fn raised_cents_without_a_currency_in_front_are_read_or_marked(
     assert!(row.text.ends_with(price) || is_marked, "{row:?}");
 }
 
+/// "12" and a raised "46" are read as "1246" with a confidence of 1.00. The other rows show that cents are missing.
+#[test]
+#[ignore = "needs the OCR models"]
+fn a_whole_amount_among_raised_cents_goes_to_a_person() {
+    let picture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/two_sizes/old-style-figures.png"
+    );
+    let image = image::open(picture).expect("fixture").to_rgb8();
+    let page = ENGINE.read(&image).expect("read");
+    let certain = page.lines.iter().filter(|line| line.confidence >= 0.85);
+    let certain: Vec<&str> = certain.map(|line| line.text.as_str()).collect();
+    println!("{certain:?}");
+    assert!(!certain.contains(&"1246"));
+    assert!(
+        certain.contains(&"4,35") && certain.contains(&"4,17"),
+        "plain prices stay"
+    );
+}
+
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 struct Doc {
     vendor: String,
