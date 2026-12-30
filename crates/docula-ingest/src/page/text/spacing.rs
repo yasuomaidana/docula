@@ -144,9 +144,11 @@ impl Spacing {
     }
 }
 
-/// The move from `end` to `start` that no character made, `None` if they are not on one line or a blank is written there.
+/// The move from `end` to `start` that no character made. `None` if they are not on one line, a blank is written there, or
+/// they are digits in two sizes, which the layout step judges.
 pub(super) fn made_gap(end: &End, start: &Start) -> Option<f32> {
-    distance(end.pen, start.place).filter(|_| !start.follows_blank)
+    let is_judged_here = !start.follows_blank && !are_in_two_sizes(end, start);
+    distance(end.pen, start.place).filter(|_| is_judged_here)
 }
 
 /// `gap` is the move that no character made, `distance` all that is between the two characters.

@@ -155,6 +155,7 @@ text and graphics state of the PDF:
 - **Digits in two sizes** ("$1" with a small "99", raised or on the line) are spans of their own, never "$199". The layout step
   joins them to "$1.99" or marks them ([docs/05](05_OCR_AND_SPATIAL_EXTRACTION.md), section 3.4). A printed separator in between
   ("12" and a small ".50") keeps the number together when both are on one line.
+  The rule for two parts with a gap leaves them alone, unless a separator is printed at the gap: "2" and a smaller "100.00" are a quantity and a price.
 - **What nobody sees is left out:** text beside the page (outside the crop box), and text and forms in a layer (optional content)
   that the default configuration of the document switches off. Layers with a visibility expression or a rule other than `AnyOn` are read.
 - **The work is limited** for the whole document, because a file of 2 KB can ask for hours of it: 4 million units and 16 for every byte
