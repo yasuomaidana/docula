@@ -80,7 +80,6 @@ chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 async-trait = "0.1"
-tokio = { version = "1.43", features = ["rt", "macros"] }
 uuid = { version = "1.10", features = ["v7", "serde"] }
 
 [[test]]

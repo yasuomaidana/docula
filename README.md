@@ -186,7 +186,7 @@ Start with the [Master Architecture Specification](docs/00_MASTER_SPECIFICATION.
 ```bash
 cargo build --workspace
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 ```
 
