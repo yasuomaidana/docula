@@ -518,3 +518,32 @@ fn a_card_in_boxes_is_censored_when_more_boxes_follow(#[case] behind: &str) {
     // All 19 digits can be a card number too, one time in ten.
     assert!(sure < 15, "{sure}");
 }
+
+/// The digits behind the name of a card or of its code are no digits of the number.
+#[rstest]
+fn a_name_behind_the_card_does_not_hide_it(
+    #[values("{0} {1}\n{2} {3}\n", "{0}\n{1}\n{2}\n{3}\n", "{0}{1}|{2}{3}|")] form: &str,
+    #[values(
+        "CVV 123",
+        "CVC 0123",
+        "VISA 123456",
+        "Visa Debito 52",
+        "VISA 52",
+        "CVV\n123"
+    )]
+    behind: &str,
+) {
+    let mut numbers = Numbers(23);
+    for _ in 0..50 {
+        let number = card(&numbers.digits("4", 15));
+        let rows = (0..4).fold(form.to_string(), |rows, group| {
+            rows.replace(&format!("{{{group}}}"), &number[4 * group..][..4])
+        });
+        let parts = rows.matches(['\n', '|']).count();
+        let judged = REDACTOR.judge_page(&page(&format!("{rows}{behind}")));
+        assert!(
+            judged[..parts].iter().all(|judged| judged.is_censored),
+            "{rows}{behind}"
+        );
+    }
+}

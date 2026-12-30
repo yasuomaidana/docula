@@ -32,6 +32,8 @@ pub(crate) struct Group {
     pub is_glued: bool,
     /// What stands between the group before and this one. `None` when they do not belong together.
     pub link: Option<Link>,
+    /// The name of a card stands between the group before and this one.
+    pub is_behind_name: bool,
 }
 
 /// Whether letters at the edge of a group are read as digits where they look like some: `S555`, `411l`.
@@ -103,20 +105,28 @@ pub(crate) fn groups(text: &str, edges: Edges) -> Vec<Group> {
     // Where the text before the next group ends, when that group may belong to it.
     let mut open: Option<usize> = None;
     let mut signs = String::new();
+    let mut is_behind_name = false;
     for (range, token) in tokens(text, edges) {
         let Some(end) = open else {
             open = follow(&mut groups, token, None, range.end);
             signs.clear();
+            is_behind_name = false;
             continue;
         };
         signs += &text[end..range.start];
         if matches!(token, Token::CardName) {
             open = Some(range.end);
+            is_behind_name = true;
             continue;
         }
         let link = link(&signs);
         signs.clear();
+        let count = groups.len();
         open = follow(&mut groups, token, link, range.end);
+        if let Some(group) = groups.get_mut(count) {
+            group.is_behind_name = is_behind_name;
+        }
+        is_behind_name = false;
     }
     groups
 }
@@ -222,6 +232,7 @@ fn token(text: &str, range: Range<usize>, edges: Edges) -> Token {
         digits: read,
         is_glued: edge.before || edge.behind,
         link: None,
+        is_behind_name: false,
     };
     Token::Group(group, edge)
 }

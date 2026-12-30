@@ -136,8 +136,9 @@ fn find_in_run(run: &[Group], names: &Names, found: &mut Vec<Found>) {
     }
 }
 
-/// Whether this group belongs to the one before it.
+/// Whether this group belongs to the one before it. Behind the name of a card, or of its code, another number begins.
 fn is_joined(group: Option<&Group>) -> bool {
+    let group = group.filter(|group| !group.is_behind_name);
     !matches!(
         group.and_then(|group| group.link),
         None | Some(Link::Weak(_))
