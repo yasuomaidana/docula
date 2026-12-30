@@ -21,7 +21,7 @@ const SAME_PLACE: f32 = 0.08;
 /// How much two gaps may differ and still look the same.
 const SAME_GAP: f32 = 0.03;
 /// How far two characters of a line may differ in height.
-const BASELINE: f32 = 0.1;
+pub(super) const BASELINE: f32 = 0.1;
 /// How far their directions may differ, as a slope.
 const SLOPE: f32 = 0.05;
 
@@ -136,6 +136,11 @@ impl Spacing {
             gap: made_gap,
         }
     }
+}
+
+/// The move from `end` to `start` that no character made, `None` if they are not on one line or a blank is written there.
+pub(super) fn made_gap(end: &End, start: &Start) -> Option<f32> {
+    distance(end.pen, start.place).filter(|_| !start.follows_blank)
 }
 
 /// `gap` is the move that no character made, `distance` all that is between the two characters.
