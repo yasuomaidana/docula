@@ -15,6 +15,8 @@ pub enum StitchMode {
     #[default]
     VerticalStrip,
     HorizontalStrip,
+    /// Photos taken by hand: turned, leaning and unevenly lit. Photos that do not belong together are refused with
+    /// [`ComposerError::AlignmentFailed`]; the other modes always join.
     PlanarHomography,
     Auto,
 }
@@ -164,10 +166,8 @@ impl DocumentReconstructor {
             return Self::single_fragment_document(&fragments[0], dpi);
         }
 
-        if self.config.stitch_mode == StitchMode::PlanarHomography
-            && let Some(document) = Self::panorama_document(fragments, dpi)?
-        {
-            return Ok(document);
+        if self.config.stitch_mode == StitchMode::PlanarHomography {
+            return Self::panorama_document(fragments, dpi);
         }
 
         let (offsets, alignments) = self.compute_alignments(fragments)?;
@@ -188,21 +188,20 @@ impl DocumentReconstructor {
         })
     }
 
-    /// Stitches the fragments into one canvas with feature matching and homographies (`oxipix`), or `None`
-    /// when the fragments do not overlap enough for that. The canvas comes straight from the stitcher, so
+    /// Stitches the fragments into one canvas with feature matching and homographies (`oxipix`), or
+    /// refuses them when they do not overlap enough for that. The canvas comes straight from the stitcher, so
     /// there are no pairwise offsets to report: `alignments` is empty.
     fn panorama_document(
         fragments: &[RgbaImage],
         dpi: u32,
-    ) -> Result<Option<ReconstructedDocument>, ComposerError> {
+    ) -> Result<ReconstructedDocument, ComposerError> {
         let frames: Vec<&RgbaImage> = fragments.iter().collect();
-        let Ok(canvas) = stitch_panorama(&frames) else {
-            return Ok(None);
-        };
+        let canvas =
+            stitch_panorama(&frames).map_err(|e| ComposerError::AlignmentFailed(e.to_string()))?;
         let (stitched_width, stitched_height) = canvas.dimensions();
         let buffer = PageRasterBuffer::new(0, canvas, dpi)
             .map_err(|e| ComposerError::Preprocessing(e.to_string()))?;
-        Ok(Some(ReconstructedDocument {
+        Ok(ReconstructedDocument {
             buffer,
             stitched_width,
             stitched_height,
@@ -213,7 +212,7 @@ impl DocumentReconstructor {
                 stitched_width,
                 stitched_height,
             ),
-        }))
+        })
     }
 
     /// Creates a reconstructed document wrapper for an isolated single fragment.
@@ -240,15 +239,12 @@ impl DocumentReconstructor {
         fragments: &[RgbaImage],
     ) -> Result<AlignmentResult, ComposerError> {
         match self.config.stitch_mode {
-            StitchMode::VerticalStrip => {
+            // `reconstruct_from_rgba` gives photos to the panorama stitcher, so they do not get here.
+            StitchMode::VerticalStrip | StitchMode::PlanarHomography => {
                 self.align_strip_sequence(fragments, OverlapAxis::Vertical)
             }
             StitchMode::HorizontalStrip => {
                 self.align_strip_sequence(fragments, OverlapAxis::Horizontal)
-            }
-            // The panorama stitcher is tried first (see `reconstruct_from_rgba`); strips are the fallback.
-            StitchMode::PlanarHomography => {
-                self.align_strip_sequence(fragments, OverlapAxis::Vertical)
             }
             StitchMode::Auto => self.align_auto(fragments),
         }

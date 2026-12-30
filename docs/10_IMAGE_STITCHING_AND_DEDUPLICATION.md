@@ -55,7 +55,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 | :--- | :--- | :--- | :--- |
-| **`oxipix`** | `0.2.1` (git) | `oxipix::mosaic`: strip overlap detection, drift estimation, feathered stitching and panorama registration (FAST corners, BRIEF descriptors, RANSAC homographies). | **100% Pure Rust** |
+| **`oxipix`** | `0.2.1` (git) | `oxipix::mosaic`: strip overlap detection, drift estimation, feathered stitching and panorama registration (ORB features, block correlation, homographies). | **100% Pure Rust** |
 | **`imageproc`** | `^0.25` | Auxiliary pixel math and geometric coordinate manipulation. | **100% Pure Rust** |
 | **`strsim`** | `^0.11` | Pure-Rust fuzzy string matching (Levenshtein, Jaro-Winkler, Damerau-Levenshtein) for text overlap scoring. | **100% Pure Rust** |
 | **`rayon`** | `^1.10` | Parallel per-image OCR and pairwise string alignment across multi-image sets. | **100% Pure Rust** |
@@ -66,12 +66,10 @@ flowchart TD
 
 ### 3.1 Layer A: Visual Keypoint Stitching via `oxipix` (Pixel Level)
 
-When consecutive camera captures have sufficient visual overlap (>15%), `Docula` uses `oxipix` to stitch them into a single continuous vertical canvas before running OCR:
+`DocumentReconstructor` (`docula-composer`) joins overlapping pictures of one document with `oxipix::mosaic` before OCR:
 
-1. **Feature Extraction:** `oxipix`'s pure-Rust FAST/ORB corner detector extracts distinctive keypoints in the bottom $30\%$ of Image $N$ and the top $30\%$ of Image $N+1$.
-2. **Homography Estimation:** A pure-Rust RANSAC algorithm fits a vertical affine transformation matrix:
-   $$\begin{bmatrix} x' \\ y' \\ 1 \end{bmatrix} = \begin{bmatrix} 1 & 0 & t_x \\ 0 & 1 & t_y \\ 0 & 0 & 1 \end{bmatrix} \begin{bmatrix} x \\ y \\ 1 \end{bmatrix}$$
-3. **Linear Alpha Blending:** At the estimated seam boundary $y_{\text{seam}}$, an alpha ramp smoothly blends the pixel transitions, eliminating hard exposure edges and lighting differences between camera shots.
+- **Photos taken by hand** (`StitchMode::PlanarHomography`): `stitch_panorama` proposes a place for each photo from ORB features, corrects it block by block, and compares the pictures there. The photos may be turned, lean and be unevenly lit. They work from about 2 megapixels on, so also as messenger apps send them. Let neighbouring photos share at least a quarter of their height. Photos that do not belong together are refused with `ComposerError::AlignmentFailed`, never joined by force. Limit: rows that are printed exactly alike can be mistaken for one another.
+- **Straight strips**, such as scans and screenshots (`VerticalStrip`, `HorizontalStrip`, `Auto`): the overlap with the smallest difference wins, and the seam is blended. These modes always join, also pictures that do not belong together.
 
 ---
 
