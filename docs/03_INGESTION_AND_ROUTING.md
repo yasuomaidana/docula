@@ -166,7 +166,59 @@ text and graphics state of the PDF:
   Digits that lie further on top of each other, or are different, are marked.
 
 Known limits: vertical writing is read, but its boxes are placed as if it ran to the right. A raised or lowered part of a number
-("12" with small "50" above the line) is a span of its own and comes out as "12 50". Form fields and annotations are not read.
+("12" with small "50" above the line) is a span of its own and comes out as "12 50".
+
+#### Annotations and form fields
+
+The annotations of a page (`/Annots`), and the fields of a form, which are annotations too, are read with the page
+(`crates/docula-ingest/src/page/annotation/`). Their text comes last in the text layer, each in its place on the page.
+
+**What a reader of the page sees is its appearance** (`/AP /N`, for check boxes the state that `/AS` names). It is drawn like any
+other form, fitted into `/Rect` with `/BBox` and `/Matrix` as ISO 32000, 12.5.5 says. The file also states a value: `/V` of a field,
+also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, without blanks:
+
+| Appearance | Value | What is read |
+|:-----------|:------|:-------------|
+| shows text | the same | the text. A field of one line gets the blanks of the value, so digits in cells are one number |
+| shows text | other text, or cleared | the appearance, in doubt |
+| shows text | none | the appearance; in doubt if `NeedAppearances` is set |
+| shows nothing | some | the value, in doubt unless `NeedAppearances` is set |
+| missing | some | the value, one span for each line of it, in `/Rect` |
+| anything | differs, and `NeedAppearances` is set | the value, because viewers show it; in doubt if the appearance shows other text |
+
+"In doubt" is confidence 0, which sends the document to a person. A value that is only formatted in another way ("1234.5" shown as
+"1,234.50") counts as different.
+
+- **Check boxes and radio buttons** are given as ☒ (on) or ☐ (off), whatever sign they show, and are in doubt if `/V` and `/AS`
+  disagree. Push buttons are left out.
+- **Choices:** the text of the chosen option, not its name in the file. A list shows all of its options at once; only the chosen ones
+  are read.
+- **Passwords** are never given. A field that has one is marked with U+FFFD.
+- **Signatures:** the text of the appearance is read. A picture in it is not reported, as with any small picture on a page.
+- **Stamps, drawings, marks and comments:** the text of the appearance is read. `/Contents` is what somebody has to say about the
+  page, and the page does not show it, so it is given in doubt, if the page or the appearance does not hold the same text there. A stamp or
+  a handwritten note (`Ink`) without any text, and a picture in a stamp, a note or a field, are marked with U+FFFD. Of a link only an
+  appearance is read, and a popup is left out.
+- **What nobody sees is left out**, as on the page: the flag `Hidden`, `NoView` without `Print`, a layer that is off, a rectangle without a size or
+  beside the page. What is **only on the screen** (no `Print`) or **only on paper** is read in doubt: some programs forget the flag on
+  fields that everybody sees.
+- **A value that the page holds already** at the same place, as after flattening a form, is read once. Other text at the same place puts
+  the value in doubt.
+- **What cannot be read is marked** with U+FFFD: a missing or damaged entry, an appearance that cannot be placed or followed, a
+  font with a damaged `/ToUnicode` map, a value that is no text, 31 or more fields above the one on the page, and a form that only a viewer can build
+  (`NeedsRendering`, dynamic XFA).
+- The work counts against the same limits as the page, 10 units for each entry and 100 more if it is not a link or popup. An annotation
+  that is listed twice is read once.
+
+**Whether a page is digital is decided by its own text**, so the scan of a form with fields on it is still read by OCR. Annotations count
+only when the page draws nothing else but text. `pdf_oxide` renders the appearances, so OCR sees them. What is not in the picture (a value
+without an appearance, a comment) comes in `PageRoute::NeedsOcr::undrawn_text` with confidence 0, and the pipeline adds it to what OCR
+reads. U+FFFD there stands for a value that differs from what is shown.
+
+Known limits: a line or area painted by an annotation over text of the page does not hide that text. A field that no page lists in `/Annots` is
+not looked for. The flag `NoRotate` is not followed. `reconstruct_and_extract` and `segment_and_extract_batch` read pictures only, and do not
+report what an annotation has beside its appearance. On a page that OCR reads, a password field whose appearance shows the password in clear is read
+like any other print.
 
 #### Why not `pdf_oxide`
 
