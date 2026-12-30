@@ -31,6 +31,28 @@ const CFDI: &str = "https://v.example/default.aspx?id=5F0C1A2B-4111-4111-8111-11
 )]
 #[case::clabe_that_may_be_a_card("Pago a 646180111800000017 hoy", "Pago a # hoy")]
 #[case::ssn("SSN 123-45-6789 ok", "SSN # ok")]
+#[case::iban_in_a_payto_link(
+    "payto://iban/DE75512108001245126199?amount=EUR:200",
+    "payto://iban/#?amount=EUR:200"
+)]
+#[case::iban_with_a_bic(
+    "SPD*1.0*ACC:CZ5855000000001265098001+RZBCCZPP*AM:480.50*CC:CZK",
+    "SPD*1.0*ACC:#+RZBCCZPP*AM:480.50*CC:CZK"
+)]
+#[case::iban_in_json(r#"{"iban":"DE89370400440532013000"}"#, r##"{"iban":"#"}"##)]
+#[case::iban_in_xml("<iban>DE89370400440532013000</iban>", "<iban>#</iban>")]
+#[case::iban_in_brackets("[DE89370400440532013000] (DE89370400440532013000)", "[#] (#)")]
+#[case::iban_before_a_point("IBAN:DE89370400440532013000.", "IBAN:#.")]
+#[case::card_in_two_rows("4111 1111\n1111 1111", "#\n#")]
+#[case::card_in_two_rows_of_a_text(
+    "Tarjeta VISA\r\n4111 1111\r\n1111 1111\r\nTotal 37.00",
+    "Tarjeta VISA\r\n#\r\n#\r\nTotal 37.00"
+)]
+#[case::card_in_four_rows("4111\n1111\n1111\n1111", "#\n#\n#\n#")]
+#[case::card_in_billing_information(
+    "//S1/10/10201409/20/4111111111111111/31/180508",
+    "//S1/10/10201409/20/#/31/180508"
+)]
 fn what_a_page_hides_is_replaced(#[case] text: &str, #[case] expected: &str) {
     assert_eq!(REDACTOR.mask("", text, "#").text, expected);
 }
@@ -51,6 +73,13 @@ fn what_a_page_hides_is_replaced(#[case] text: &str, #[case] expected: &str) {
 #[case::certificate("No. certificado 00001000000504465028")]
 #[case::hundred_percent("100% Baumwolle & 5%")]
 #[case::lines("SPC\r\n0200\r\n1\r\n\r\nCH\r\nEPD\r\n")]
+#[case::creditor_reference("RF18539007547034")]
+#[case::creditor_reference_in_a_code("SCOR\nRF18539007547034\nEPD")]
+#[case::billing_information(
+    "//S1/10/10201409/11/190512/20/1400.000-53/30/106017086/31/180508/32/7.7/40/2:10;0:30"
+)]
+#[case::billing_information_like_a_card("//S1/10/4111/11/111111/30/111111")]
+#[case::rows_of_numbers("4500\n1200\n3400\n12.00")]
 #[case::empty("")]
 fn everything_else_stays(#[case] text: &str) {
     let masked = REDACTOR.mask("", text, "#");
@@ -127,4 +156,47 @@ fn a_card_number_is_replaced_in_every_code(
 #[case::iban("DE89370400440532013000", false)]
 fn a_number_that_may_be_no_card_is_reported(#[case] text: &str, #[case] is_doubtful: bool) {
     assert_eq!(REDACTOR.mask("", text, "#").is_doubtful, is_doubtful);
+}
+
+/// A code is read without a mistake, so a number in a link that fails the check is no card.
+#[rstest]
+#[case::time("https://x.example/r?t=1735550000000&id=5", None)]
+#[case::other_number("https://x.example/r?n=4111111111111112", None)]
+#[case::in_a_path("https://x.example/r/4111111111111112/view", None)]
+#[case::card(
+    "https://x.example/r?n=4111111111111111&t=1",
+    Some("https://x.example/r?n=#&t=1")
+)]
+#[case::card_with_a_rare_beginning(
+    "https://x.example/r?n=135410014004955",
+    Some("https://x.example/r?n=#")
+)]
+#[case::beside_other_digits("https://x.example/r/411/1111111111111", Some("https://x.example/r/#"))]
+#[case::beside_the_name_of_a_card(
+    "https://x.example/visa/4111111111111112",
+    Some("https://x.example/visa/#")
+)]
+#[case::no_link("Folio 4111111111111112", Some("Folio #"))]
+fn a_link_in_a_code_keeps_its_numbers(#[case] code: &str, #[case] masked: Option<&str>) {
+    let result = REDACTOR.mask_code(code, "#");
+    assert_eq!(result.text, masked.unwrap_or(code));
+    if masked.is_none() {
+        assert!(!result.is_doubtful);
+    }
+    assert_ne!(REDACTOR.mask("", code, "#").text, code, "read by OCR");
+}
+
+/// The billing information of a Swiss QR-bill is a list of numbers with `/` between them, as in a card.
+#[test]
+fn billing_information_is_no_card() {
+    let mut numbers = Numbers(11);
+    for _ in 0..500 {
+        let (invoice, vat) = (numbers.digits("", 8), numbers.digits("1", 9));
+        let (month, day) = (10 + numbers.below(3), 10 + numbers.below(18));
+        let text =
+            format!("//S1/10/{invoice}/11/19{month}{day}/30/{vat}/31/19{month}{day}/40/0:30");
+        let masked = REDACTOR.mask("", &text, "#");
+        assert_eq!(masked.text, text);
+        assert!(!masked.is_doubtful, "{text}");
+    }
 }

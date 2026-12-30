@@ -3,16 +3,25 @@
 //! The text of a page is censored span by span: what stands beside a card number is lost with it. Here only the value
 //! itself is replaced, because a code or an example is one long text. The patterns are the same.
 
+mod links;
+mod rows;
+
 use crate::article::names_a_card;
 use crate::business::names_a_clabe;
 use crate::digits::is_digit;
-use crate::finder::in_order;
+use crate::finder::{contains, in_order};
+use crate::pattern::CensorPattern;
 use crate::redactor::ComplianceRedactor;
 use std::borrow::Cow;
 use std::ops::Range;
 
 /// What stands between the values of a code, such as `?re=…&rr=…`.
-const FIELD_ENDS: [char; 8] = ['&', '?', '=', ';', ',', '|', '*', ':'];
+const FIELD_ENDS: [char; 20] = [
+    '&', '?', '=', ';', ',', '|', '*', ':', '/', '+', '"', '\'', '<', '>', '(', ')', '[', ']', '{',
+    '}',
+];
+/// The billing information of a Swiss QR-bill begins so. It is a list of numbers with `/` between them.
+const BILLING_INFORMATION: &str = "//S1/";
 /// The digits of the longest card number.
 const LONGEST_CARD: usize = 19;
 
@@ -26,24 +35,57 @@ pub struct Masked {
 }
 
 impl ComplianceRedactor {
-    /// Replaces every value in `text` that this redactor censors on a page by `mask`. Each line is judged alone.
+    /// Replaces every value in `text` that this redactor censors on a page by `mask`. Each line is judged alone, and a card
+    /// number that is cut into rows like on a page: a line that holds a part of one is replaced as a whole.
     ///
     /// `name` is what the text is called, such as the key of a value in JSON, or "". It counts like a label in front of the
     /// text when it speaks of a card or a CLABE.
     #[must_use]
     pub fn mask(&self, name: &str, text: &str, mask: &str) -> Masked {
+        self.mask_seen(name, text, text, mask)
+    }
+
+    /// Like [`mask`](Self::mask) for the content of an optical code. That is read without a mistake, so a number in one
+    /// piece in a link, such as a time in milliseconds, stays when it fails the check of card numbers.
+    #[must_use]
+    pub fn mask_code(&self, text: &str, mask: &str) -> Masked {
+        self.mask_seen("", text, &links::hide_numbers(text), mask)
+    }
+
+    /// `seen` is the text with other letters in the place of what is no card number for sure. It is as long as the text.
+    fn mask_seen(&self, name: &str, text: &str, seen: &str, mask: &str) -> Masked {
         let name = in_words(name);
         let is_label = names_a_card(&name) || names_a_clabe(&name);
         let label = if is_label { name + ": " } else { String::new() };
+        let lines = lines(seen);
+        let mut masked = Vec::new();
         let mut is_doubtful = false;
-        let text = by_line(text, |line| {
-            let (values, is_line_doubtful) = self.values(&label, line);
+        let mut others = Vec::new();
+        for line in &lines {
+            let (values, is_line_doubtful) = self.values_of_line(&label, &seen[line.clone()]);
             is_doubtful |= is_line_doubtful;
-            replace(line, values, mask, |field| {
-                !self.values(&label, field).0.is_empty()
-            })
-        });
-        Masked { text, is_doubtful }
+            if values.is_empty() {
+                others.push(line);
+            }
+            masked.extend(values.into_iter().map(|value| shift(&value, line.start)));
+        }
+        if self.censoring().any(CensorPattern::is_card) {
+            let rows = rows::rows(&label, seen, &lines);
+            let spans: Vec<_> = rows.iter().map(|row| row.span.clone()).collect();
+            let judged = rows.iter().zip(self.judge_page(&spans));
+            for (row, judged) in judged {
+                let is_other =
+                    !row.range.is_empty() && others.iter().any(|line| contains(line, &row.range));
+                if judged.is_censored && is_other {
+                    is_doubtful |= judged.is_doubtful;
+                    masked.push(row.range.clone());
+                }
+            }
+        }
+        Masked {
+            text: replace(text, masked, mask),
+            is_doubtful,
+        }
     }
 
     /// This redactor without the default pattern of card numbers, for a text that is known to be no card number.
@@ -53,6 +95,21 @@ impl ComplianceRedactor {
         Self::new(others.cloned().collect())
     }
 
+    /// The [`values`](Self::values) of the line. A field that shows a value only when it is decoded, such as `a%40b.com`, is
+    /// a value as a whole.
+    fn values_of_line(&self, label: &str, line: &str) -> (Vec<Range<usize>>, bool) {
+        let (mut values, is_doubtful) = self.values(label, line);
+        let mut start = 0;
+        for field in line.split(['&', '?', '|']) {
+            let plain = plain(field);
+            if plain != field && !self.values(label, &plain).0.is_empty() {
+                values.push(start..start + field.len());
+            }
+            start += field.len() + 1;
+        }
+        (values, is_doubtful)
+    }
+
     /// Where the patterns match the line behind its label, and whether a number may be no card number. A pattern for a whole
     /// text is also tried on each part of the line.
     fn values(&self, label: &str, line: &str) -> (Vec<Range<usize>>, bool) {
@@ -60,22 +117,51 @@ impl ComplianceRedactor {
         let mut is_doubtful = false;
         for pattern in self.censoring() {
             if pattern.is_card() {
-                let labelled = format!("{label}{line}");
-                let cards = pattern.matches(&labelled);
-                let cards = cards
-                    .filter(|card| card.end > label.len())
-                    .map(|card| card.start.saturating_sub(label.len())..card.end - label.len());
-                values.extend(cards.map(|card| with_all_digits(line, card)));
-                is_doubtful |= pattern.is_doubtful(&labelled);
+                for field in card_fields(line) {
+                    let (cards, are_doubtful) = cards(pattern, label, &line[field.clone()]);
+                    values.extend(cards.iter().map(|card| shift(card, field.start)));
+                    is_doubtful |= are_doubtful;
+                }
                 continue;
             }
             for part in parts(line) {
                 let found = pattern.matches(&line[part.clone()]);
-                values.extend(found.map(|found| part.start + found.start..part.start + found.end));
+                values.extend(found.map(|found| shift(&found, part.start)));
             }
         }
         (values, is_doubtful)
     }
+}
+
+fn shift(range: &Range<usize>, by: usize) -> Range<usize> {
+    range.start + by..range.end + by
+}
+
+/// The card numbers in the text behind its label, and whether one may be another number.
+fn cards(pattern: &CensorPattern, label: &str, text: &str) -> (Vec<Range<usize>>, bool) {
+    let labelled = format!("{label}{text}");
+    let cards = pattern
+        .matches(&labelled)
+        .filter(|card| card.end > label.len())
+        .map(|card| card.start.saturating_sub(label.len())..card.end - label.len())
+        .map(|card| with_all_digits(text, card));
+    (cards.collect(), pattern.is_doubtful(&labelled))
+}
+
+fn is_billing_information(line: &str) -> bool {
+    line.trim_start().starts_with(BILLING_INFORMATION)
+}
+
+/// The parts of the line that are searched for card numbers one by one.
+fn card_fields(line: &str) -> Vec<Range<usize>> {
+    let is_list = is_billing_information(line);
+    let mut start = 0;
+    let fields = line.split(|c| is_list && c == '/').map(|field| {
+        let range = start..start + field.len();
+        start = range.end + 1;
+        range
+    });
+    fields.collect()
 }
 
 /// The whole line, and each value in it, both without the blanks around them.
@@ -88,17 +174,23 @@ fn parts(line: &str) -> Vec<Range<usize>> {
     let fields = line.split_inclusive(is_end).map(|field| {
         let at = start;
         start += field.len();
-        at..at + field.trim_end_matches(is_end).len()
+        at..at + field.trim_end_matches(|c| is_end(c) || c == '.').len()
     });
     std::iter::once(whole).chain(fields).collect()
 }
 
-fn by_line(text: &str, mut change: impl FnMut(&str) -> String) -> String {
-    let lines = text.split_inclusive(['\n', '\r']).map(|line| {
-        let content = line.trim_end_matches(['\n', '\r']);
-        change(content) + &line[content.len()..]
-    });
-    lines.collect()
+/// The lines of the text without what ends them.
+fn lines(text: &str) -> Vec<Range<usize>> {
+    let mut start = 0;
+    let mut lines = Vec::new();
+    for line in text.split_inclusive(['\n', '\r']) {
+        // A line feed behind a carriage return ends no line of its own.
+        if line != "\n" || !text[..start].ends_with('\r') {
+            lines.push(start..start + line.trim_end_matches(['\n', '\r']).len());
+        }
+        start += line.len();
+    }
+    lines
 }
 
 /// `visa_cardNumber` as `visa card Number`.
@@ -134,30 +226,16 @@ fn with_all_digits(line: &str, card: Range<usize>) -> Range<usize> {
     card.start..end
 }
 
-/// The line with the mask in the place of these values. A field that shows a value only when it is decoded, such as
-/// `a%40b.com`, is replaced as a whole.
-fn replace(
-    line: &str,
-    mut values: Vec<Range<usize>>,
-    mask: &str,
-    is_censored: impl Fn(&str) -> bool,
-) -> String {
-    let mut start = 0;
-    for field in line.split(['&', '?', '|']) {
-        let plain = plain(field);
-        if plain != field && is_censored(&plain) {
-            values.push(start..start + field.len());
-        }
-        start += field.len() + 1;
-    }
-    let mut text = String::with_capacity(line.len());
+/// The text with the mask in the place of these values.
+fn replace(text: &str, values: Vec<Range<usize>>, mask: &str) -> String {
+    let mut masked = String::with_capacity(text.len());
     let mut done = 0;
     for value in in_order(values) {
-        text += &line[done..value.start];
-        text += mask;
+        masked += &text[done..value.start];
+        masked += mask;
         done = value.end;
     }
-    text + &line[done..]
+    masked + &text[done..]
 }
 
 /// The text without characters that nobody sees, and with `%40` as `@`.

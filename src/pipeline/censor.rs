@@ -55,7 +55,7 @@ impl PromptCensor<'_> {
         };
         let without_cards = is_article_number(&code.code_type).then(|| redactor.without_cards());
         let redactor = without_cards.as_ref().unwrap_or(redactor);
-        let raw = redactor.mask("", &code.raw_content, MASK);
+        let raw = redactor.mask_code(&code.raw_content, MASK);
         self.doubtful += usize::from(raw.is_doubtful);
         code.raw_content = raw.text;
         code.financial_payload = code
@@ -90,7 +90,7 @@ impl PromptCensor<'_> {
                 document_type: mask("", &pair.metadata.document_type),
                 ..pair.metadata.clone()
             },
-            ground_truth_json: mask_json("", &pair.ground_truth_json, &mut mask),
+            ground_truth_json: mask_json(&pair.ground_truth_json, &mut mask),
             ..pair.clone()
         };
         let (spatial_layout, is_layout_doubtful) = censored_layout(redactor, &pair.spatial_layout);
@@ -107,15 +107,17 @@ impl PromptCensor<'_> {
             return text.to_string();
         };
         let is_on_page = |line: &str| page.lines.iter().any(|on_page| on_page.text == line);
-        let lines = text.split('\n').map(|line| {
-            if is_on_page(line) {
-                line.to_string()
-            } else {
-                redactor.mask("", line, MASK).text
-            }
-        });
+        let masked = redactor.mask("", text, MASK).text;
+        let lines = text.split('\n').zip(masked.split('\n'));
+        let lines = lines.map(|(line, masked)| if is_on_page(line) { line } else { masked });
         lines.collect::<Vec<_>>().join("\n")
     }
+}
+
+/// Why a person should look at an answer in which the model repeats [`MASK`].
+pub(super) fn answer_doubt(answer: &str) -> Option<String> {
+    let reason = format!("The answer holds {MASK}, which stands for a value that was left out");
+    answer.contains(MASK).then_some(reason)
 }
 
 /// These symbols hold the number of an article and nothing else.
@@ -131,7 +133,7 @@ fn without_censored(
 ) -> Option<FinancialQrPayload> {
     let fields = serde_json::to_value(payload).ok()?;
     let mut mask = |name: &str, text: &str| redactor.mask(name, text, MASK).text;
-    serde_json::from_value(mask_json("", &fields, &mut mask)).ok()
+    serde_json::from_value(mask_json(&fields, &mut mask)).ok()
 }
 
 /// The layout as the pipeline censors a page, but with [`MASK`] in the place of a censored span, so that the example shows

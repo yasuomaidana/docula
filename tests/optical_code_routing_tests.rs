@@ -397,6 +397,7 @@ async fn a_censored_code_is_still_compared() {
 
 #[rstest]
 #[case::link("https://example.com/?id=5", true)]
+#[case::link_with_a_time("https://example.com/?t=1735550000000&id=5", true)]
 #[case::tax_numbers(&cfdi("&tt=1160.0"), true)]
 #[case::contact("BEGIN:VCARD\nTEL:5512345678\nEMAIL:jane@example.com\nEND:VCARD", true)]
 #[case::wifi("WIFI:T:WPA;S:guest;P:secret;;", true)]
@@ -414,4 +415,26 @@ async fn a_code_that_holds_nothing_censored_is_sent_as_it_is(
     let line = format!("PAYLOADS:\n- Format: QrCode, Raw: {code:?}\n");
     assert!(sent.contains(&line), "{sent}");
     assert!(!sent.contains("[MASKED]"), "{sent}");
+}
+
+/// The model can learn the mask from an example or a code. It is never a value of the document.
+#[rstest]
+#[case::mask(r#"{"vendor":"[MASKED]","total":1160.0,"currency":"EUR"}"#, true)]
+#[case::part_of_a_text(r#"{"vendor":"Acme [MASKED]","total":1160.0,"currency":"EUR"}"#, true)]
+#[case::values(BILL, false)]
+#[tokio::test]
+async fn an_answer_that_holds_the_mask_goes_to_review(
+    #[case] answer: &str,
+    #[case] is_reviewed: bool,
+) {
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(ocr_spans())))
+        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(answer)))
+        .build();
+    let page = png(&page_with(&[]));
+    let result = pipeline.process::<Bill>(&page).await.expect("extraction");
+    let reason = "The answer holds [MASKED], which stands for a value that was left out";
+    let expected: &[&str] = if is_reviewed { &[reason] } else { &[] };
+    assert_eq!(result.triage_reasons, expected);
+    assert_eq!(pipeline.triage_queue().pending_count(), expected.len());
 }

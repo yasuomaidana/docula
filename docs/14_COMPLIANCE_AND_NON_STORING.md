@@ -259,16 +259,30 @@ let pipeline = DoculaPipeline::builder()
     .build();
 ```
 
-A page loses the whole span in which the pattern matches; the other texts lose only the match. A pattern with `^` and `$` is tried on
+A page loses the whole span in which the pattern matches; the other texts lose only the match. Of a card number that is cut into
+rows they lose each of these rows. A pattern with `^` and `$` is tried on
 each line of a code and on each part of it, such as the values of a link, and so are the fields of a payment code. A model that sees
 `[MASKED]` is told what it stands for. An example whose answer holds `[MASKED]` can still teach it to answer that, so censor a value only
-when you do not want it extracted.
+when you do not want it extracted. If an answer holds `[MASKED]`, the document goes to review.
 
 The result and the comparison with the payment codes use the complete values, inside the process. If a masked number may be no card number, the
 document goes to review; for an example, `exemplar_doubts` says so. An EAN or UPC bar code holds an article number, so it is not judged as a card number.
+The billing information of a Swiss QR-bill (`//S1/…`) is judged field by field. A code is read without a mistake, so a number of 13 digits
+or more in one piece in a link stays when it cannot be a card number: it fails the check, or no card begins like it. This does not hold
+beside other digits, or in a line that names a kind of card.
 
-**What can still leak from a code or an example:** besides what leaks from a page, a value that is packed or encoded, except for `%40` and the
-like in links.
+**These correct documents still go to review:** those with a number of 13 to 16 digits in a code outside of a link, nine times in ten.
+Examples are Code 128 with a parcel number, the 14 digits on a carton (ITF), and the phone number of a contact with its country code
+(`+49 819 26154811`). A page with such a number goes to review too.
+
+**What can still leak from a code or an example:** besides what leaks from a page:
+
+- a value that is packed or encoded, except for `%40` and the like in links; also one that is encoded twice (`%2534111…`);
+- a card number or IBAN in a key of the JSON, because the keys stay;
+- a card number cut over several fields or items of a list, such as `a=4111&b=1111&…` or `["4111", "1111", "1111", "1111"]`;
+- a card number written as a number with decimals, such as `4111111111111111.0`;
+- a misread number that only the name of a card gives away (17 to 19 digits), when that name is not its key or the key of the object
+  directly around it.
 
 ---
 

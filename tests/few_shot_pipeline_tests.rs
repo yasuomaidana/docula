@@ -317,10 +317,11 @@ async fn what_a_page_hides_is_not_sent_from_an_example() {
         "vendor": {"name": "Acme", "rfc": "AAA010101AAA", "phone": 5_512_345_678_u64},
         "payments": [{"card": "4111111111111111"}, {"card": 4_111_111_111_111_111_u64}],
         "iban": "DE89370400440532013000",
+        "visaCard": {"value": "6304123456789012341"},
         "total": 37.0
     });
     let (sent, _) = send(pool_of(example(&rows, answer)), None).await;
-    for secret in ["4000", "5566", "4111", "DE89"] {
+    for secret in ["4000", "5566", "4111", "DE89", "6304"] {
         assert!(!sent.contains(secret), "{secret} was sent: {sent}");
     }
     for rest in [
@@ -434,6 +435,9 @@ async fn what_a_page_hides_is_not_sent_from_an_indexed_document() {
             &["NEW-DOCUMENT-TEXT of Acme"],
             &["Tel. 5512345678"],
             &["4111 1111 1111 1111"],
+            &["Kunde"],
+            &["4000 0566"],
+            &["5566 5556"],
         ],
         serde_json::json!({}),
     );
@@ -441,8 +445,8 @@ async fn what_a_page_hides_is_not_sent_from_an_indexed_document() {
     retriever.index_page(7, &other.spatial_layout);
     let (sent, _) = send(ExemplarPool::new(), Some(retriever)).await;
     assert!(sent.contains("NEW-DOCUMENT-TEXT of Acme"), "{sent}");
-    assert!(
-        sent.contains("Tel. 5512345678") && !sent.contains("4111"),
-        "{sent}"
-    );
+    assert!(sent.contains("Tel. 5512345678"), "{sent}");
+    for secret in ["4111", "4000", "5566"] {
+        assert!(!sent.contains(secret), "{secret} was sent: {sent}");
+    }
 }

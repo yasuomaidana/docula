@@ -123,8 +123,9 @@ impl DoculaPipeline {
     }
 
     /// The lines of this pipeline's examples that were read with low confidence, the examples whose text is
-    /// the text layer of a scan, and those with a number that is censored though it may be no card number. The model is shown them next to
-    /// the right JSON, so a person should replace such an example, best by a digital PDF.
+    /// the text layer of a scan, and those with a number that is censored though it may be no card number. The
+    /// model is shown them next to the right JSON, so a person should replace such an example, best by a digital
+    /// PDF.
     #[must_use]
     pub fn exemplar_doubts(&self) -> Vec<String> {
         let doubts = |pair: &TemplatePair| {

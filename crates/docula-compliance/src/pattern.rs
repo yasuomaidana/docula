@@ -89,12 +89,13 @@ impl CensorPattern {
         self.is_card
     }
 
-    /// Standard international bank account number (IBAN) pattern.
+    /// Standard international bank account number (IBAN) pattern. `RF` is no country: it begins the reference of a payment
+    /// (ISO 11649).
     #[must_use]
     pub fn default_iban() -> Self {
         Self::new(
             "iban",
-            r"^[A-Z]{2}\d{2}[A-Z0-9]{4}\d{7}([A-Z0-9]?){0,16}$",
+            r"^(?:[A-QS-Z][A-Z]|R[A-EG-Z])\d{2}[A-Z0-9]{4}\d{7}([A-Z0-9]?){0,16}$",
             ActionDirective::Censor,
         )
         .expect("static regex is valid")

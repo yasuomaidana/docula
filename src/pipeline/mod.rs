@@ -275,6 +275,7 @@ impl DoculaPipeline {
             reasons.extend(self.validation_doubts(validation_confidence, &domain_errors));
             reasons.extend(Self::code_doubts(outcome.data(), &optical_codes)?);
             reasons.extend(code_reason);
+            reasons.extend(censor::answer_doubt(&final_json));
             reasons
         };
         let routed_to_triage = !triage_reasons.is_empty();
