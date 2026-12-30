@@ -5,5 +5,7 @@ mod fixture;
 mod held_values;
 mod hostile;
 mod notes;
+#[path = "../common/outlines.rs"]
+mod outlines;
 #[path = "../common/pdf_fixture.rs"]
 mod pdf_fixture;

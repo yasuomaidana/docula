@@ -34,7 +34,7 @@ const MAX_LAYERS: u64 = 16;
 /// What was read of the pictures of a page.
 pub(super) struct PictureText {
     pub spans: Vec<SpatialSpan>,
-    /// Those that may hold text and could not be read.
+    /// Those that may hold text and could not be read. Where letters are drawn as shapes, finding no text counts so too.
     pub unread: Vec<PicturePlace>,
 }
 
@@ -61,14 +61,21 @@ impl DoculaPipeline {
                 text.unread.push(place);
                 continue;
             }
-            let is_decoration = is_decoration(&gray, &place);
+            let is_decoration = !place.is_outlined && is_decoration(&gray, &place);
             match self.ocr_engine.extract_spans(&view) {
-                Ok(spans) => text.spans.extend(
-                    usable_spans(spans)
-                        .into_iter()
-                        .filter(|span| !is_decoration || self.is_worth_a_look(span))
-                        .map(|span| on_page(span, &place.bbox)),
-                ),
+                Ok(spans) => {
+                    let spans = usable_spans(spans);
+                    if spans.is_empty() && place.is_outlined {
+                        text.unread.push(place);
+                        continue;
+                    }
+                    text.spans.extend(
+                        spans
+                            .into_iter()
+                            .filter(|span| !is_decoration || self.is_worth_a_look(span))
+                            .map(|span| on_page(span, &place.bbox)),
+                    );
+                }
                 Err(OcrError::NotConfigured) if is_decoration => {}
                 Err(OcrError::NotConfigured) => text.unread.push(place),
                 Err(error) => return Err(error.into()),

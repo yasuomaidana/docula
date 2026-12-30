@@ -68,13 +68,14 @@ impl PdfInspector {
 
         // 2. Read what the page draws, and look for text that is there but not shown
         let mut content = reader.read_page(page_id);
+        reader.drop_labelled_shapes(&mut content);
         let is_picture_page = content.picture_share() >= config.min_picture_share;
         reader.mark_text_below_pictures(&mut content, is_picture_page);
         reader.read_annotations(page_id, &mut content);
         let has_images = content.has_inline_picture || reader.has_picture(page_id);
         let mut runs = content.runs.iter();
-        let is_searchable_scan =
-            has_images && runs.any(|run| !run.is_visible && run.characters > 0);
+        let is_searchable_scan = (has_images || content.has_outlined_text())
+            && runs.any(|run| !run.is_visible && run.characters > 0);
 
         let characters: usize = content.runs.iter().map(|run| run.characters).sum();
         let is_annotated_scan =

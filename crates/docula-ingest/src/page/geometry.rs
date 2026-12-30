@@ -80,12 +80,18 @@ impl Matrix {
         self.0[1].abs().max(self.0[3].abs())
     }
 
+    /// How many points the page is wide and high, for the matrix of a page.
+    pub fn size_of_page(self) -> (f32, f32) {
+        let [a, b, c, d, ..] = self.0;
+        (1.0 / (a.abs() + c.abs()), 1.0 / (b.abs() + d.abs()))
+    }
+
     /// Where the matrix puts the origin.
     pub const fn origin(self) -> (f32, f32) {
         (self.0[4], self.0[5])
     }
 
-    fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
+    pub fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
         let [a, b, c, d, e, f] = self.0;
         (a * x + c * y + e, b * x + d * y + f)
     }
@@ -164,6 +170,16 @@ impl Rect {
             top: self.top.min(other.top),
             right: self.right.max(other.right),
             bottom: self.bottom.max(other.bottom),
+        }
+    }
+
+    /// The same with a margin on each side.
+    pub fn grown(self, across: f32, down: f32) -> Self {
+        Self {
+            left: self.left - across,
+            top: self.top - down,
+            right: self.right + across,
+            bottom: self.bottom + down,
         }
     }
 

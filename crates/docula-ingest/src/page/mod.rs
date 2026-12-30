@@ -13,14 +13,16 @@ mod geometry;
 mod known;
 mod layers;
 mod lookup;
+mod outline;
 mod reader;
 mod text;
 
 use crate::types::{PicturePlace, RouterConfig};
-use coverage::Coverage;
+use coverage::{Coverage, Patch};
 use geometry::{Matrix, Rect};
 use lookup::Ancestry;
 use lopdf::{Dictionary, Object, ObjectId};
+use outline::Outlines;
 use reader::PageReader;
 use std::collections::HashSet;
 
@@ -43,6 +45,7 @@ pub(crate) struct PageContent {
     pub has_inline_picture: bool,
     /// Whether the page draws lines or areas, which can have the shape of letters.
     has_shapes: bool,
+    outlines: Outlines,
     /// The text of annotations and form fields, which lie on top of the page.
     pub annotations: Vec<Run>,
     /// What of it is not in the appearances, and so not in a picture of the page.
@@ -70,25 +73,35 @@ impl PageContent {
         Coverage::of(self.pictures.iter().map(|picture| picture.area))
     }
 
-    /// Where pictures lie that can hold text which the page has nowhere else. Pictures that touch are one place. Left out
-    /// is what is too small or has too few pixels, and what has invisible text on it, as OCR software writes it.
+    /// Whether letters are drawn as shapes somewhere.
+    pub fn has_outlined_text(&self) -> bool {
+        !self.outlines.lines.is_empty()
+    }
+
+    /// Where pictures lie, and letters that are drawn as shapes, whose text the page can have nowhere else. Those that touch
+    /// are one place. Left out are pictures that are too small or have too few pixels, and what has invisible text on it, as
+    /// OCR software writes it.
     pub fn picture_places(&self, config: &RouterConfig) -> Vec<PicturePlace> {
-        let patches = self.coverage().patches().into_iter();
+        let pictures = self.pictures.iter().map(|picture| picture.area);
+        let outlined = self.outlines.lines.iter().map(|line| line.with_margin());
+        let patches = Coverage::of(pictures.chain(outlined)).patches().into_iter();
         patches
-            .filter(|patch| patch.share >= config.min_read_picture_share)
-            .filter(|patch| {
-                let pictures = self.pictures.iter();
-                let pixels = pictures
-                    .filter(|picture| patch.area.touches(picture.area))
-                    .fold(0_usize, |sum, picture| sum.saturating_add(picture.pixels));
-                pixels >= MIN_PIXELS
-            })
             .filter_map(|patch| {
+                let lines = self.outlines.lines.iter();
+                let lines = lines.filter(|line| patch.area.touches(line.area));
+                let letters: usize = lines.map(|line| line.letters).sum();
+                if letters == 0 && !self.can_hold_text(&patch, config) {
+                    return None;
+                }
                 let on_it = |run: &&Run| patch.area.touches(run.area) && run.characters > 0;
                 let hidden = self.runs.iter().filter(on_it);
                 let hidden = hidden.filter(|run| !run.is_visible);
                 let hidden: usize = hidden.map(|run| run.characters).sum();
-                if hidden >= config.min_text_chars.max(1) {
+                let enough = match letters {
+                    0 => config.min_text_chars,
+                    letters => config.min_text_chars.min(letters),
+                };
+                if hidden >= enough.max(1) {
                     return None;
                 }
                 let text = self.runs.iter().chain(&self.annotations).filter(on_it);
@@ -96,10 +109,20 @@ impl PageContent {
                 Some(PicturePlace {
                     bbox: patch.area.bounding_box(),
                     share: patch.share,
+                    is_outlined: letters > 0,
                     text_on_it: text.map(Run::bounding_box).collect(),
                 })
             })
             .collect()
+    }
+
+    /// Whether the pictures of a patch are large enough.
+    fn can_hold_text(&self, patch: &Patch, config: &RouterConfig) -> bool {
+        let pictures = self.pictures.iter();
+        let pixels = pictures
+            .filter(|picture| patch.area.touches(picture.area))
+            .fold(0_usize, |sum, picture| sum.saturating_add(picture.pixels));
+        patch.share >= config.min_read_picture_share && pixels >= MIN_PIXELS
     }
 
     fn has_picture(&self) -> bool {
@@ -142,6 +165,21 @@ impl<'a> PdfReader<'a> {
                 run.is_visible &= !(run.is_covered && is_hiding);
             }
         }
+    }
+
+    /// Drops shapes that have digital text in them, such as the boxes of a flow chart. If there are too many to compare, the
+    /// page counts as not read to its end.
+    pub fn drop_labelled_shapes(&mut self, content: &mut PageContent) {
+        let PageContent { runs, outlines, .. } = content;
+        let cost = 1 + runs.len() / COMPARISONS_PER_UNIT;
+        if !self.budget.spend(outlines.lines.len().saturating_mul(cost)) {
+            return runs.push(Run::of_unread_rest());
+        }
+        outlines.lines.retain(|line| {
+            let runs = runs.iter().filter(|run| run.is_visible);
+            let labels = runs.filter(|run| line.area.has_centre_of(run.area));
+            2 * labels.count() < line.letters
+        });
     }
 
     /// The fonts that the page can use. Of two with the same name it uses the first.

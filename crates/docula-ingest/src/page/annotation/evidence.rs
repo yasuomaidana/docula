@@ -15,6 +15,7 @@ pub(super) const UNREAD: &str = "\u{FFFD}";
 /// What an appearance shows.
 pub(in crate::page) struct Drawing {
     pub runs: Vec<Run>,
+    /// Or letters that are drawn as shapes.
     pub has_picture: bool,
     pub is_complete: bool,
 }

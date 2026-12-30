@@ -4,6 +4,7 @@ use crate::fixture::{
     RECT, annotation, appearance, assert_is_in, drawn, field, form_of, found, page_of, page_with,
     read, undrawn,
 };
+use crate::outlines::outlined;
 use crate::pdf_fixture::{HELVETICA, picture, stream};
 use rstest::rstest;
 
@@ -82,12 +83,14 @@ fn an_appearance_and_what_the_file_says(
     assert_eq!(read(&found(&page_of(&entries, &[form]))), expected);
 }
 
-#[test]
-fn a_picture_in_a_stamp_is_marked() {
+#[rstest]
+#[case::picture("q 20 0 0 20 90 0 cm /X Do Q".to_string())]
+#[case::letters_as_shapes(outlined("72.50", (90.0, 5.0), 10.0, "f"))]
+fn a_picture_in_a_stamp_is_marked(#[case] drawing: String) {
     let resources =
         format!("/Resources << /Font << /Helv {HELVETICA} >> /XObject << /X 7 0 R >> >>");
-    let content = "BT /Helv 10 Tf 2 6 Td (PAID) Tj ET q 20 0 0 20 90 0 cm /X Do Q";
-    let form = form_of("/BBox [0 0 200 20]", &resources, content);
+    let content = format!("BT /Helv 10 Tf 2 6 Td (PAID) Tj ET {drawing}");
+    let form = form_of("/BBox [0 0 200 20]", &resources, &content);
     let bytes = page_of(&annotation(&format!("{STAMP} {AP}")), &[form, picture("")]);
     assert_eq!(read(&found(&bytes)), [("PAID", true), ("\u{FFFD}", false)]);
 }
