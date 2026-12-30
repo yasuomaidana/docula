@@ -184,9 +184,11 @@ Known limits:
   unclear. A page with one such row, or none, is not touched, and neither is the text layer of a PDF file.
 - Without a currency beside it, a number is not taken for such an amount if it starts with "0" and has more than 3 digits, has
   more than 7 digits, is a date with points, ends with "%", has "*" in front, is a single digit, or starts with a letter that
-  does not look like a digit. So a folio, a postcode, a phone number or a count changes nothing. Limits: "Mesa 12", "Articulo
-  30417" and a year look like amounts, and send the page to a person when the number stands apart from its name. A single digit
-  without a currency whose raised cents were lost is not marked.
+  does not look like a digit. So a folio or postcode with a leading zero, a phone number with more than 7 digits, and a
+  count of one digit change nothing. Limits: "Mesa 12", "Articulo 30417", a year, a phone number of 7 digits ("481 9034"), a
+  number without a leading zero ("100482") and a code that begins with S or B ("S20417") look like amounts, and send the page
+  to a person when the number stands apart from its name. A single digit without a currency whose raised cents were lost is
+  not marked.
 - A quantity close to a smaller price can be read as one number: "49.78" for 4 and 9.78 on noisy print, but also "18570.97" for 18
   and 570.97 on clean print in Bodoni. Of 105 drawn rows in 7 fonts 2 are wrong and not marked, of 119 rows in 17 other fonts 10.
 - Digits on creased paper can look like two sizes, and then a line that is read right goes to a person.
