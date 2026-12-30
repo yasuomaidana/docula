@@ -5,25 +5,42 @@ mod cfdi;
 mod epc;
 mod swiss;
 
-use crate::types::FinancialQrPayload;
+use crate::types::{FieldProblem, FinancialQrPayload, PaymentStandard, RefusedPaymentCode};
 
-/// Reads the payment fields of a decoded code. `None` when it is none of the known payment codes, or when a field
-/// that the standard requires is missing or cannot be read; the raw text of the code still holds what there is.
+/// Reads the payment fields of a decoded code. `None` when the text does not claim to be a payment code; such a code
+/// is a link, a number, or a code of a standard that is not known here. [`FinancialQrPayload::Refused`] when it
+/// does, and a field that the standard requires is missing or cannot be read.
 ///
-/// The standards, and which fields they require, are listed in `docs/17_OPTICAL_CODE_EXTRACTION.md`, section 5.
+/// The standards, what counts as a claim, and which fields they require are listed in
+/// `docs/17_OPTICAL_CODE_EXTRACTION.md`, section 5.
 pub fn parse_financial_payload(raw: &str) -> Option<FinancialQrPayload> {
     let trimmed = raw.trim();
-    if trimmed.starts_with("BCD") {
-        return epc::parse(trimmed).map(FinancialQrPayload::SepaEpc);
-    }
-    if trimmed.starts_with("SPC") {
-        return swiss::parse(trimmed).map(FinancialQrPayload::SwissQr);
-    }
-    if cfdi::is_candidate(trimmed) {
-        return cfdi::parse(trimmed).map(FinancialQrPayload::MexicanSatCfdi);
-    }
-    None
+    // The first line says what the code is. A single line is a number that happens to be the same.
+    let (standard, result) = match trimmed.lines().next().filter(|line| *line != trimmed) {
+        Some(tag) if tag.trim() == "BCD" => (
+            PaymentStandard::SepaEpc,
+            epc::parse(trimmed).map(FinancialQrPayload::SepaEpc),
+        ),
+        Some(tag) if tag.trim() == "SPC" => (
+            PaymentStandard::SwissQr,
+            swiss::parse(trimmed).map(FinancialQrPayload::SwissQr),
+        ),
+        _ => (
+            PaymentStandard::MexicanSatCfdi,
+            cfdi::parse(trimmed)?.map(FinancialQrPayload::MexicanSatCfdi),
+        ),
+    };
+    Some(result.unwrap_or_else(|(field, problem)| {
+        FinancialQrPayload::Refused(RefusedPaymentCode {
+            standard,
+            field: field.to_string(),
+            problem,
+        })
+    }))
 }
+
+/// The first field that is wrong, and what is wrong with it.
+type Defect = (&'static str, FieldProblem);
 
 /// The lines of a code; one that is empty or lost is `None`.
 struct Lines<'a>(Vec<&'a str>);
@@ -37,24 +54,37 @@ impl<'a> Lines<'a> {
         self.0.get(index).copied().filter(|line| !line.is_empty())
     }
 
-    /// The line when it is one of the values that the standard allows.
-    fn one_of(&self, index: usize, allowed: &[&str]) -> Option<&'a str> {
-        self.get(index).filter(|line| allowed.contains(line))
+    /// A line that the standard requires, in the form that it asks for.
+    fn required(
+        &self,
+        index: usize,
+        field: &'static str,
+        is_valid: impl Fn(&str) -> bool,
+    ) -> Result<String, Defect> {
+        self.optional(index, field, is_valid)?
+            .ok_or((field, FieldProblem::Missing))
     }
 
-    /// A line of at most `max` characters.
-    fn text(&self, index: usize, max: usize) -> Option<String> {
-        let line = self.get(index)?;
-        (line.chars().count() <= max).then(|| line.to_string())
-    }
-
-    /// A line that may be empty: `Some(None)`. `None` when it has a form that the standard does not allow.
-    fn optional(&self, index: usize, is_valid: impl Fn(&str) -> bool) -> Option<Option<String>> {
+    /// A line that may be empty, but not have another form.
+    fn optional(
+        &self,
+        index: usize,
+        field: &'static str,
+        is_valid: impl Fn(&str) -> bool,
+    ) -> Result<Option<String>, Defect> {
         match self.get(index) {
-            Some(line) if !is_valid(line) => None,
-            line => Some(line.map(str::to_string)),
+            Some(line) if !is_valid(line) => Err((field, FieldProblem::Unreadable)),
+            line => Ok(line.map(str::to_string)),
         }
     }
+}
+
+fn among(allowed: &[&str]) -> impl Fn(&str) -> bool {
+    move |line| allowed.contains(&line)
+}
+
+fn up_to(characters: usize) -> impl Fn(&str) -> bool {
+    move |line| line.chars().count() <= characters
 }
 
 /// Two letters, two digits and the account number. The check digits are not verified here.

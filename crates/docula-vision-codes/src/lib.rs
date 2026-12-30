@@ -17,8 +17,8 @@ pub use detector::OpticalCodeDetector;
 pub use error::OpticalCodeError;
 pub use parser::parse_financial_payload;
 pub use types::{
-    FinancialQrPayload, MexicanSatCfdiPayload, OpticalCodeResult, OpticalCodeType, SepaEpcPayload,
-    SwissQrPayload,
+    FieldProblem, FinancialQrPayload, MexicanSatCfdiPayload, OpticalCodeResult, OpticalCodeType,
+    PaymentStandard, RefusedPaymentCode, SepaEpcPayload, SwissQrPayload,
 };
 
 #[cfg(test)]

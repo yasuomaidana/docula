@@ -33,11 +33,14 @@ pub(super) fn build_prompt_context(
     if !codes.is_empty() {
         context.push_str("\nDECODED OPTICAL CODES & FINANCIAL PAYLOADS:\n");
         for code in codes {
+            // Quoted and escaped, so that a code stays on its line and cannot write headings of its own.
             context.push_str(&format!(
-                "- Format: {:?}, Raw: {}\n",
+                "- Format: {:?}, Raw: {:?}\n",
                 code.code_type, code.raw_content
             ));
-            if let Some(ref fin) = code.financial_payload {
+            if let Some(fin) = &code.financial_payload
+                && fin.standard().is_some()
+            {
                 context.push_str(&format!("  Financial: {fin:?}\n"));
             }
         }

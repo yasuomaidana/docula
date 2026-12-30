@@ -25,14 +25,27 @@ impl DocuValidate for Doc {
 
 pub const PAYLOAD: &str = "BCD\n001\n1\nSCT\nTESTBICX\nSECRETPAYEE Corp\nES1234567890123456789012\nEUR450.75\n\nRF18539007547034\nInvoice 1\n";
 
+fn qr(payload: &str) -> RgbaImage {
+    let matrix = MultiFormatWriter
+        .encode(payload, &BarcodeFormat::QR_CODE, 200, 200)
+        .expect("QR encode");
+    bitmatrix_to_rgba(&matrix)
+}
+
 /// A white 450x550 page with a QR code at (220, 50).
 pub fn page() -> RgbaImage {
-    let matrix = MultiFormatWriter
-        .encode(PAYLOAD, &BarcodeFormat::QR_CODE, 200, 200)
-        .expect("QR encode");
-    let qr = bitmatrix_to_rgba(&matrix);
     let mut img = RgbaImage::from_pixel(450, 550, Rgba([255, 255, 255, 255]));
-    image::imageops::overlay(&mut img, &qr, 220, 50);
+    image::imageops::overlay(&mut img, &qr(PAYLOAD), 220, 50);
+    img
+}
+
+/// A white page with these QR codes one below the other, on its right half.
+pub fn page_with(payloads: &[&str]) -> RgbaImage {
+    let height = 250 * payloads.len().max(1) as u32;
+    let mut img = RgbaImage::from_pixel(550, height, Rgba([255, 255, 255, 255]));
+    for (payload, top) in payloads.iter().zip((25..).step_by(250)) {
+        image::imageops::overlay(&mut img, &qr(payload), 325, top);
+    }
     img
 }
 

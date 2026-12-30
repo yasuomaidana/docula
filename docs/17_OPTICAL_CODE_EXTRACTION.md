@@ -157,13 +157,14 @@ pub struct SwissQrInvoice {
 ## 5. Standard Financial QR Code Parsers
 
 `parse_financial_payload` reads three payment codes into `FinancialQrPayload`: `SepaEpc`, `SwissQr` and `MexicanSatCfdi`.
-1D barcodes and all other codes have no payment fields, only `raw_content`.
+1D barcodes and all other codes have no payment fields, only `raw_content`; their `financial_payload` is `None`.
 
 No field is ever filled in:
 
 - A field that the standard allows to be missing is `None` when it is missing or cannot be read.
 - A code that lacks a field its standard requires, or holds one that cannot be read, is refused:
-  `financial_payload` is `None`. `raw_content` still holds the text of the code.
+  `financial_payload` is `Refused`, with the standard, the first field that is wrong, and whether it is missing or
+  cannot be read. It holds no value of the code. `raw_content` still holds the text.
 - A code is also refused when an optional field has a form that points to lines out of place: the BIC, the purpose and the
   remittance fields of a SEPA code (see "lost lines"), and a street or building number of a Swiss code that is too long.
 
@@ -194,8 +195,63 @@ They set only what the invoice does not hold. When both exist and differ, the va
 returns the contradiction as a `ValidationError` for a person to review: neither source is known to be right. A total of 0.0
 counts as not read, because `total_amount` is not optional.
 
-**The pipeline does not call these adapters.** `DoculaPipeline` does not compare a code with the extracted fields yet, and it does
-not report a payment code that was refused (DOCULA-81).
+### 5.1 Which codes count as payment codes
+
+Only a text that claims to follow one of the standards can be refused. Links, Wi-Fi codes, contact cards and numbers never are.
+
+| Standard | The claim |
+|---|---|
+| SEPA, Swiss QR-bill | The first of several lines is exactly `BCD` or `SPC`. |
+| CFDI | An address with `sat.gob.mx` and at least two of the parameters `id`, `re`, `rr`, `tt` and `fe`; or, without that address, all of `re`, `rr` and `tt`. |
+
+Other codes of the SAT are not payment codes here: the proof of tax status, transport documents, and retentions for receivers
+abroad (parameter `nr`).
+
+### 5.2 Comparison in the pipeline
+
+`DoculaPipeline` compares the extracted values with the payment codes of the page. A contradiction sends the document to
+review, and the reason names both values:
+
+```text
+The extracted `total` is 1160, but a CFDI code of the SAT says 11600
+An optical code looks like a CFDI code of the SAT, but its `total` is missing, so it was not compared
+```
+
+Nothing is changed or filled in, because neither side is known to be right. Each code of the page is compared by itself.
+
+It works with any schema. A field is found by its name in the JSON of the result. Upper case, `_` and `-` make no difference, so
+`totalAmount` is `total_amount`.
+
+| Value of the code | Codes | Names of the field |
+|---|---|---|
+| Total | all | `total`, `total_amount`, `grand_total`, `invoice_total`, `amount_total`, `importe_total`, `monto_total` |
+| Amount to pay | SEPA, Swiss | `amount_due`, `total_due`, `balance_due`, `amount_payable`, `total_a_pagar`; it is enough when one of these or the total agrees |
+| Currency | SEPA, Swiss | `currency`, `currency_code`, `moneda`, `divisa` |
+| IBAN | SEPA, Swiss | `iban`, `creditor_iban`, `beneficiary_iban`, `vendor_iban` |
+| BIC | SEPA | `bic`, `swift`, `swift_code`, `swift_bic`, `bic_swift` |
+| RFC of the issuer | CFDI | `rfc_issuer`, `issuer_rfc`, `rfc_emisor`, `emisor_rfc`, `vendor_rfc`, `vendor_tax_id`, `issuer_tax_id`, `supplier_tax_id`, `merchant_tax_id` |
+| RFC of the receiver | CFDI | `rfc_receiver`, `receiver_rfc`, `rfc_receptor`, `receptor_rfc`, `customer_rfc`, `customer_tax_id`, `buyer_tax_id` |
+| Folio | CFDI | `uuid`, `folio_fiscal`, `fiscal_folio`, `cfdi_uuid`; `invoice_number` when it has the form of a UUID |
+
+The field is at the top of the result, or in a part of it named `invoice`, `receipt`, `bill`, `document`, `factura`, `comprobante`,
+`totals`, `summary`, `amounts`, `payment`, `payment_info` or `payment_details`.
+
+**It does not compare, and nothing says so in the result:**
+
+- fields with other names, in other parts, or in lists, whose rows have totals of their own;
+- a field that was not extracted (`null` or empty), or a total that is a text other than a plain number such as `1160.00`;
+- a value that the code does not hold: a CFDI code has no currency, and an amount that cannot be read is `None`;
+- the totals, when the currencies already contradict each other;
+- names, addresses, references and messages, which are often written differently;
+- codes tagged `@mask`, `@censor` or `@ignore`, and `enable_vision_codes = false`: a reason must not bring back a value that was
+  dropped;
+- when the model gave no valid JSON for the schema.
+
+With `ValidationMode::Permissive` nothing goes to review, contradictions included. The model sees the values of the code in the
+prompt, so an extracted value may come from the code; agreement is no proof that the page was read correctly.
+
+To compare a value yourself, call `docula::domains::comparison::contradictions` with the JSON and the payload. The pipeline
+does not call the adapters `apply_*`, because it does not know the type of the result.
 
 ---
 

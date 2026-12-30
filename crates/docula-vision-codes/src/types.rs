@@ -1,5 +1,6 @@
 use docula_core::{BoundingBox, Point};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Classification of optical 1D and 2D barcode symbols.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,8 +100,68 @@ pub struct MexicanSatCfdiPayload {
     pub fe: Option<String>,
 }
 
-/// Normalized financial payment or invoice payload decoded from a 2D optical code.
+/// The standard of a payment code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum PaymentStandard {
+    /// EPC069-12, SEPA credit transfer.
+    SepaEpc,
+    /// SIX Implementation Guidelines QR-bill.
+    SwissQr,
+    /// Anexo 20 of the SAT, section I.D.
+    MexicanSatCfdi,
+}
+
+impl fmt::Display for PaymentStandard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::SepaEpc => "SEPA payment code",
+            Self::SwissQr => "Swiss QR-bill",
+            Self::MexicanSatCfdi => "CFDI code of the SAT",
+        })
+    }
+}
+
+/// What is wrong with a field of a payment code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldProblem {
+    /// The standard requires the field, and the code does not hold it.
+    Missing,
+    /// The field has a form that the standard does not allow, or is given twice with different values.
+    Unreadable,
+}
+
+/// A code that follows a payment standard, and lacks something that the standard requires. It holds no value of the
+/// code, so it can be shown to anybody.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedPaymentCode {
+    /// The standard that the code seems to follow.
+    pub standard: PaymentStandard,
+    /// The first field that is wrong, named as in the payload of the standard, such as `iban`. Fields that no payload
+    /// has are `identification`, `coding`, `address_type`, `reference_type`, `trailer`, and `lines` for a code with
+    /// too many lines.
+    pub field: String,
+    /// What is wrong with it.
+    pub problem: FieldProblem,
+}
+
+impl fmt::Display for RefusedPaymentCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let problem = match self.problem {
+            FieldProblem::Missing => "is missing",
+            FieldProblem::Unreadable => "cannot be read",
+        };
+        write!(
+            f,
+            "looks like a {}, but its `{}` {problem}",
+            self.standard, self.field
+        )
+    }
+}
+
+/// What a payment code holds, or why it was refused.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum FinancialQrPayload {
     /// European EPC SEPA credit transfer QR.
     SepaEpc(SepaEpcPayload),
@@ -108,8 +169,21 @@ pub enum FinancialQrPayload {
     SwissQr(SwissQrPayload),
     /// Mexican SAT CFDI electronic invoice verification URL.
     MexicanSatCfdi(MexicanSatCfdiPayload),
-    /// Raw unparsed financial payload.
-    Raw(String),
+    /// A payment code without a field that its standard requires. Nothing of it is given as a value.
+    Refused(RefusedPaymentCode),
+}
+
+impl FinancialQrPayload {
+    /// The standard of a code that was read; `None` for a refused one.
+    #[must_use]
+    pub fn standard(&self) -> Option<PaymentStandard> {
+        match self {
+            Self::SepaEpc(_) => Some(PaymentStandard::SepaEpc),
+            Self::SwissQr(_) => Some(PaymentStandard::SwissQr),
+            Self::MexicanSatCfdi(_) => Some(PaymentStandard::MexicanSatCfdi),
+            Self::Refused(_) => None,
+        }
+    }
 }
 
 /// Fully decoded optical code mapped to document coordinates.
@@ -124,7 +198,7 @@ pub struct OpticalCodeResult {
     pub bounding_box: BoundingBox,
     /// Corner/finder pattern vertices in normalized page coordinates.
     pub points: Vec<Point>,
-    /// Fields of a payment code. `None` for other codes, and for a payment code that lacks a field its standard
-    /// requires; `raw_content` holds its text in every case.
+    /// Fields of a payment code, or [`FinancialQrPayload::Refused`] when it lacks a field that its standard requires.
+    /// `None` for all other codes, such as links. `raw_content` holds the text in every case.
     pub financial_payload: Option<FinancialQrPayload>,
 }
