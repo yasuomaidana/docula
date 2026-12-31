@@ -251,6 +251,12 @@ fn a_name_is_masked_whatever_the_length_of_its_lowercase_neighbours(
 #[rstest]
 #[case::card("4111 1111 1111 1111", "4111 1111")]
 #[case::article("7501055300075 COCA COLA 37.00", "7501055300075")]
+#[case::long_number("6222020200112345679", "6222020200112345679")]
+#[case::points("Pago 4111.1111.1111.1111", "4111.1111")]
+#[case::hard_spaces("4111\u{a0}1111\u{a0}1111\u{a0}1111", "1111")]
+#[case::name_at_the_number("VISA4111111111111111", "4111")]
+#[case::two_lines("4111 1111\n1111 1111", "1111")]
+#[case::misread_digit("41l1 1111 1111 1111", "41l1")]
 fn numbers_that_look_like_cards_do_not_leave_with_a_shared_exemplar(
     #[case] line: &str,
     #[case] number: &str,
@@ -258,6 +264,54 @@ fn numbers_that_look_like_cards_do_not_leave_with_a_shared_exemplar(
     let masked = ExemplarSanitizer::default().sanitize(&exemplar_with_vendor(line));
     let shown = serde_json::to_string(&masked).expect("json");
     assert!(!shown.contains(number), "{shown}");
+}
+
+/// A number of the answer is masked too, but not an amount.
+#[rstest]
+fn a_card_number_that_json_holds_as_a_number_is_masked(#[from(exemplar)] mut pair: TemplatePair) {
+    pair.ground_truth_json = serde_json::json!({
+        "card": 4_111_111_111_111_111_u64, "total": 1234.0 / 7.0, "folio": 4521
+    });
+    let masked = ExemplarSanitizer::default().sanitize(&pair);
+    let expected = serde_json::json!({"card": MASK, "total": 1234.0 / 7.0, "folio": 4521});
+    assert_eq!(masked.ground_truth_json, expected);
+}
+
+/// The numbers and amounts that make an example useful stay.
+#[rstest]
+#[case::uuid("Folio fiscal 5f0c1a2b-4111-4111-8111-111111111111")]
+#[case::clabe("CLABE 646180111800000059")]
+#[case::amounts("450.00 72.00 4522.00 13.00")]
+fn numbers_of_a_business_stay_in_a_shared_exemplar(#[case] line: &str) {
+    let masked = ExemplarSanitizer::default().sanitize(&exemplar_with_vendor(line));
+    assert_eq!(masked.spatial_layout.lines[0].text, line);
+    assert_eq!(masked.ground_truth_json["vendor"], line);
+}
+
+/// The parts of one card number, side by side and below each other.
+#[rstest]
+#[case::boxes(&[(0.1, 0.3), (0.3, 0.3), (0.5, 0.3), (0.7, 0.3)])]
+#[case::rows(&[(0.1, 0.3), (0.1, 0.33), (0.1, 0.36), (0.1, 0.39)])]
+fn a_card_number_in_several_spans_is_masked(
+    #[from(exemplar)] mut pair: TemplatePair,
+    #[case] places: &[(f32, f32)],
+) {
+    let span = |text: &str, x: f32, y: f32| {
+        let bbox = BoundingBox::from_coords_clamped(x, y, x + 0.1, y + 0.02);
+        SpatialSpan::new(text.to_string(), bbox, 0, 1.0).expect("span")
+    };
+    let parts = places.iter().zip(["4111", "1111", "1111", "1111"]);
+    let mut spans: Vec<_> = parts.map(|(&(x, y), text)| span(text, x, y)).collect();
+    spans.push(span("TOTAL 110", 0.1, 0.8));
+    pair.spatial_layout = SpatialLayoutMap::from_spans(spans, (100, 100));
+
+    let layout = ExemplarSanitizer::default().sanitize(&pair).spatial_layout;
+
+    let shown = serde_json::to_string(&layout.lines).expect("json");
+    assert!(
+        !shown.contains("1111") && shown.contains("TOTAL 110"),
+        "{shown}"
+    );
 }
 
 #[rstest]

@@ -109,16 +109,10 @@ impl SpatialLayoutMap {
             lines.push(span);
         }
 
-        // Sort spans primarily by vertical Y, secondarily by horizontal X
-        upright.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
-
         // Each line with the height at which it is read
         let mut lines: Vec<(f32, TextLine)> = cluster(upright)
             .into_iter()
-            .filter_map(|mut line_spans| {
-                line_spans.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));
-                TextLine::from_spans(line_spans)
-            })
+            .filter_map(TextLine::from_spans)
             .map(|line| (line.bbox.top_left.y, line))
             .chain(sideways_lines(sideways))
             .collect();
@@ -185,23 +179,13 @@ impl SpatialLayoutMap {
     }
 }
 
-/// Groups upright spans in reading order into horizontal lines.
+/// Groups upright spans into horizontal lines, each from left to right.
 fn cluster(spans: Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>> {
-    let mut lines: Vec<Vec<SpatialSpan>> = Vec::new();
-    for span in spans {
-        let middle = |span: &SpatialSpan| span.bbox.centroid().y;
-        let is_in_line = |line: &&mut Vec<SpatialSpan>| {
-            line.first().is_some_and(|first| {
-                let height = first.bbox.height().max(span.bbox.height());
-                (middle(&span) - middle(first)).abs() <= height * 0.65
-            })
-        };
-        match lines.iter_mut().find(is_in_line) {
-            Some(line) => line.push(span),
-            None => lines.push(vec![span]),
-        }
-    }
-    lines
+    let boxes: Vec<_> = spans.iter().map(|span| span.bbox).collect();
+    let mut spans: Vec<_> = spans.into_iter().map(Some).collect();
+    let rows = BoundingBox::rows(&boxes).into_iter();
+    rows.map(|row| row.iter().filter_map(|&at| spans[at].take()).collect())
+        .collect()
 }
 
 /// A line for each sideways span, with the height at which it is read. Spans side by side are the lines of one text: they
