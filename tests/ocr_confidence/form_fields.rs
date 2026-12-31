@@ -28,7 +28,7 @@ fn page(content: &str, field: &str, shown: &str) -> Vec<u8> {
 #[case::no_appearance("/V (72.50)", &[])]
 #[case::other_value(
     "/V (99.90) /AP << /N 6 0 R >>",
-    &["Low OCR confidence on line \"72.50\": \"72.50\" read at 0.00, required 0.85"]
+    &["Check \"72.50\" on line \"72.50\": the value in the form field or note and what the page shows differ, or could not be compared"]
 )]
 #[tokio::test]
 async fn the_value_of_a_digital_page_is_read_or_goes_to_review(
@@ -42,6 +42,22 @@ async fn the_value_of_a_digital_page_is_read_or_goes_to_review(
     assert_eq!(result.triage_reasons, reasons);
 }
 
+/// The text is clear and still on the page. The reason names it with its line.
+#[tokio::test]
+async fn text_that_somebody_struck_out_goes_to_review_and_is_named() {
+    let content = format!("{TEXT} BT /F1 12 Tf 72 600 Td (Total 72.50) Tj ET");
+    let bytes = page(&content, "/Rect [72 595 140 612] /Subtype /StrikeOut", "");
+    let (_, result) = extract(&DocumentSource::from_pdf_bytes(bytes), NoOcrExpected).await;
+    let [reason] = &result.triage_reasons[..] else {
+        panic!("one reason: {result:?}");
+    };
+    assert!(reason.contains("Total 72.50"), "{reason}");
+    assert!(
+        reason.ends_with("somebody struck out the text there or wants it removed"),
+        "{reason}"
+    );
+}
+
 /// The scan of a form: its picture lacks the value of a field without an appearance.
 #[tokio::test]
 async fn a_value_that_the_picture_of_a_scan_lacks_goes_to_review() {
@@ -52,7 +68,9 @@ async fn a_value_that_the_picture_of_a_scan_lacks_goes_to_review() {
     assert!(result.formatted_text.contains("72.50"));
     assert_eq!(
         result.triage_reasons,
-        [r#"Low OCR confidence on line "72.50": "72.50" read at 0.00, required 0.85"#]
+        [
+            r#"Check "72.50" on line "72.50": the form field or note is not in the picture of the page that was read"#
+        ]
     );
 }
 

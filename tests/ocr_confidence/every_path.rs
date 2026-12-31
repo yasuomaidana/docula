@@ -6,6 +6,7 @@ use docula::pipeline::DoculaPipelineError;
 use docula::preprocess::PageRasterBuffer;
 use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
 use docula_compliance::CensorPattern;
+use docula_core::Doubt;
 use std::path::Path;
 
 #[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
@@ -65,6 +66,7 @@ fn span(text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32), confidence: f32) -> 
         bbox: BoundingBox::from_coords_clamped(x0, y0, x1, y1),
         page_index: 0,
         confidence,
+        doubt: None,
     }
 }
 
@@ -237,7 +239,7 @@ async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
     let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
     assert_eq!(
         reasons(&result),
-        "Low OCR confidence on 1 censored line (read at 0.30)"
+        "1 censored line needs a check (read at 0.30)"
     );
 }
 
@@ -325,9 +327,12 @@ async fn a_page_with_nothing_but_censored_text_goes_to_review() {
 #[rstest]
 #[tokio::test]
 async fn a_region_without_a_character_goes_to_review(scan: DocumentSource) {
-    let spans = vec![clear(0.1), span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0)];
+    let mut region = span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0);
+    region.distrust(Doubt::UnreadableRegion);
+    let spans = vec![clear(0.1), region];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
-    assert!(reasons(&result).contains("read at 0.00"), "{result:?}");
+    let cause = "something is printed there that could not be read";
+    assert!(reasons(&result).contains(cause), "{result:?}");
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
 }
 
@@ -343,7 +348,7 @@ async fn a_confidence_that_is_none_counts_as_zero(scan: DocumentSource, #[case] 
     let spans = vec![clear(0.1), span("72.50", (0.1, 0.5, 0.3, 0.53), confidence)];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert!(
-        reasons(&result).contains("\"72.50\" read at 0.00"),
+        reasons(&result).contains("\"72.50\": the OCR engine gave no valid confidence"),
         "{result:?}"
     );
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);

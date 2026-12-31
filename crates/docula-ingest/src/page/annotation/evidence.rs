@@ -7,6 +7,7 @@ use super::super::geometry::Rect;
 use super::super::text::{Run, is_blank};
 use super::amount::is_same_number;
 use super::place::Place;
+use docula_core::Doubt;
 use unicode_normalization::UnicodeNormalization;
 
 /// Stands for text that cannot be read.
@@ -64,9 +65,14 @@ impl Note {
         Self::shown(Run::unread(place.middle()))
     }
 
+    /// Stands for text at `place` that is on the page and that somebody wants removed.
+    pub fn marked_for_removal(place: Place) -> Self {
+        Self::shown(Run::mark(place.middle(), Doubt::MarkedForRemoval))
+    }
+
     fn disputed(run: Run) -> Self {
         let in_picture = InPicture::Disputed;
-        Self { run, in_picture }.in_doubt(true)
+        Self { run, in_picture }.in_doubt(true, Doubt::DisputedValue)
     }
 
     /// The picture of the page does not show it.
@@ -75,8 +81,10 @@ impl Note {
         Self { in_picture, ..self }
     }
 
-    pub fn in_doubt(mut self, is_doubtful: bool) -> Self {
-        self.run.is_doubtful |= is_doubtful;
+    pub fn in_doubt(mut self, is_doubtful: bool, cause: Doubt) -> Self {
+        if is_doubtful {
+            self.run.distrust(cause);
+        }
         self
     }
 }
@@ -112,7 +120,11 @@ impl Evidence {
                     // The value is certain where a viewer has only the value to go by.
                     let is_certain = shown.is_empty() && (self.is_redrawn || !is_drawn);
                     return lines(text, self.place, self.is_single_line)
-                        .map(|run| Note::shown(run).undrawn().in_doubt(!is_certain))
+                        .map(|run| {
+                            Note::shown(run)
+                                .undrawn()
+                                .in_doubt(!is_certain, Doubt::DisputedValue)
+                        })
                         .collect();
                 }
                 runs.into_iter().map(Note::disputed).collect()
@@ -137,18 +149,20 @@ impl Evidence {
             let areas = runs.iter().map(|run| run.area);
             let area = areas.reduce(Rect::union).unwrap_or(self.place.middle());
             let run = Run::of_text(&words(text).join(" "), area);
-            return vec![Note::shown(run).in_doubt(!is_visible)];
+            return vec![Note::shown(run).in_doubt(!is_visible, Doubt::HiddenText)];
         }
         let shown: Vec<_> = runs.iter().flat_map(|run| words(&run.text)).collect();
         let is_same = shown == words(text);
         let notes = runs.into_iter().map(Note::shown);
-        notes.map(|note| note.in_doubt(!is_same)).collect()
+        notes
+            .map(|note| note.in_doubt(!is_same, Doubt::DisputedValue))
+            .collect()
     }
 }
 
 /// What somebody wrote about the page. The page does not show it, so it is always in doubt.
 pub(super) fn comment(text: &str, place: Place) -> impl Iterator<Item = Note> {
-    lines(text, place, false).map(|run| Note::shown(run).undrawn().in_doubt(true))
+    lines(text, place, false).map(|run| Note::shown(run).undrawn().in_doubt(true, Doubt::Comment))
 }
 
 /// The lines of a text that has no appearance, each with the height of a line.

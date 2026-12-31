@@ -10,6 +10,7 @@ use super::amount_text::{
 };
 use super::place::{Place, SAME_SIZE, SMALL};
 use super::sideways::find_sideways;
+use crate::doubt::Doubt;
 use crate::geometry::SpatialSpan;
 use std::collections::HashSet;
 
@@ -63,7 +64,7 @@ pub fn join_split_amounts(spans: Vec<SpatialSpan>) -> Vec<JoinedSpan> {
         };
         let mut sources = vec![first];
         if doubts.contains(&first) {
-            span.confidence = 0.0;
+            span.distrust(Doubt::SplitAmount);
         }
         if let Some(join) = joins.next_if(|join| join.first == first)
             && let Some(second) = parts[join.second].take()
@@ -94,6 +95,7 @@ impl Join {
             bbox: first.bbox.union(&second.bbox),
             page_index: first.page_index,
             confidence: first.known_confidence().min(second.known_confidence()),
+            doubt: first.known_doubt().or(second.known_doubt()),
         }
     }
 }

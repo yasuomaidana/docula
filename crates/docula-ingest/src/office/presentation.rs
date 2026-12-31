@@ -107,6 +107,7 @@ fn stack_paragraphs(
                 bbox: BoundingBox::from_coords_clamped(0.08, y0, 0.92, y1),
                 page_index,
                 confidence: 1.0,
+                doubt: None,
             }
         })
         .collect()

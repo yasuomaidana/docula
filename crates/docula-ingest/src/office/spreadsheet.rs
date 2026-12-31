@@ -82,6 +82,7 @@ impl SpreadsheetSheet {
                 bbox,
                 page_index: self.index,
                 confidence: 1.0,
+                doubt: None,
             });
         }
 

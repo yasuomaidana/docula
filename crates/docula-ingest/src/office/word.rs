@@ -172,6 +172,7 @@ fn paginate_lines(lines: &[&str]) -> Result<WordDocument, IngestError> {
                 bbox,
                 page_index: page_idx,
                 confidence: 1.0,
+                doubt: None,
             });
         }
         pages.push(page_spans);

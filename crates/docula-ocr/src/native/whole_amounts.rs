@@ -140,6 +140,7 @@ fn without_currency(text: &str) -> (&str, bool) {
 mod tests {
     use super::super::page::tests::line;
     use super::*;
+    use docula_core::Doubt;
     use rstest::rstest;
 
     /// Rows 30 pixels apart, on a page that is tilted by `slope`. "+" stands before a line with small cents.
@@ -269,5 +270,9 @@ mod tests {
         let line = page.lines.iter().find(|line| line.text == "890");
         let line = line.expect("line");
         assert_eq!((line.mean_confidence, line.words[0].confidence), (0.0, 0.0));
+        let of_page = [page.spans(), page.level_spans(), page.word_spans()].concat();
+        let causes = of_page.iter().filter(|span| span.text == "890");
+        let causes: Vec<_> = causes.map(|span| span.doubt).collect();
+        assert_eq!(causes, [Some(Doubt::CentsElsewhere); 3]);
     }
 }

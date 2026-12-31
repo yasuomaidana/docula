@@ -1,6 +1,8 @@
 use crate::error::GeometryError;
 use serde::{Deserialize, Serialize};
 
+pub use crate::span::SpatialSpan;
+
 /// Normalized 2D spatial coordinate point within $[0.0, 1.0]$.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
@@ -416,71 +418,5 @@ impl Polygon {
         }
 
         Point::clamped(cx / n as f32, cy / n as f32)
-    }
-}
-
-/// Text token or line associated with a spatial bounding box on a document page.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SpatialSpan {
-    /// Extracted textual content.
-    pub text: String,
-    /// Spatial bounding box on the page.
-    pub bbox: BoundingBox,
-    /// 0-indexed page number.
-    pub page_index: usize,
-    /// Recognition or extraction confidence score $[0.0, 1.0]$; see [`SpatialSpan::known_confidence`].
-    pub confidence: f32,
-}
-
-impl SpatialSpan {
-    /// Constructs a validated spatial span.
-    pub fn new(
-        text: impl Into<String>,
-        bbox: BoundingBox,
-        page_index: usize,
-        confidence: f32,
-    ) -> Result<Self, GeometryError> {
-        if !(0.0..=1.0).contains(&confidence) {
-            return Err(GeometryError::InvalidConfidence {
-                score: confidence.to_string(),
-            });
-        }
-
-        Ok(Self {
-            text: text.into(),
-            bbox,
-            page_index,
-            confidence,
-        })
-    }
-
-    /// The confidence, or 0.0 when it is not a number between 0 and 1: such a score says nothing about the
-    /// text. Compare this value rather than the field, because every comparison with NaN is false.
-    #[must_use]
-    pub fn known_confidence(&self) -> f32 {
-        if (0.0..=1.0).contains(&self.confidence) {
-            self.confidence
-        } else {
-            0.0
-        }
-    }
-
-    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0.
-    pub fn with_clamped_confidence(
-        text: impl Into<String>,
-        bbox: BoundingBox,
-        page_index: usize,
-        confidence: f32,
-    ) -> Self {
-        Self {
-            text: text.into(),
-            bbox,
-            page_index,
-            confidence: if confidence.is_nan() {
-                0.0
-            } else {
-                confidence.clamp(0.0, 1.0)
-            },
-        }
     }
 }

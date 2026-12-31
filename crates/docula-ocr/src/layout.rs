@@ -56,12 +56,15 @@ impl TextLine {
         })
     }
 
-    /// The span that was read with the least confidence.
+    /// The span that was read with the least confidence. Of several, the first that says why it is in doubt.
     #[must_use]
     pub fn weakest_span(&self) -> Option<&SpatialSpan> {
-        self.spans
-            .iter()
-            .min_by(|a, b| a.known_confidence().total_cmp(&b.known_confidence()))
+        self.spans.iter().min_by(|a, b| {
+            let has_no_cause = |span: &SpatialSpan| span.known_doubt().is_none();
+            a.known_confidence()
+                .total_cmp(&b.known_confidence())
+                .then(has_no_cause(a).cmp(&has_no_cause(b)))
+        })
     }
 
     /// Returns the baseline vertical center of the text line.

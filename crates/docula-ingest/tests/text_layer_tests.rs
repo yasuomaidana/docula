@@ -3,7 +3,7 @@
 #[path = "common/pdf_fixture.rs"]
 mod pdf_fixture;
 
-use docula_core::SpatialSpan;
+use docula_core::{Doubt, SpatialSpan};
 use docula_ingest::DocumentRouter;
 use pdf_fixture::{HELVETICA, form, helvetica, pdf, pdf_with_page, stream, text_layer, texts};
 use rstest::rstest;
@@ -278,6 +278,10 @@ fn a_code_without_a_character_is_marked(
     assert_eq!(texts(&spans)[1], expected);
     assert!(spans[0].confidence > 0.99);
     assert!(spans[1].confidence.abs() < 1e-6);
+    assert_eq!(
+        (spans[0].doubt, spans[1].doubt),
+        (None, Some(Doubt::UnreadableText))
+    );
 }
 
 #[rstest]

@@ -8,6 +8,7 @@ use super::super::budget::Budget;
 use super::super::geometry::Rect;
 use super::super::text::Run;
 use super::evidence::letters;
+use docula_core::Doubt;
 
 /// What it costs to compare a run with another one at its place, and what each byte of that one costs.
 const RUN_COST: usize = 16;
@@ -89,7 +90,9 @@ pub(super) fn find<'k>(
             return Some(Held::Other);
         }
         for holder in holders {
-            known[holder].is_doubtful |= place.is_disputed;
+            if place.is_disputed {
+                known[holder].distrust(Doubt::DisputedValue);
+            }
         }
         return Some(Held::Same);
     }

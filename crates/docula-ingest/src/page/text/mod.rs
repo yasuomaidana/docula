@@ -9,6 +9,7 @@ mod torn;
 use super::font::Font;
 use super::geometry::{Matrix, Rect};
 use super::lookup::{number, numbers};
+use docula_core::Doubt;
 use lopdf::Object;
 use spacing::{End, Joint, Spacing, Start, WORD_GAP};
 use std::rc::Rc;
@@ -288,7 +289,9 @@ impl TextCursor {
             let spacing = Spacing::between(last, &start);
             end.gap = spacing.gap;
             is_doubtful = spacing.is_doubtful;
-            run.is_doubtful |= is_doubtful;
+            if is_doubtful {
+                run.distrust(Doubt::UncertainSpacing);
+            }
             if spacing.joint == Joint::Apart || run.is_visible != is_visible {
                 self.finish_run();
             } else if spacing.joint == Joint::Blank {
@@ -301,7 +304,9 @@ impl TextCursor {
         }
         let run = self.run.get_or_insert_with(|| Run::new(area, is_visible));
         run.push(text, area);
-        run.is_doubtful |= is_doubtful;
+        if is_doubtful {
+            run.distrust(Doubt::UncertainSpacing);
+        }
         run.ends = Some((run.ends.map_or(start, |(first, _)| first), end));
     }
 }
