@@ -54,8 +54,8 @@ The first version on crates.io. The README lists its known limits.
 - Packaging for crates.io, first step (DOCULA-60): all crates share version, edition, licence and repository through `[workspace.package]`, internal dependencies have a version beside their path, and every crate has keywords, categories and the licence texts. The package `docula` holds only its sources, README, changelog and licences. `embedag-rag` comes from crates.io (0.2.1, the same code as before).
 - Documentation no longer describes `oxirs`, `scirs2`, `oxiz` or KitaSan/COOLJAPAN branding as dependencies; docs 00, 01, 02, 04, 06, 07, 09, 10, 11, 12, 18, README and DEV_STATUS match the manifests. Milestone 11 (`oxipix::FrameBuffer`, cancelled) is a superseded note.
 - Withdrew `docs/21_SOVEREIGN_PIXMAP_AND_ACCELERATOR_EXTIRPATION.md` and `docs/oxipix/` (DOC-1101..1104 were cancelled).
-- `docs/oxipix/` no longer carries the five oxipix design documents; they live in the oxipix repository now and `docs/oxipix/README.md` points to them, to docs.rs and to how docula uses the crate.
-- `docula-rag` depends on `embedag-rag` 0.2.1 from crates.io, optionally, instead of `../../../embedag`, so a clone builds on its own; the `sibling-repos` CI action is gone. (DOC-1208)
+- `docs/oxipix/` no longer carries the five oxipix design documents; they live in the oxipix repository now.
+- `docula-rag` depends on `embedag-rag` 0.2.1 from crates.io, optionally, instead of `../../../embedag`, so a clone builds on its own; the `sibling-repos` CI action is gone (DOC-1208).
 - `docula-rag` builds its `DocumentKnowledgeGraph` on `oxrdf` instead of `oxirs-core`, which pinned vulnerable `oxitls` and `oxrdfxml` versions. SPARQL and persistence remain planned.
 - `docula-hitl` uses Diesel 2.4 through a `diesel-cte-ext` whose `sqlite` and `postgres` features no longer pull `diesel-async`.
 - CI runs the `--all-features` tests of all crates on Linux, macOS and Windows; until DOCULA-79 it ran only those of the root crate on macOS and Windows. The PostgreSQL test needs a Linux container and is `ignored` on the other two. libpq and sqlite3 are installed on the macOS and Windows runners.
