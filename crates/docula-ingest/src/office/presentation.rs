@@ -1,9 +1,12 @@
-use super::zipio::{open_archive, read_entry, read_single_entry, xml_entry_names};
+use super::parts::{ordered_parts, unread_parts};
+use super::text::{Mark, PageText, note, odf_marks, ooxml_marks, read_page, read_pages};
+use super::xml::{OfficeXml, Piece};
+use super::zipio::{open_archive, read_entry, xml_entry_names};
+use super::{text_span, unread_lines};
 use crate::error::IngestError;
 use crate::types::PageRoute;
-use docula_core::{BoundingBox, PresentationSubtype, SpatialSpan};
-use quick_xml::Reader;
-use quick_xml::events::Event;
+use docula_core::{BoundingBox, Doubt, PresentationSubtype, SpatialSpan};
+use quick_xml::events::BytesStart;
 
 /// Extracted presentation slide with ordered text elements and spatial positions.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,30 +66,86 @@ impl PresentationReader {
     /// Parses Microsoft PowerPoint OpenXML (`.pptx`) ZIP streams.
     pub fn read_pptx(bytes: &[u8]) -> Result<PresentationDeck, IngestError> {
         let mut archive = open_archive(bytes, "PPTX")?;
-
-        let mut slide_names = xml_entry_names(&mut archive, "ppt/slides/slide")?;
-        slide_names.sort_by_key(|n| extract_slide_number(n));
-
-        if slide_names.is_empty() {
+        let parts = ordered_parts(
+            &mut archive,
+            ["ppt", "presentation", "sldId", "slides/slide"],
+        )?;
+        if parts.is_empty() {
             return Err(IngestError::OfficeFormat(
                 "No slides found in PPTX presentation".into(),
             ));
         }
-
-        let mut slides = Vec::with_capacity(slide_names.len());
-
-        for (slide_idx, name) in slide_names.into_iter().enumerate() {
-            let xml_data = read_entry(&mut archive, &name, "PPTX")?;
-            slides.push(parse_pptx_slide_xml(&xml_data, slide_idx)?);
+        let mut pages = Vec::with_capacity(parts.len());
+        for part in parts {
+            let xml = read_entry(&mut archive, &part.path, "PPTX")?;
+            pages.push(read_page(&xml, &part.path, ooxml_marks)?);
         }
-
-        Ok(PresentationDeck { slides })
+        let notes = ["ppt/notesSlides/", "ppt/comments/"];
+        let mut unread = unread_parts(&mut archive, &notes, note_marks)?;
+        for prefix in ["ppt/slideLayouts/", "ppt/slideMasters/"] {
+            for path in xml_entry_names(&mut archive, prefix)? {
+                let xml = read_entry(&mut archive, &path, "PPTX")?;
+                note_background(OfficeXml::new(&xml, &path), &mut unread)?;
+            }
+        }
+        Ok(deck(pages, unread))
     }
 
     /// Parses OpenDocument Presentation (`.odp`) ZIP streams.
     pub fn read_odp(bytes: &[u8]) -> Result<PresentationDeck, IngestError> {
-        parse_odp_content_xml(&read_single_entry(bytes, "ODP", "content.xml")?)
+        let mut archive = open_archive(bytes, "ODP")?;
+        let xml = read_entry(&mut archive, "content.xml", "ODP")?;
+        let pages = read_pages(&xml, "content.xml", odf_marks)?;
+        Ok(deck(pages, Vec::new()))
     }
+}
+
+/// The slides of a deck. The first one says what is `unread` in the parts beside the slides.
+fn deck(mut pages: Vec<PageText>, unread: Vec<Doubt>) -> PresentationDeck {
+    if let Some(first) = pages.first_mut() {
+        unread
+            .into_iter()
+            .for_each(|doubt| note(&mut first.unread, doubt));
+    }
+    let slides = pages.iter().enumerate().map(|(slide_index, page)| {
+        let mut spans = stack_paragraphs(page.lines().into_iter(), slide_index);
+        spans.extend(unread_lines(&page.unread, slide_index));
+        PresentationSlide { slide_index, spans }
+    });
+    PresentationDeck {
+        slides: slides.collect(),
+    }
+}
+
+/// The elements of notes and comments. Every page of notes has the number of its slide in a field.
+fn note_marks(element: &BytesStart<'_>) -> Mark {
+    match element.local_name().as_ref() {
+        "fld" => Mark::Skip(None),
+        "text" => Mark::TextParagraph,
+        _ => ooxml_marks(element),
+    }
+}
+
+/// Notes the pictures and texts that a layout or master shows on its slides. The text of a placeholder is not shown.
+fn note_background(mut xml: OfficeXml<'_>, unread: &mut Vec<Doubt>) -> Result<(), IngestError> {
+    let (mut is_placeholder, mut in_text) = (false, false);
+    while let Some(piece) = xml.next()? {
+        match piece {
+            Piece::Open(element) => match element.local_name().as_ref() {
+                "sp" | "graphicFrame" => is_placeholder = false,
+                "ph" => is_placeholder = true,
+                "t" => in_text = true,
+                "blip" => note(unread, Doubt::UnreadPicture),
+                _ => {}
+            },
+            Piece::Close(element) if element.local_name().as_ref() == "t" => in_text = false,
+            Piece::Text(text) if in_text && !is_placeholder && !text.trim().is_empty() => {
+                note(unread, Doubt::UnreadPart);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Stacks `paragraphs` top to bottom as spatial spans on page `page_index`.
@@ -102,119 +161,8 @@ fn stack_paragraphs(
         .map(|(i, text)| {
             let y0 = (0.08 + i as f32 * step).clamp(0.0, 1.0);
             let y1 = (y0 + step * 0.80).clamp(0.0, 1.0);
-            SpatialSpan {
-                text,
-                bbox: BoundingBox::from_coords_clamped(0.08, y0, 0.92, y1),
-                page_index,
-                confidence: 1.0,
-                doubt: None,
-            }
+            let bbox = BoundingBox::from_coords_clamped(0.08, y0, 0.92, y1);
+            text_span(text, bbox, page_index)
         })
         .collect()
-}
-
-#[inline]
-fn commit_paragraph(current: &mut String, acc: &mut Vec<String>) {
-    let text = std::mem::take(current);
-    let trimmed = text.trim();
-    if !trimmed.is_empty() {
-        acc.push(trimmed.to_string());
-    }
-}
-
-/// Parses individual PPTX slide XML into a [`PresentationSlide`].
-fn parse_pptx_slide_xml(xml: &str, slide_idx: usize) -> Result<PresentationSlide, IngestError> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-
-    let mut paragraphs: Vec<String> = Vec::new();
-    let mut current_para = String::new();
-    let mut in_text = false;
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e) if e.name().as_ref() == "a:t" => {
-                in_text = true;
-            }
-            Event::End(ref e) if e.name().as_ref() == "a:t" => {
-                in_text = false;
-            }
-            Event::End(ref e) if e.name().as_ref() == "a:p" => {
-                commit_paragraph(&mut current_para, &mut paragraphs);
-            }
-            Event::Text(ref e) if in_text => {
-                current_para.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    Ok(PresentationSlide {
-        slide_index: slide_idx,
-        spans: stack_paragraphs(paragraphs.into_iter(), slide_idx),
-    })
-}
-
-/// Parses ODP `content.xml` stream into a [`PresentationDeck`].
-fn parse_odp_content_xml(xml: &str) -> Result<PresentationDeck, IngestError> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-
-    let mut slides = Vec::new();
-    let mut current_paras: Vec<String> = Vec::new();
-    let mut in_p = false;
-    let mut current_text = String::new();
-    let mut slide_idx = 0;
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e) if e.name().as_ref() == "draw:page" => {
-                current_paras.clear();
-            }
-            Event::End(ref e) if e.name().as_ref() == "draw:page" => {
-                let spans = stack_paragraphs(current_paras.drain(..), slide_idx);
-                slides.push(PresentationSlide {
-                    slide_index: slide_idx,
-                    spans,
-                });
-                slide_idx += 1;
-            }
-            Event::Start(ref e) if e.name().as_ref() == "text:p" => {
-                in_p = true;
-                current_text.clear();
-            }
-            Event::End(ref e) if e.name().as_ref() == "text:p" => {
-                in_p = false;
-                let trimmed = current_text.trim();
-                if !trimmed.is_empty() {
-                    current_paras.push(trimmed.to_string());
-                }
-            }
-            Event::Text(ref e) if in_p => {
-                current_text.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    if slides.is_empty() {
-        slides.push(PresentationSlide {
-            slide_index: 0,
-            spans: Vec::new(),
-        });
-    }
-
-    Ok(PresentationDeck { slides })
-}
-
-/// Helper extracting integer index from slide file name (e.g. "ppt/slides/slide3.xml" -> 3).
-fn extract_slide_number(name: &str) -> usize {
-    name.strip_prefix("ppt/slides/slide")
-        .and_then(|s| s.strip_suffix(".xml"))
-        .and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(0)
 }

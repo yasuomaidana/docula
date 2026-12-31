@@ -171,6 +171,7 @@ These cases can lose or mix text without a warning. Have a person check the resu
 - **Several photos of one document:** the stitch modes `Auto`, `VerticalStrip` and `HorizontalStrip` join pictures even when they do not belong together, and `Auto` can join along the wrong side. `PlanarHomography` refuses most wrong pairs, but not all ([docs/10](docs/10_IMAGE_STITCHING_AND_DEDUPLICATION.md)).
 - **Several documents in one photo** can come out as one document when the table is light or patterned.
 - **OCR** can miss faint print, or read a wrong character with high confidence.
+- **Office files:** cells of `.xlsx` have the stored value, so a date is a number of days and 16 % is 0.16; numbers of lists and texts of `.odp` master pages are not read. Headers, footers, notes, comments and pictures are not read either, but they send the document to review ([docs/19](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md) section 3.4).
 
 ## Documentation
 

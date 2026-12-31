@@ -212,7 +212,7 @@ Known limits:
   | `CentsElsewhere` | the native engine: an amount without cents on a page with small ones |
   | `SplitAmount` | `join_split_amounts` (section 3.4), and the native engine for a quantity beside a smaller price |
   | `UncertainSpacing` | the text layer of a PDF file: digits that can be one number or several |
-  | `UnreadableText` | the text layer: a code without a character, or content that cannot be followed |
+  | `UnreadableText` | the text layer and the readers of office files: a code without a character, or content that cannot be followed |
   | `UnreadableRegion` | the native engine: a region without a visible character |
   | `NoConfidence` | a score that is NaN or not between 0 and 1 |
   | `Sideways` | `parse_receipt`, for a number in a text on its side; the confidence stays as it is |
@@ -224,6 +224,8 @@ Known limits:
   | `OneMedium` | a form field or note that is only on the screen or only on paper |
   | `OtherTextThere` | a form field or note where the page has other text |
   | `NotInPicture` | a form field or note that the rendered page lacks, beside the text that OCR reads |
+  | `UnreadPicture` | the readers of office files: a picture, chart or drawing (`docs/19`, section 3.4) |
+  | `UnreadPart` | the readers of office files: a header, footer, note, comment or change (`docs/19`, section 3.4) |
   | `Unknown` | nobody: a cause that a newer version stored is loaded as this one |
 
   More causes can come later (`#[non_exhaustive]`). A stored span without the field loads as before.
