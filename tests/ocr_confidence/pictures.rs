@@ -186,15 +186,42 @@ async fn a_picture_with_print_that_nobody_read_is_reported(
     assert_eq!(result.triage_reasons, expected);
 }
 
-/// The engine reads the upper lines of a receipt only.
+/// The engine reads a receipt of eight lines, all but `left_out`. The strokes stand below each other like the letters of a
+/// printer, which looks like lines across the text.
 #[rstest]
+#[case::all(8, &[])]
+#[case::without_the_fifth_line(4, &[NOT_READ])]
+#[case::without_the_last_line(7, &[NOT_READ])]
 #[tokio::test]
-async fn a_picture_that_is_read_in_part_is_reported(rows: String) {
-    let place = BoundingBox::from_coords_clamped(0.05, 0.0, 0.95, 0.2);
-    let span = SpatialSpan::with_clamped_confidence("Taxi 12.40", place, 0, 0.99);
-    let engine = MockOcrEngine::with_spans(vec![span]);
+async fn a_picture_that_is_read_in_part_is_reported(
+    rows: String,
+    #[case] left_out: usize,
+    #[case] expected: &[&str],
+) {
+    // The place goes from 0.535 to 0.885 down the page, the picture from 0.543 to 0.881.
+    let down = |y: usize| (0.543 - 0.535 + y as f32 / 240.0 * 0.337) / 0.35;
+    let line = |row: usize| {
+        let (top, bottom) = (down(row * 12 + 4), down(row * 12 + 14));
+        let place = BoundingBox::from_coords_clamped(0.09, top, 0.91, bottom);
+        SpatialSpan::with_clamped_confidence(format!("Taxi {row}2.40"), place, 0, 0.99)
+    };
+    let lines = (0..8).filter(|row| *row != left_out).map(line);
+    let engine = MockOcrEngine::with_spans(lines.collect());
     let result = read(RECEIPT, &rows, engine).await;
-    assert!(result.formatted_text.contains("Taxi 12.40"));
+    assert!(result.formatted_text.contains("Taxi 02.40"));
+    assert_eq!(result.triage_reasons, expected);
+}
+
+/// "PAID" on its side beside lines that are read.
+#[tokio::test]
+async fn print_on_its_side_beside_what_is_read_is_reported() {
+    let picture = strokes((200, 240), 4, |x, y| {
+        (6..12).contains(&y) && (20..180).contains(&x)
+            || (100..112).contains(&x) && y > 60 && y % 8 < 4
+    });
+    let place = BoundingBox::from_coords_clamped(0.09, 0.01, 0.91, 0.06);
+    let span = SpatialSpan::with_clamped_confidence("Taxi 12.40", place, 0, 0.99);
+    let result = read(RECEIPT, &picture, MockOcrEngine::with_spans(vec![span])).await;
     assert_eq!(result.triage_reasons, [NOT_READ]);
 }
 

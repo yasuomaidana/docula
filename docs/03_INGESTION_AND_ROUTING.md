@@ -139,7 +139,8 @@ with a picture that may hold text, and the pipeline reads it from the rendered p
   that is so high that it reaches several rows of the page gets a line of its own (`SpatialLayoutMap::from_digital_page`).
 
 **What was not read is reported.** The lines of print in the place are compared with what OCR read there. If 0.85 of the length of each
-line is not read, the document goes to review with a reason that says where the picture is. That also happens when the place shows nothing
+line is not read, the document goes to review with a reason that says where the picture is. Letters of a fixed width that stand below each
+other look like lines across the text; those count as read when OCR read the rows that cross them. The same happens when the place shows nothing
 but one colour although the file has a picture there, and for the places that are too many to be read: all but the 32 largest ones of a
 page, or more than four times the area of the page in all. A place below 0.005 of the page without a line of print is not read by OCR.
 

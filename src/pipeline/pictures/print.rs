@@ -7,8 +7,9 @@ use image::GrayImage;
 
 /// So much of the length of a line has to be read. The boxes of OCR can end a little before the last letter.
 const MIN_READ: f32 = 0.85;
-/// The box of OCR counts for print up to this part of its height beside it.
-const REACH: f32 = 0.5;
+/// Letters that stand below each other look like lines across the text. OCR reads them with their rows, which are not further
+/// apart than this many inches.
+const MAX_GAP: f32 = 0.28;
 /// The parts of the page that hold the letterhead and the footer.
 const HEAD: f32 = 0.2;
 const FOOT: f32 = 0.88;
@@ -28,6 +29,7 @@ pub(super) struct Print<'a> {
     lines: Vec<BoundingBox>,
     /// The size of the picture in pixels.
     size: (f32, f32),
+    dpi: f32,
 }
 
 impl<'a> Print<'a> {
@@ -44,6 +46,7 @@ impl<'a> Print<'a> {
             place,
             lines: lines.collect(),
             size,
+            dpi: dpi as f32,
         }
     }
 
@@ -77,40 +80,82 @@ impl<'a> Print<'a> {
 
     /// Whether every line is read. `spans` have their places within this one.
     pub fn is_read_by(&self, spans: &[SpatialSpan]) -> bool {
-        let read = |line| read_share(line, spans, self.size) >= MIN_READ;
-        self.lines.iter().all(read)
+        let (width, height) = self.size;
+        let is_upright = |bbox: &BoundingBox| bbox.height() * height > bbox.width() * width;
+        let long = |upright: bool| -> f32 {
+            let boxes = spans.iter().map(|span| &span.bbox);
+            let boxes = boxes.filter(|bbox| is_upright(bbox) == upright);
+            boxes
+                .map(|bbox| (bbox.width() * width).max(bbox.height() * height))
+                .sum()
+        };
+        // The direction of the text.
+        let upright = long(true) > long(false);
+        self.lines.iter().all(|line| {
+            let reading = Reading::of(line, spans, self.size);
+            let is_across = is_upright(line) != upright;
+            let longest = MAX_GAP * self.dpi;
+            reading.share() >= MIN_READ || is_across && reading.longest_gap() <= longest
+        })
     }
 }
 
-/// How much of the length of `line` the spans at its height cover, from 0 to 1.
-fn read_share(line: &BoundingBox, spans: &[SpatialSpan], (width, height): (f32, f32)) -> f32 {
-    let is_upright = line.height() * height > line.width() * width;
-    // Along the line, and across it.
-    let sides = |bbox: &BoundingBox, reach: f32| {
-        let (from, to) = (bbox.top_left, bbox.bottom_right);
-        let (across, down) = (reach * height / width, reach);
-        let level = (from.x - across, to.x + across);
-        let upright = (from.y - down, to.y + down);
-        if is_upright {
-            (upright, level)
-        } else {
-            (level, upright)
-        }
-    };
-    let ((start, end), (top, bottom)) = sides(line, 0.0);
-    let middle = f32::midpoint(top, bottom);
-    let on_line = spans.iter().map(|span| {
-        let thin = (span.bbox.height() * height).min(span.bbox.width() * width);
-        sides(&span.bbox, REACH * thin / height)
-    });
-    let on_line = on_line.filter(|(_, (top, bottom))| (*top..=*bottom).contains(&middle));
-    let mut parts: Vec<_> = on_line.map(|(along, _)| along).collect();
-    parts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut read, mut read_to) = (0.0, start);
-    for (from, to) in parts {
-        let (from, to) = (from.max(read_to), to.min(end));
-        read += (to - from).max(0.0);
-        read_to = read_to.max(to);
+/// What OCR read along a line of print, in pixels.
+struct Reading {
+    line: (f32, f32),
+    /// From the start to the end of the line, within it. They can overlap.
+    parts: Vec<(f32, f32)>,
+}
+
+impl Reading {
+    fn of(line: &BoundingBox, spans: &[SpatialSpan], (width, height): (f32, f32)) -> Self {
+        let is_upright = line.height() * height > line.width() * width;
+        // Along the line, and across it.
+        let sides = |bbox: &BoundingBox| {
+            let (from, to) = (bbox.top_left, bbox.bottom_right);
+            let level = (from.x * width, to.x * width);
+            let upright = (from.y * height, to.y * height);
+            if is_upright {
+                (upright, level)
+            } else {
+                (level, upright)
+            }
+        };
+        let (line, (top, bottom)) = sides(line);
+        let middle = f32::midpoint(top, bottom);
+        let part = |span: &SpatialSpan| {
+            let ((from, to), (top, bottom)) = sides(&span.bbox);
+            let is_on_line = (top..=bottom).contains(&middle);
+            let (from, to) = (from.max(line.0), to.min(line.1));
+            (is_on_line && from < to).then_some((from, to))
+        };
+        let mut parts: Vec<_> = spans.iter().filter_map(part).collect();
+        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Self { line, parts }
     }
-    read / (end - start).max(f32::EPSILON)
+
+    /// The parts of the line that are not read.
+    fn gaps(&self) -> impl Iterator<Item = f32> {
+        let end = (self.line.1, self.line.1);
+        let mut read_to = self.line.0;
+        self.parts
+            .iter()
+            .copied()
+            .chain([end])
+            .map(move |(from, to)| {
+                let gap = (from - read_to).max(0.0);
+                read_to = read_to.max(to);
+                gap
+            })
+    }
+
+    fn longest_gap(&self) -> f32 {
+        self.gaps().fold(0.0, f32::max)
+    }
+
+    /// How much of the length of the line is read, from 0 to 1.
+    fn share(&self) -> f32 {
+        let length = (self.line.1 - self.line.0).max(f32::EPSILON);
+        1.0 - self.gaps().sum::<f32>() / length
+    }
 }
