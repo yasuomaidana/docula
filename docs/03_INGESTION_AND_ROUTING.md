@@ -118,7 +118,7 @@ Both are estimates. What follows from them:
 
 On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
 `is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode hides
-nothing. Clipping is not followed, so a clipped picture counts with its full area.
+nothing. A clipped picture counts with the box around what the clip leaves of it.
 
 #### Pictures beside digital text
 
@@ -127,23 +127,35 @@ with a picture that may hold text, and the pipeline reads it from the rendered p
 
 - Pictures that touch are one place, so strips and tiles stay together. The places come from a grid of 100 by 100 points over the
   page, so their number does not grow with that of the pictures.
-- Left out are places below `RouterConfig::min_read_picture_share` (0.005 of the page, 50 by 50 points on A4), pictures with fewer than
-  200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer, and
-  the page goes to review anyway.
-- Digital text on top of the picture is painted over before OCR, so that it is not read twice. What OCR reads gets its place
-  on the page and keeps its confidence, so a doubtful amount goes to review as on a scan.
-- The document goes to review, with a reason that says where the picture is, when there is no OCR engine, when the place shows
-  nothing but one colour although the file has a picture there, when OCR finds nothing in a picture that is no decoration (see
-  below), and for all but the 16 largest places of a page.
+- Clips are followed as upright boxes. Of a tiling pattern the whole filled area counts.
+- Left out are places below `RouterConfig::min_read_picture_share` (0.0005 of the page, about "72.50" in 12 points on A4), pictures with
+  fewer than 200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer,
+  and the page goes to review anyway.
+- The words of the text layer on the pictures (`PicturePlace::text_on_it`) are painted over before OCR, and so is what is beside the
+  pictures in the box of the place (`PicturePlace::beside`), such as the receipt inside of a frame. So nothing is read twice.
+- Slanted text of the text layer over a picture, such as "COPY", cannot be painted over without the letters around it. Such a place is
+  not read; it is reported (`PicturePlace::has_slanted_text`).
+- What OCR reads gets its place on the page and keeps its confidence, so a doubtful amount goes to review as on a scan. A word of a picture
+  that is so high that it reaches several rows of the page gets a line of its own (`SpatialLayoutMap::from_digital_page`).
 
-**A logo must not send every letter to review.** A place counts as a decoration when few lines of print are seen in it (fewer than four, and none of
-14 times its height or more between the head and the foot of the page), and it is small (below 0.04 of the page), or low (below 0.12 of its height), or the
-paper that the letter is written on. Then doubtful text without a digit is left out, and without an engine nothing is reported. A
-doubtful digit always counts. So these are lost without a word:
+**What was not read is reported.** The lines of print in the place are compared with what OCR read there. If 0.85 of the length of each
+line is not read, the document goes to review with a reason that says where the picture is. That also happens when the place shows nothing
+but one colour although the file has a picture there, and for the places that are too many to be read: all but the 32 largest ones of a
+page, or more than four times the area of the page in all. A place below 0.005 of the page without a line of print is not read by OCR.
+
+**A logo must not send every letter to review.** Left out are:
+
+- doubtful words without a digit in the letterhead or the footer (the upper 0.2 and the lower 0.12 of the page), when the picture has fewer
+  than four lines of print. A region that OCR could not read (U+FFFD) counts as a digit;
+- single doubtful signs in a picture without a line of print: OCR takes a leaf for a letter.
+
+Without an engine a picture is reported when it has a line of print between the letterhead and the footer, or four lines anywhere, or when it
+is large (0.04 of the page, and 0.12 of it wide and high) and not the paper that the letter is written on. So these are lost without a word:
 
 - a name that only the logo shows and that OCR reads with doubt;
-- without an engine, a short text in a small picture, such as "EUR 72.50", and a letterhead with up to three lines;
-- a logo or a small picture in which OCR finds nothing, and pictures below the smallest share;
+- without an engine, up to three lines of print in the letterhead or the footer;
+- print that is not seen as a line, in a small picture or where OCR finds nothing: single letters, some handwriting, text that is
+  turned by an angle, and pictures below the smallest share;
 - pictures in office files, which are not looked at.
 
 The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line

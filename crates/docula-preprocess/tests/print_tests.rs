@@ -72,3 +72,17 @@ fn one_colour_has_nothing_to_see(#[case] level: fn(u32, u32) -> u8, #[case] expe
     let picture = GrayImage::from_fn(20, 20, |x, y| Luma([level(x, y)]));
     assert_eq!(is_one_colour(&picture), expected);
 }
+
+#[rstest]
+#[case::black_on_white(20, 240)]
+#[case::dark_photo(30, 90)]
+#[case::faded(215, 250)]
+fn print_is_found_whatever_its_contrast(#[case] dark: u8, #[case] light: u8) {
+    let mut picture = print(5, 40);
+    for pixel in picture.pixels_mut() {
+        pixel[0] = if pixel[0] < 100 { dark } else { light };
+    }
+    let lines = lines_of_print(&picture, 150);
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert_eq!((lines[1].area.x, lines[1].area.y), (19, 60));
+}

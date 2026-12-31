@@ -13,11 +13,12 @@ mod geometry;
 mod known;
 mod layers;
 mod lookup;
+mod path;
 mod reader;
 mod text;
 
 use crate::types::{PicturePlace, RouterConfig};
-use coverage::Coverage;
+use coverage::{Coverage, Patch};
 use geometry::{Matrix, Rect};
 use lookup::Ancestry;
 use lopdf::{Dictionary, Object, ObjectId};
@@ -29,6 +30,8 @@ pub(crate) use text::Run;
 
 /// So many comparisons of a picture with a run of text cost one unit.
 const COMPARISONS_PER_UNIT: usize = 8;
+/// What a box in or beside a picture costs. It is kept for as long as the document is read.
+const BOX_COST: usize = 8;
 
 /// A picture with fewer pixels holds no text: the smallest digits that can be read are six pixels high, and an amount has
 /// four of them. Pictures of a single pixel fill areas with a colour.
@@ -70,36 +73,42 @@ impl PageContent {
         Coverage::of(self.pictures.iter().map(|picture| picture.area))
     }
 
-    /// Where pictures lie that can hold text which the page has nowhere else. Pictures that touch are one place. Left out
-    /// is what is too small or has too few pixels, and what has invisible text on it, as OCR software writes it.
-    pub fn picture_places(&self, config: &RouterConfig) -> Vec<PicturePlace> {
-        let patches = self.coverage().patches().into_iter();
-        patches
-            .filter(|patch| patch.share >= config.min_read_picture_share)
-            .filter(|patch| {
-                let pictures = self.pictures.iter();
-                let pixels = pictures
-                    .filter(|picture| patch.area.touches(picture.area))
-                    .fold(0_usize, |sum, picture| sum.saturating_add(picture.pixels));
-                pixels >= MIN_PIXELS
-            })
-            .filter_map(|patch| {
-                let on_it = |run: &&Run| patch.area.touches(run.area) && run.characters > 0;
-                let hidden = self.runs.iter().filter(on_it);
-                let hidden = hidden.filter(|run| !run.is_visible);
-                let hidden: usize = hidden.map(|run| run.characters).sum();
-                if hidden >= config.min_text_chars.max(1) {
-                    return None;
-                }
-                let text = self.runs.iter().chain(&self.annotations).filter(on_it);
-                let text = text.filter(|run| run.is_visible && !run.is_covered);
-                Some(PicturePlace {
-                    bbox: patch.area.bounding_box(),
-                    share: patch.share,
-                    text_on_it: text.map(Run::bounding_box).collect(),
-                })
-            })
-            .collect()
+    /// Whether the pictures of a patch are large enough to hold text, and no text nobody sees is on them, as OCR software
+    /// writes it.
+    fn may_hold_text(&self, patch: &Patch, config: &RouterConfig) -> bool {
+        let pictures = self.pictures.iter();
+        let pixels = pictures
+            .filter(|picture| patch.area.touches(picture.area))
+            .fold(0_usize, |sum, picture| sum.saturating_add(picture.pixels));
+        let hidden = self.runs.iter().filter(|run| !run.is_visible);
+        let hidden = hidden.filter(|run| patch.area.touches(run.area));
+        let hidden: usize = hidden.map(|run| run.characters).sum();
+        patch.share >= config.min_read_picture_share
+            && pixels >= MIN_PIXELS
+            && hidden < config.min_text_chars.max(1)
+    }
+
+    /// What the reader of a place has to know about a patch.
+    fn picture_place(&self, patch: &Patch) -> PicturePlace {
+        let cells = patch.cells();
+        let text = self.runs.iter().chain(&self.annotations);
+        let text = text.filter(|run| run.is_visible && !run.is_covered && run.characters > 0);
+        let (slanted, level): (Vec<_>, Vec<_>) = text
+            .filter(|run| patch.area.touches(run.area))
+            .partition(|run| run.is_slanted());
+        let mut slanted = slanted.iter().flat_map(|run| run.boxes_along());
+        let words = level.iter().flat_map(|run| run.words());
+        let words = words
+            .map(|(_, word)| word)
+            .filter(|word| cells.touch(*word));
+        let beside = cells.gaps(patch.area);
+        PicturePlace {
+            bbox: patch.area.bounding_box(),
+            share: patch.share,
+            text_on_it: words.map(Rect::bounding_box).collect(),
+            beside: beside.into_iter().map(Rect::bounding_box).collect(),
+            has_slanted_text: slanted.any(|letter| cells.touch(letter)),
+        }
     }
 
     fn has_picture(&self) -> bool {
@@ -142,6 +151,34 @@ impl<'a> PdfReader<'a> {
                 run.is_visible &= !(run.is_covered && is_hiding);
             }
         }
+    }
+
+    /// Where pictures lie that can hold text which the page has nowhere else. Pictures that touch are one place. If there
+    /// is too much text on them, the page counts as not read to its end.
+    pub fn picture_places(
+        &mut self,
+        content: &mut PageContent,
+        config: &RouterConfig,
+    ) -> Vec<PicturePlace> {
+        let runs = content.runs.len() + content.annotations.len();
+        let mut places = Vec::new();
+        for patch in content.coverage().patches() {
+            let can_compare = self.budget.spend(1 + runs / COMPARISONS_PER_UNIT);
+            if can_compare && !content.may_hold_text(&patch, config) {
+                continue;
+            }
+            let place = can_compare.then(|| content.picture_place(&patch));
+            let place = place.filter(|place| {
+                let boxes = place.text_on_it.len() + place.beside.len();
+                self.budget.spend(BOX_COST * boxes)
+            });
+            let Some(place) = place else {
+                content.runs.push(Run::of_unread_rest());
+                break;
+            };
+            places.push(place);
+        }
+        places
     }
 
     /// The fonts that the page can use. Of two with the same name it uses the first.

@@ -1,5 +1,6 @@
 use docula_core::{BoundingBox, SpatialSpan};
 use docula_ocr::SpatialLayoutMap;
+use rstest::rstest;
 
 #[test]
 fn test_multiline_invoice_header() {
@@ -149,4 +150,38 @@ fn test_empty_spans_handled_gracefully() {
     assert_eq!(layout.line_count(), 0);
     assert!(layout.is_empty());
     assert_eq!(layout.to_plain_text(), "");
+}
+
+/// Three rows of a table, and a word beside them that is as high as `height`.
+fn table_beside(height: f32) -> Vec<SpatialSpan> {
+    let span = |text: &str, x: f32, y: f32, height: f32| {
+        let bbox = BoundingBox::from_coords_clamped(x, y, x + 0.2, y + height);
+        SpatialSpan::with_clamped_confidence(text, bbox, 0, 1.0)
+    };
+    let row = |i: usize| {
+        let y = 0.40 + 0.02 * i as f32;
+        [span("Rent", 0.1, y, 0.014), span("890.00", 0.4, y, 0.014)]
+    };
+    let mut spans: Vec<_> = (0..3).flat_map(row).collect();
+    spans.push(span("SALE", 0.7, 0.427 - height / 2.0, height));
+    spans
+}
+
+#[rstest]
+#[case::high(0.12, 4)]
+#[case::as_high_as_a_row(0.014, 3)]
+#[case::a_little_higher(0.025, 3)]
+fn a_word_that_reaches_several_rows_of_a_digital_page_stands_alone(
+    #[case] height: f32,
+    #[case] expected: usize,
+) {
+    let layout = SpatialLayoutMap::from_digital_page(table_beside(height), (1000, 1000));
+    assert_eq!(layout.line_count(), expected, "{}", layout.to_plain_text());
+}
+
+/// A scan has no text layer that says where its rows are.
+#[test]
+fn the_rows_of_a_scan_are_found_as_before() {
+    let layout = SpatialLayoutMap::from_spans(table_beside(0.12), (1000, 1000));
+    assert_eq!(layout.line_count(), 1, "{}", layout.to_plain_text());
 }

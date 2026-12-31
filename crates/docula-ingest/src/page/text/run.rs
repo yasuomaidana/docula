@@ -3,6 +3,7 @@
 use super::super::geometry::Rect;
 use super::spacing::{BASELINE, End, Joint, Spacing, Start, made_gap};
 use super::torn::may_go_on;
+use super::{ASCENT, DESCENT};
 
 const UNREAD: &str = "\u{FFFD}";
 /// Runs whose baselines are at most this far apart, in parts of the page, are looked at as one line. With larger
@@ -19,7 +20,8 @@ pub(crate) struct Run {
     words: Vec<(usize, Rect)>,
     /// Whether a reader of the page can see it.
     pub is_visible: bool,
-    /// Whether an opaque picture was painted over it. One that is clipped can still leave it visible.
+    /// Whether an opaque picture was painted over it. One that is clipped to another shape than a rectangle can still leave
+    /// it visible.
     pub is_covered: bool,
     /// Characters that are not blank, known or not.
     pub characters: usize,
@@ -94,6 +96,27 @@ impl Run {
             let texts = self.text[*start..end].split_whitespace();
             texts.map(|text| (text, *area))
         })
+    }
+
+    /// Whether it goes neither along nor up or down the page.
+    pub(in crate::page) fn is_slanted(&self) -> bool {
+        self.ends.is_some_and(|(start, _)| start.place.is_slanted())
+    }
+
+    /// Boxes of about one letter each that hold a slanted run together. Its own upright box is much larger than it.
+    pub(in crate::page) fn boxes_along(&self) -> Vec<Rect> {
+        /// Enough for a line that goes from corner to corner in small letters.
+        const MOST: usize = 200;
+        let along = self.ends.and_then(|(start, end)| {
+            let (length, _) = end.ink.then(start.place.inverse()?).origin();
+            Some((start.place, length.max(0.0).ceil() as usize))
+        });
+        let Some((place, letters @ ..=MOST)) = along else {
+            return vec![self.area];
+        };
+        let letter =
+            |i: usize| Rect::enclosing(place, (i as f32, -DESCENT), (i as f32 + 1.0, ASCENT));
+        (0..letters.max(1)).map(letter).collect()
     }
 
     pub fn bounding_box(&self) -> docula_core::BoundingBox {

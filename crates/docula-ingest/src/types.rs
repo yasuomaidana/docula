@@ -8,9 +8,14 @@ pub struct PicturePlace {
     pub bbox: BoundingBox,
     /// The share of the page that the pictures cover, from 0.0 to 1.0. It can be much less than the area of `bbox`.
     pub share: f32,
-    /// Where text of the text layer is written on the pictures or beside them within `bbox`. Paint it over before the
-    /// place is read by OCR, or it is read twice.
+    /// The words of the text layer on the pictures. Paint them over before the place is read by OCR, or they are read
+    /// twice.
     pub text_on_it: Vec<BoundingBox>,
+    /// The parts of `bbox` beside the pictures. They can show another picture or digital text, so paint them over too.
+    pub beside: Vec<BoundingBox>,
+    /// Text of the text layer runs over the pictures at a slant, such as "COPY". It cannot be painted over without the
+    /// letters around it, and what OCR reads below it can be wrong, so a person has to look.
+    pub has_slanted_text: bool,
 }
 
 /// Routing classification for a single document page.
@@ -143,8 +148,8 @@ pub struct RouterConfig {
     /// eighth of an A4 page; most logos stay below a tenth. A page with smaller ones is digital, however little text it has.
     pub min_picture_share: f32,
     /// A picture on a digital page that covers less than this share, 0.0 to 1.0, is not in
-    /// [`PageRoute::BornDigital::pictures`]: it is neither read nor reported. The default is an area of 50 by 50 points on
-    /// an A4 page, or a line of text over half of its width.
+    /// [`PageRoute::BornDigital::pictures`]: it is neither read nor reported. The default, 0.0005, is about the area of
+    /// "72.50" in 12 points on an A4 page.
     pub min_read_picture_share: f32,
     /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
     /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
@@ -163,7 +168,7 @@ impl Default for RouterConfig {
             default_dpi: 300,
             max_replacement_char_ratio: 0.15,
             min_picture_share: 0.10,
-            min_read_picture_share: 0.005,
+            min_read_picture_share: 0.0005,
             min_chars_on_picture: 250,
             max_unpacked_objects: 4_000_000,
         }

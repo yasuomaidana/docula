@@ -85,6 +85,13 @@ impl Matrix {
         (self.0[4], self.0[5])
     }
 
+    /// Whether the baseline of text goes neither along nor up or down the page.
+    pub fn is_slanted(self) -> bool {
+        const SLOPE: f32 = 0.05;
+        let (across, down) = (self.0[0].abs(), self.0[1].abs());
+        across.min(down) > SLOPE * across.max(down)
+    }
+
     fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
         let [a, b, c, d, e, f] = self.0;
         (a * x + c * y + e, b * x + d * y + f)
@@ -140,6 +147,12 @@ impl Rect {
         bottom: 1.0,
     };
 
+    /// Has no size, so it has nothing in common with any other.
+    pub const NOTHING: Self = Self {
+        bottom: Self::FOOT.top,
+        ..Self::FOOT
+    };
+
     /// Encloses the rectangle between two corners after `matrix` has moved it.
     pub fn enclosing(matrix: Matrix, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) -> Self {
         let corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|corner| matrix.apply(corner));
@@ -159,11 +172,22 @@ impl Rect {
     }
 
     pub fn union(self, other: Self) -> Self {
+        self.with(other, f32::min, f32::max)
+    }
+
+    /// What both have in common, `None` if that is no area.
+    pub fn intersection(self, other: Self) -> Option<Self> {
+        let common = self.with(other, f32::max, f32::min);
+        common.has_size().then_some(common)
+    }
+
+    /// `start` chooses the left and the top edge, `end` the other two.
+    fn with(self, other: Self, start: fn(f32, f32) -> f32, end: fn(f32, f32) -> f32) -> Self {
         Self {
-            left: self.left.min(other.left),
-            top: self.top.min(other.top),
-            right: self.right.max(other.right),
-            bottom: self.bottom.max(other.bottom),
+            left: start(self.left, other.left),
+            top: start(self.top, other.top),
+            right: end(self.right, other.right),
+            bottom: end(self.bottom, other.bottom),
         }
     }
 
@@ -209,6 +233,27 @@ impl Rect {
             between(self.left, self.right),
             between(self.top, self.bottom),
         )
+    }
+
+    /// The cells of such a grid that it touches; each has a point in its middle.
+    pub fn grid_cells(self, count: usize) -> (Range<usize>, Range<usize>) {
+        let index = |edge: f32| (edge.clamp(0.0, 1.0) * count as f32) as usize;
+        let end = |edge: f32| (edge.clamp(0.0, 1.0) * count as f32).ceil() as usize;
+        (
+            index(self.left)..end(self.right),
+            index(self.top)..end(self.bottom),
+        )
+    }
+
+    /// The rectangle of these cells.
+    pub fn of_grid_cells(columns: &Range<usize>, rows: &Range<usize>, count: usize) -> Self {
+        let edge = |cell: usize| cell as f32 / count as f32;
+        Self {
+            left: edge(columns.start),
+            top: edge(rows.start),
+            right: edge(columns.end),
+            bottom: edge(rows.end),
+        }
     }
 
     /// The rectangle that reaches one step of such a grid beyond these points, so that it holds all that covers them.

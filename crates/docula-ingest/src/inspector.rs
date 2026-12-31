@@ -80,7 +80,10 @@ impl PdfInspector {
         let is_annotated_scan =
             is_picture_page && !is_searchable_scan && characters < config.min_chars_on_picture;
 
-        // 3. Check text quality, and construct spatial text spans if born-digital
+        // 3. Find the pictures that nobody has read
+        let pictures = reader.picture_places(&mut content, config);
+
+        // 4. Check text quality, and construct spatial text spans if born-digital
         let has_valid_text = !is_tounicode_corrupted && Self::has_valid_text(&content, config);
         let spatial_spans = if has_valid_text {
             Self::spatial_spans(content.runs.iter().chain(&content.annotations), page_index)
@@ -98,7 +101,7 @@ impl PdfInspector {
             is_annotated_scan,
             spatial_spans,
             undrawn_text: Self::spatial_spans(&content.undrawn, page_index),
-            pictures: content.picture_places(config),
+            pictures,
         })
     }
 

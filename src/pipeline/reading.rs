@@ -20,6 +20,8 @@ pub(super) struct Reading {
     spans: Vec<SpatialSpan>,
     unread: Unread,
     is_searchable_scan: bool,
+    /// Whether the text comes from the text layer of the file.
+    is_digital: bool,
 }
 
 /// What a document holds that is not in the picture that is read.
@@ -130,12 +132,23 @@ impl Reading {
             spans: usable_spans(spans),
             unread,
             is_searchable_scan: false,
+            is_digital: false,
         }
     }
 
     /// The text as it was read.
     pub fn spans(&self) -> &[SpatialSpan] {
         &self.spans
+    }
+
+    /// The lines of `kept`, which is what is left of the text for the model.
+    pub fn layout(&self, kept: Vec<SpatialSpan>) -> SpatialLayoutMap {
+        let size = self.buffer.dimensions();
+        if self.is_digital {
+            SpatialLayoutMap::from_digital_page(kept, size)
+        } else {
+            SpatialLayoutMap::from_spans(kept, size)
+        }
     }
 
     /// The spans that are not in `kept`, which holds the others in the same order.
@@ -220,6 +233,7 @@ impl DoculaPipeline {
         unread.add_pictures(0, &of_pictures.unread);
         Ok(Reading {
             is_searchable_scan,
+            is_digital: true,
             ..Reading::new(buffer, text, unread)
         })
     }

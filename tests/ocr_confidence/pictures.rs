@@ -27,38 +27,75 @@ fn letter(content: &str, picture: &str) -> DocumentSource {
     DocumentSource::from_pdf_bytes(pdf(&resources, &content, &[picture.to_string()]))
 }
 
-/// Rows of dark strokes on light paper, like `rows` lines of print, each with 20 strokes.
-fn print(rows: usize) -> String {
+/// Dark strokes on light paper, `width` wide, with gaps of the same width.
+fn strokes(size: (usize, usize), width: usize, is_print: impl Fn(usize, usize) -> bool) -> String {
     let pixel = |x: usize, y: usize| {
-        let is_print = (y / 6) % 2 == 1 && y / 12 < rows && (20..180).contains(&x);
-        if is_print && x % 8 < 4 { ' ' } else { '~' }
+        if is_print(x, y) && x % (2 * width) < width {
+            ' '
+        } else {
+            '~'
+        }
     };
-    let data: String = (0..200 * 240).map(|i| pixel(i % 200, i / 200)).collect();
-    grey_picture(200, 240, "", &data)
+    let data = (0..size.0 * size.1).map(|i| pixel(i % size.0, i / size.0));
+    grey_picture(size.0, size.1, "", &data.collect::<String>())
+}
+
+/// What is read of a letter with this content and picture.
+async fn read(
+    content: &str,
+    picture: &str,
+    engine: impl OcrEngine + 'static,
+) -> ExtractionResult<Doc> {
+    extract(&letter(content, picture), engine).await.1
+}
+
+/// Something like `rows` lines of print, each with 20 strokes.
+fn print(rows: usize) -> String {
+    let is_print = |x: usize, y: usize| (y / 6) % 2 == 1 && y / 12 < rows && (20..180).contains(&x);
+    strokes((200, 240), 4, is_print)
+}
+
+/// Eight lines of print.
+#[fixture]
+fn rows() -> String {
+    print(8)
 }
 
 /// One line with 40 strokes, in the middle of the picture.
 fn long_line() -> String {
-    let is_print =
-        |x: usize, y: usize| (16..24).contains(&y) && (20..180).contains(&x) && x % 4 < 2;
-    let pixel = |i: usize| if is_print(i % 200, i / 200) { ' ' } else { '~' };
-    let data: String = (0..200 * 40).map(pixel).collect();
+    strokes((200, 40), 2, |x, y| {
+        (16..24).contains(&y) && (20..180).contains(&x)
+    })
+}
+
+/// A line that is eight times as long as high, like "Total EUR 72.50".
+fn short_line() -> String {
+    strokes((200, 40), 4, |x, y| {
+        (12..24).contains(&y) && (20..116).contains(&x)
+    })
+}
+
+/// Light on the left and dark on the right, without an edge.
+fn soft_colours() -> String {
+    let data: String = (0..200 * 40)
+        .map(|i| char::from(b'~' - (i % 200 / 4) as u8))
+        .collect();
     grey_picture(200, 40, "", &data)
 }
 
-/// A letter with a receipt on it.
+/// A letter with a receipt of one line on it.
 #[fixture]
 fn receipt() -> DocumentSource {
-    letter(RECEIPT, &print(8))
+    letter(RECEIPT, &long_line())
 }
 
-/// Gives one line of text in the middle of whatever it gets, and checks that there is a picture to see.
+/// Gives one line of text over the middle of whatever it gets, and checks that there is a picture to see.
 struct OneLine(&'static str, f32);
 
 impl OcrEngine for OneLine {
     fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
         assert!(image.pixels().any(|pixel| pixel[0] < 90), "a picture");
-        let place = BoundingBox::from_coords_clamped(0.25, 0.45, 0.75, 0.55);
+        let place = BoundingBox::from_coords_clamped(0.05, 0.3, 0.95, 0.7);
         let span = SpatialSpan::with_clamped_confidence(self.0, place, 0, self.1);
         Ok(vec![span])
     }
@@ -78,21 +115,25 @@ async fn a_receipt_beside_a_letter_is_read(
     assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
 }
 
+/// The letters of a sender say nothing about the document. Everything else can.
 #[rstest]
-#[case::amount(RECEIPT, 8, "Total 72.50", 0.4, true)]
-#[case::amount_in_a_logo(LOGO, 1, "72.50", 0.4, true)]
-#[case::word_in_a_receipt(RECEIPT, 8, "Total", 0.4, true)]
-#[case::name_in_a_logo(LOGO, 1, "Acme", 0.4, false)]
+#[case::amount(LINE, long_line(), "Total 72.50", true)]
+#[case::word(LINE, long_line(), "PAID", true)]
+#[case::word_in_a_short_line(LINE, short_line(), "PAID", true)]
+#[case::amount_in_the_letterhead(LOGO, short_line(), "72.50", true)]
+#[case::name_in_the_letterhead(LOGO, short_line(), "Acme", false)]
+#[case::region_that_cannot_be_read(LOGO, short_line(), "\u{FFFD}", true)]
+#[case::sign_in_a_photo(LINE, soft_colours(), "B", false)]
+#[case::digit_in_a_photo(LINE, soft_colours(), "8", true)]
+#[case::word_in_a_photo(LINE, soft_colours(), "Bar", true)]
 #[tokio::test]
 async fn doubtful_text_of_a_picture_goes_to_review(
     #[case] place: &str,
-    #[case] rows: usize,
+    #[case] picture: String,
     #[case] text: &'static str,
-    #[case] confidence: f32,
     #[case] review: bool,
 ) {
-    let source = letter(place, &print(rows));
-    let (_, result) = extract(&source, OneLine(text, confidence)).await;
+    let result = read(place, &picture, OneLine(text, 0.4)).await;
     assert_eq!(result.routed_to_triage, review, "{result:?}");
     assert_eq!(result.formatted_text.contains(text), review);
 }
@@ -113,19 +154,23 @@ const NOT_READ: &str =
 const LINE_NOT_READ: &str =
     "1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page";
 
-/// Without an engine, and when the engine finds nothing: an amount must not be lost without a word.
+/// An amount must not be lost without a word, neither without an engine nor when the engine finds nothing. The last value
+/// says whether that is so without an engine too: it cannot tell a sender from an amount in the letterhead.
 #[rstest]
-#[case::receipt(RECEIPT, print(8), &[NOT_READ])]
-#[case::photo_without_lines(RECEIPT, print(1), &[NOT_READ])]
-#[case::logo(LOGO, print(1), &[])]
-#[case::receipt_in_the_head("q 100 0 0 120 460 690 cm /X Do Q", print(8), &["1 picture was not read: on page 1, 77 % from the left and 4 % from the top, 2 % of the page"])]
-#[case::long_line(LINE, long_line(), &[LINE_NOT_READ])]
-#[case::long_line_in_the_letterhead(LETTERHEAD, long_line(), &[])]
+#[case::receipt(RECEIPT, print(8), &[NOT_READ], true)]
+#[case::receipt_in_the_head("q 100 0 0 120 460 690 cm /X Do Q", print(8), &["1 picture was not read: on page 1, 77 % from the left and 4 % from the top, 2 % of the page"], true)]
+#[case::long_line(LINE, long_line(), &[LINE_NOT_READ], true)]
+#[case::short_line(LINE, short_line(), &[LINE_NOT_READ], true)]
+#[case::line_of_12_points("q 100 0 0 20 100 300 cm /X Do Q", short_line(), &["1 picture was not read: on page 1, 17 % from the left and 62 % from the top, 1 % of the page"], true)]
+#[case::line_in_the_letterhead(LETTERHEAD, long_line(), &["1 picture was not read: on page 1, 17 % from the left and 0 % from the top, 4 % of the page"], false)]
+#[case::soft_colours(LINE, soft_colours(), &[], true)]
+#[case::side_strip("q 42 0 0 842 0 0 cm /X Do Q", soft_colours(), &[], true)]
 #[tokio::test]
-async fn a_picture_without_a_reading_is_reported_unless_it_is_a_decoration(
+async fn a_picture_with_print_that_nobody_read_is_reported(
     #[case] place: &str,
     #[case] picture: String,
     #[case] expected: &[&str],
+    #[case] is_reported_without_engine: bool,
     #[values(false, true)] has_engine: bool,
 ) {
     let source = letter(place, &picture);
@@ -136,7 +181,70 @@ async fn a_picture_without_a_reading_is_reported_unless_it_is_a_decoration(
     }
     let result = builder.build().process::<Doc>(&source).await;
     let result = result.expect("extraction");
+    let is_reported = has_engine || is_reported_without_engine;
+    let expected = if is_reported { expected } else { &[] };
     assert_eq!(result.triage_reasons, expected);
+}
+
+/// The engine reads the upper lines of a receipt only.
+#[rstest]
+#[tokio::test]
+async fn a_picture_that_is_read_in_part_is_reported(rows: String) {
+    let place = BoundingBox::from_coords_clamped(0.05, 0.0, 0.95, 0.2);
+    let span = SpatialSpan::with_clamped_confidence("Taxi 12.40", place, 0, 0.99);
+    let engine = MockOcrEngine::with_spans(vec![span]);
+    let result = read(RECEIPT, &rows, engine).await;
+    assert!(result.formatted_text.contains("Taxi 12.40"));
+    assert_eq!(result.triage_reasons, [NOT_READ]);
+}
+
+/// What OCR reads below slanted letters can be wrong: "431.16" became ".16".
+#[rstest]
+#[tokio::test]
+async fn a_picture_below_slanted_text_is_reported_and_not_read(rows: String) {
+    let content = format!("{RECEIPT} BT /F1 24 Tf 0.7 0.7 -0.7 0.7 180 200 Tm (COPY) Tj ET");
+    let result = read(&content, &rows, NoOcrExpected).await;
+    assert_eq!(result.triage_reasons, [NOT_READ]);
+}
+
+/// A tall picture and a low one beside its foot are one place. The corner between them is painted over, the pictures are
+/// not.
+#[rstest]
+#[tokio::test]
+async fn what_is_beside_a_picture_is_painted_over_and_no_more(rows: String) {
+    struct Corner;
+    impl OcrEngine for Corner {
+        fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
+            let (width, height) = image.dimensions();
+            let dark = |from: u32, to: u32| {
+                let columns = from * width / 300..to * width / 300;
+                let points = columns.flat_map(|x| (0..height / 2).map(move |y| (x, y)));
+                points
+                    .filter(|(x, y)| image.get_pixel(*x, *y)[0] < 90)
+                    .count()
+            };
+            assert!(dark(70, 90) > 100, "the end of the lines is missing");
+            assert_eq!(dark(120, 300), 0, "digital text is left");
+            Ok(Vec::new())
+        }
+    }
+    let content = "q 100 0 0 240 100 100 cm /X Do Q q 200 0 0 60 200 100 cm /X Do Q \
+                   BT /F1 14 Tf 260 250 Td (Jagged quay 72.50) Tj ET";
+    let result = read(content, &rows, Corner).await;
+    assert_eq!(result.formatted_text.matches("72.50").count(), 1);
+}
+
+/// "SALE" in large letters beside a table.
+#[tokio::test]
+async fn large_letters_of_a_picture_do_not_join_the_rows_beside_them() {
+    let row = |i: usize| format!("BT /F1 10 Tf 420 {} Td (Row {i}) Tj ET ", 260 - 14 * i);
+    let rows: String = (0..5).map(row).collect();
+    let content = format!("q 300 0 0 100 100 180 cm /X Do Q {rows}");
+    let result = read(&content, &long_line(), OneLine("SALE", 0.99)).await;
+    let lines = result.formatted_text.lines();
+    let lines: Vec<_> = lines.filter(|line| line.contains("Row")).collect();
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    assert!(result.formatted_text.contains("SALE"));
 }
 
 /// The renderer leaves out what it cannot unpack, and then there is nothing to read.
@@ -149,8 +257,9 @@ async fn a_picture_that_cannot_be_drawn_is_reported() {
 }
 
 /// The digital text on a preprinted form is not read a second time.
+#[rstest]
 #[tokio::test]
-async fn digital_text_on_a_picture_is_painted_over() {
+async fn digital_text_on_a_picture_is_painted_over(rows: String) {
     struct Darkest;
     impl OcrEngine for Darkest {
         fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
@@ -160,7 +269,7 @@ async fn digital_text_on_a_picture_is_painted_over() {
         }
     }
     let content = format!("{RECEIPT} BT /F1 14 Tf 130 200 Td (Jagged quay 72.50) Tj ET");
-    let (_, result) = extract(&letter(&content, &print(8)), Darkest).await;
+    let result = read(&content, &rows, Darkest).await;
     assert_eq!(result.formatted_text.matches("72.50").count(), 1);
 }
 

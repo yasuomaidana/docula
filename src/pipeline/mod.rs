@@ -245,7 +245,7 @@ impl DoculaPipeline {
                 .auto_censor(&mut reading.buffer.image, &mut spans);
         }
 
-        let layout_map = SpatialLayoutMap::from_spans(spans.clone(), reading.buffer.dimensions());
+        let layout_map = reading.layout(spans.clone());
         let doubts = self.doubts(&reading, &spans, &layout_map, &code_boxes);
         let formatted_text = layout_map.to_coordinate_formatted_text();
 

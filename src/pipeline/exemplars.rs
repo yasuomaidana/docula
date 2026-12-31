@@ -71,6 +71,8 @@ impl DoculaPipeline {
         let report = self.router.route_source(&source)?;
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
         let mut is_searchable_scan = false;
+        let mut layout: fn(Vec<SpatialSpan>, (u32, u32)) -> SpatialLayoutMap =
+            SpatialLayoutMap::from_spans;
         let spans = match report.routes.into_iter().next() {
             // Its boxes fit the page as it is, so the picture is not restored either.
             Some(PageRoute::BornDigital {
@@ -80,6 +82,7 @@ impl DoculaPipeline {
                 ..
             }) => {
                 is_searchable_scan = is_scan;
+                layout = SpatialLayoutMap::from_digital_page;
                 let of_pictures = self.read_pictures(&buffer, pictures)?;
                 let unread = of_pictures.unread.into_iter();
                 let unread = unread.map(|picture| {
@@ -104,7 +107,7 @@ impl DoculaPipeline {
                 artifact.display()
             )));
         }
-        let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
+        let layout = layout(spans, buffer.dimensions());
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json
             .file_stem()

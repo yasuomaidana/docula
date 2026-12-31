@@ -98,6 +98,26 @@ impl SpatialLayoutMap {
     /// ([`find_sideways`]).
     #[must_use]
     pub fn from_spans(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+        Self::with_rows(spans, page_dimensions, cluster)
+    }
+
+    /// Like [`Self::from_spans`], for the text layer of a page and what was read of the pictures on it. A span that is so
+    /// high that it reaches several rows of the others gets a line of its own: "SALE" in a picture beside a table, or a
+    /// slanted "COPY" over it, would make one row of them all.
+    #[must_use]
+    pub fn from_digital_page(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+        Self::with_rows(spans, page_dimensions, |spans| {
+            let (tall, others) = split_tall(spans);
+            let tall = tall.into_iter().map(|span| vec![span]);
+            cluster(others).into_iter().chain(tall).collect()
+        })
+    }
+
+    fn with_rows(
+        spans: Vec<SpatialSpan>,
+        page_dimensions: (u32, u32),
+        rows: impl FnOnce(Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>>,
+    ) -> Self {
         let is_sideways = find_sideways(&spans);
         let (mut sideways, mut upright) = (Vec::new(), Vec::new());
         for JoinedSpan { span, sources } in join_split_amounts(spans) {
@@ -113,7 +133,7 @@ impl SpatialLayoutMap {
         upright.sort_by(|a, b| a.bbox.compare_reading_order(&b.bbox));
 
         // Each line with the height at which it is read
-        let mut lines: Vec<(f32, TextLine)> = cluster(upright)
+        let mut lines: Vec<(f32, TextLine)> = rows(upright)
             .into_iter()
             .filter_map(|mut line_spans| {
                 line_spans.sort_by(|a, b| a.bbox.top_left.x.total_cmp(&b.bbox.top_left.x));
@@ -185,15 +205,19 @@ impl SpatialLayoutMap {
     }
 }
 
+/// Whether two spans of these heights, with their middles so far apart, stand in one row.
+fn are_in_row(distance: f32, height: f32, other: f32) -> bool {
+    distance.abs() <= height.max(other) * 0.65
+}
+
 /// Groups upright spans in reading order into horizontal lines.
 fn cluster(spans: Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>> {
     let mut lines: Vec<Vec<SpatialSpan>> = Vec::new();
     for span in spans {
-        let middle = |span: &SpatialSpan| span.bbox.centroid().y;
         let is_in_line = |line: &&mut Vec<SpatialSpan>| {
             line.first().is_some_and(|first| {
-                let height = first.bbox.height().max(span.bbox.height());
-                (middle(&span) - middle(first)).abs() <= height * 0.65
+                let distance = span.bbox.centroid().y - first.bbox.centroid().y;
+                are_in_row(distance, first.bbox.height(), span.bbox.height())
             })
         };
         match lines.iter_mut().find(is_in_line) {
@@ -202,6 +226,30 @@ fn cluster(spans: Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>> {
         }
     }
     lines
+}
+
+/// Takes out the spans that reach several rows of spans which are not half as high.
+fn split_tall(spans: Vec<SpatialSpan>) -> (Vec<SpatialSpan>, Vec<SpatialSpan>) {
+    let places = spans
+        .iter()
+        .map(|span| (span.bbox.centroid().y, span.bbox.height()));
+    let places: Vec<_> = places.collect();
+    let is_tall = |span: &SpatialSpan| {
+        let (middle, height) = (span.bbox.centroid().y, span.bbox.height());
+        let mut reached = places
+            .iter()
+            .filter(|(other, low)| 2.0 * low < height && are_in_row(other - middle, height, *low));
+        let Some((first, mut highest)) = reached.next().copied() else {
+            return false;
+        };
+        let (mut top, mut bottom) = (first, first);
+        for (other, low) in reached {
+            (top, bottom) = (top.min(*other), bottom.max(*other));
+            highest = highest.max(*low);
+        }
+        !are_in_row(bottom - top, highest, highest)
+    };
+    spans.into_iter().partition(is_tall)
 }
 
 /// A line for each sideways span, with the height at which it is read. Spans side by side are the lines of one text: they

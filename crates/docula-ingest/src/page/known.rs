@@ -22,6 +22,7 @@ pub(super) enum Kind {
     XObject,
     State,
     Properties,
+    Pattern,
 }
 
 /// A named resource.
@@ -69,7 +70,7 @@ pub(super) struct Resources<'a> {
     /// The nearest dictionary first.
     pub nodes: Vec<&'a Dictionary>,
     /// By [`Kind`].
-    found: [HashMap<Vec<u8>, Resource<'a>>; 4],
+    found: [HashMap<Vec<u8>, Resource<'a>>; 5],
 }
 
 impl<'a> Resources<'a> {
@@ -142,6 +143,7 @@ impl<'a> PdfReader<'a> {
             Kind::XObject => b"XObject",
             Kind::State => b"ExtGState",
             Kind::Properties => b"Properties",
+            Kind::Pattern => b"Pattern",
         };
         let entry = resources.nodes.iter().find_map(|node| {
             dictionary(self.doc, node, category)?
@@ -172,6 +174,8 @@ impl<'a> PdfReader<'a> {
             (Kind::State, Object::Dictionary(entries)) => {
                 Resource::State(Rc::new(StateEntries::read(doc, entries)))
             }
+            // A tiling pattern is drawn like a form. A shading is a dictionary, and shows no text.
+            (Kind::Pattern, Object::Stream(tile)) => Resource::Form(tile),
             (Kind::XObject, Object::Stream(stream)) => {
                 if self.is_in_hidden_layer(&stream.dict) == Some(true) {
                     return Resource::Hidden;
