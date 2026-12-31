@@ -110,16 +110,19 @@ fn pictures_apart_are_two_places_from_the_top_down(config: RouterConfig) {
 }
 
 #[rstest]
-#[case::of_the_default(0.0005, 1)]
-#[case::larger(0.005, 0)]
+#[case::of_the_default(None, 1)]
+#[case::larger(Some(0.005), 0)]
 fn the_smallest_share_can_be_set(
     config: RouterConfig,
-    #[case] share: f32,
+    #[case] share: Option<f32>,
     #[case] expected: usize,
 ) {
-    let line_of_12_points = "q 70 0 0 12 100 400 cm /X Do Q";
-    let config = config.with_min_read_picture_share(share);
-    assert_eq!(places(line_of_12_points, config).len(), expected);
+    let price_of_8_points = "q 15.5 0 0 10 258 288 cm /X Do Q";
+    let config = match share {
+        Some(share) => config.with_min_read_picture_share(share),
+        None => config,
+    };
+    assert_eq!(places(price_of_8_points, config).len(), expected);
 }
 
 /// Whether a box to paint over holds this point, in points from the lower left corner.

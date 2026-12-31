@@ -128,8 +128,8 @@ with a picture that may hold text, and the pipeline reads it from the rendered p
 - Pictures that touch are one place, so strips and tiles stay together. The places come from a grid of 100 by 100 points over the
   page, so their number does not grow with that of the pictures.
 - Clips are followed as upright boxes. Of a tiling pattern the whole filled area counts.
-- Left out are places below `RouterConfig::min_read_picture_share` (0.0005 of the page, about "72.50" in 12 points on A4), pictures with
-  fewer than 200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer,
+- Left out are places below `RouterConfig::min_read_picture_share` (0.00015 of the page: one point of the grid, 6 by 8 points on A4), pictures
+  with fewer than 200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer,
   and the page goes to review anyway.
 - The words of the text layer on the pictures (`PicturePlace::text_on_it`) are painted over before OCR, and so is what is beside the
   pictures in the box of the place (`PicturePlace::beside`), such as the receipt inside of a frame. So nothing is read twice.
