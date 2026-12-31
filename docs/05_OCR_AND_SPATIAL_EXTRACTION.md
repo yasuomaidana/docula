@@ -146,8 +146,8 @@ At a confidence of 0.85, on the first five pictures:
 
 | Lines | Pass | Sent to a person |
 |---|---|---|
-| Wrong (25) | 3: "312 EK Rotterdam", "6,01", "0.00" | 22 |
-| Right (153) | 136 | 17 |
+| Wrong (23) | 3: "312 EK Rotterdam", "6,01", "0.00" | 20 |
+| Right (155) | 137 | 18 |
 | On unreadable rows (7) | 1: "Aari" | 6 |
 
 Known limits:

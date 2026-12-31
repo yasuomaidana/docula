@@ -110,6 +110,10 @@ async fn the_text_of_a_picture_stands_where_the_picture_is(receipt: DocumentSour
 const NOT_READ: &str =
     "1 picture was not read: on page 1, 17 % from the left and 54 % from the top, 13 % of the page";
 
+const LINE_NOT_READ: &str =
+    "1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page";
+
+/// Without an engine, and when the engine finds nothing: an amount must not be lost without a word.
 #[rstest]
 #[case::receipt(RECEIPT, print(8), &[NOT_READ])]
 #[case::photo_without_lines(RECEIPT, print(1), &[NOT_READ])]
@@ -118,34 +122,20 @@ const NOT_READ: &str =
 #[case::long_line(LINE, long_line(), &[LINE_NOT_READ])]
 #[case::long_line_in_the_letterhead(LETTERHEAD, long_line(), &[])]
 #[tokio::test]
-async fn without_an_engine_a_picture_is_reported_unless_it_is_a_decoration(
+async fn a_picture_without_a_reading_is_reported_unless_it_is_a_decoration(
     #[case] place: &str,
     #[case] picture: String,
     #[case] expected: &[&str],
+    #[values(false, true)] has_engine: bool,
 ) {
     let source = letter(place, &picture);
-    let pipeline = DoculaPipeline::builder()
-        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(ANSWER)))
-        .build();
-    let result = pipeline.process::<Doc>(&source).await.expect("extraction");
-    assert_eq!(result.triage_reasons, expected);
-}
-
-const LINE_NOT_READ: &str =
-    "1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page";
-
-/// An amount that the engine does not see must not be lost without a word.
-#[rstest]
-#[case::receipt(RECEIPT, print(8), &[NOT_READ])]
-#[case::long_line(LINE, long_line(), &[LINE_NOT_READ])]
-#[case::logo(LOGO, print(1), &[])]
-#[tokio::test]
-async fn a_picture_in_which_ocr_finds_nothing_is_reported_unless_it_is_a_decoration(
-    #[case] place: &str,
-    #[case] picture: String,
-    #[case] expected: &[&str],
-) {
-    let (_, result) = extract(&letter(place, &picture), MockOcrEngine::new()).await;
+    let llm = Arc::new(MockLlmBackend::with_canned_response(ANSWER));
+    let mut builder = DoculaPipeline::builder().with_llm_backend(llm);
+    if has_engine {
+        builder = builder.with_ocr_engine(Arc::new(MockOcrEngine::new()));
+    }
+    let result = builder.build().process::<Doc>(&source).await;
+    let result = result.expect("extraction");
     assert_eq!(result.triage_reasons, expected);
 }
 
