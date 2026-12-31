@@ -103,10 +103,8 @@ impl DoculaPipeline {
             Err(error) => return Err(error.into()),
         };
         let is_read = print.is_read_by(&spans);
-        // Where no print is seen, OCR takes a leaf or a face for a sign or two.
-        let is_noise = print.is_empty() && spans.iter().all(|span| self.is_doubtful_sign(span));
         let spans = spans.into_iter().filter(|span| {
-            !is_noise && (self.is_clear_or_digit(span) || !print.is_of_sender(span))
+            self.is_clear_or_digit(span) || !(print.is_of_sender(span) || print.is_noise(span))
         });
         text.extend(spans.map(|span| on_page(span, &place.bbox)));
         Ok(is_read)
@@ -116,10 +114,6 @@ impl DoculaPipeline {
     fn is_clear_or_digit(&self, span: &SpatialSpan) -> bool {
         let can_be_digit = |c: char| c.is_numeric() || c == '\u{FFFD}';
         self.triage_gate.accepts(span.confidence) || span.text.chars().any(can_be_digit)
-    }
-
-    fn is_doubtful_sign(&self, span: &SpatialSpan) -> bool {
-        span.text.trim().chars().count() == 1 && !self.is_clear_or_digit(span)
     }
 }
 

@@ -2,7 +2,7 @@
 
 use docula_core::{BoundingBox, SpatialSpan};
 use docula_ingest::PicturePlace;
-use docula_preprocess::lines_of_print;
+use docula_preprocess::{lines_of_large_print, lines_of_print};
 use image::GrayImage;
 
 /// So much of the length of a line has to be read. The boxes of OCR can end a little before the last letter.
@@ -10,6 +10,8 @@ const MIN_READ: f32 = 0.85;
 /// Letters that stand below each other look like lines across the text. OCR reads them with their rows, which are not further
 /// apart than this many inches.
 const MAX_GAP: f32 = 0.28;
+/// The confidence from which on a doubtful word can be one. Scribbles stay below it, "PAID" on its side had 0.58.
+const MIN_WORD: f32 = 0.5;
 /// The parts of the page that hold the letterhead and the footer.
 const HEAD: f32 = 0.2;
 const FOOT: f32 = 0.88;
@@ -36,7 +38,11 @@ impl<'a> Print<'a> {
     pub fn of(view: &GrayImage, dpi: u32, place: &'a PicturePlace) -> Self {
         let size = (view.width() as f32, view.height() as f32);
         let part = |x: u32, y: u32| (x as f32 / size.0, y as f32 / size.1);
-        let lines = lines_of_print(view, dpi).into_iter().map(|line| {
+        let mut lines = lines_of_print(view, dpi);
+        if lines.is_empty() {
+            lines = lines_of_large_print(view, dpi);
+        }
+        let lines = lines.into_iter().map(|line| {
             let area = line.area;
             let from = part(area.x, area.y);
             let to = part(area.x + area.width, area.y + area.height);
@@ -54,6 +60,12 @@ impl<'a> Print<'a> {
         self.lines.is_empty()
     }
 
+    /// Whether the picture is so large, and as wide as high, that it can hold more than a line.
+    fn is_large(&self) -> bool {
+        let PicturePlace { bbox, share, .. } = self.place;
+        *share >= LARGE_SHARE && bbox.width().min(bbox.height()) >= LARGE_SIDE
+    }
+
     /// Whether `area` of the place stands in the letterhead or the footer of the page.
     fn is_in_letterhead(&self, area: &BoundingBox) -> bool {
         let (top, height) = (self.place.bbox.top_left.y, self.place.bbox.height());
@@ -64,10 +76,8 @@ impl<'a> Print<'a> {
     /// Whether the picture may hold something that matters, as far as that can be said without reading it. Few lines in the
     /// letterhead are the sender.
     pub fn has_content(&self) -> bool {
-        let PicturePlace { bbox, share, .. } = self.place;
-        let is_paper = *share >= PAPER_SHARE && !self.place.text_on_it.is_empty();
-        let is_large = *share >= LARGE_SHARE && bbox.width().min(bbox.height()) >= LARGE_SIDE;
-        (is_large && !is_paper)
+        let is_paper = self.place.share >= PAPER_SHARE && !self.place.text_on_it.is_empty();
+        (self.is_large() && !is_paper)
             || self.lines.len() >= MIN_LINES
             || self.lines.iter().any(|line| !self.is_in_letterhead(line))
     }
@@ -76,6 +86,13 @@ impl<'a> Print<'a> {
     /// which says nothing about the document. Elsewhere it can be "PAID".
     pub fn is_of_sender(&self, word: &SpatialSpan) -> bool {
         self.lines.len() < MIN_LINES && self.is_in_letterhead(&word.bbox)
+    }
+
+    /// Whether a doubtful word without a digit is no text. Where no print is seen, OCR takes a leaf for a letter, and a
+    /// scribble in a small picture for a word.
+    pub fn is_noise(&self, word: &SpatialSpan) -> bool {
+        let is_sign = word.text.trim().chars().count() == 1;
+        self.lines.is_empty() && word.confidence < MIN_WORD && (is_sign || !self.is_large())
     }
 
     /// Whether every line is read. `spans` have their places within this one.

@@ -1,6 +1,6 @@
 //! Lines of print are found without reading them.
 
-use docula_preprocess::{is_one_colour, lines_of_print};
+use docula_preprocess::{is_one_colour, lines_of_large_print, lines_of_print};
 use image::{GrayImage, Luma, imageops::rotate90};
 use rstest::rstest;
 
@@ -85,4 +85,29 @@ fn print_is_found_whatever_its_contrast(#[case] dark: u8, #[case] light: u8) {
     let lines = lines_of_print(&picture, 150);
     assert_eq!(lines.len(), 5, "{lines:?}");
     assert_eq!((lines[1].area.x, lines[1].area.y), (19, 60));
+}
+
+/// Dashes across a receipt that is tilted by three degrees. OCR reads nothing there.
+#[test]
+fn a_tilted_row_of_dashes_is_no_print() {
+    let mut picture = GrayImage::from_pixel(500, 120, Luma([240]));
+    for x in (40..460).filter(|x| x % 12 < 8) {
+        for y in 0..3 {
+            picture.put_pixel(x, 40 + x / 20 + y, Luma([30]));
+        }
+    }
+    assert_eq!(lines_of_print(&picture, 150), []);
+}
+
+/// Strokes as high as the digits of 32 points.
+#[test]
+fn letters_of_a_headline_are_found_when_they_are_asked_for() {
+    let mut picture = GrayImage::from_pixel(500, 160, Luma([240]));
+    for (x, y) in (40..400).flat_map(|x| (50..100).map(move |y| (x, y))) {
+        if x % 30 < 10 {
+            picture.put_pixel(x, y, Luma([30]));
+        }
+    }
+    assert_eq!(lines_of_print(&picture, 150), []);
+    assert_eq!(lines_of_large_print(&picture, 150).len(), 1);
 }

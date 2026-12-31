@@ -115,27 +115,49 @@ async fn a_receipt_beside_a_letter_is_read(
     assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
 }
 
-/// The letters of a sender say nothing about the document. Everything else can.
+/// The letters of a sender say nothing about the document, and OCR gives a few for a scribble or a leaf too. Everything else
+/// can.
 #[rstest]
-#[case::amount(LINE, long_line(), "Total 72.50", true)]
-#[case::word(LINE, long_line(), "PAID", true)]
-#[case::word_in_a_short_line(LINE, short_line(), "PAID", true)]
-#[case::amount_in_the_letterhead(LOGO, short_line(), "72.50", true)]
-#[case::name_in_the_letterhead(LOGO, short_line(), "Acme", false)]
-#[case::region_that_cannot_be_read(LOGO, short_line(), "\u{FFFD}", true)]
-#[case::sign_in_a_photo(LINE, soft_colours(), "B", false)]
-#[case::digit_in_a_photo(LINE, soft_colours(), "8", true)]
-#[case::word_in_a_photo(LINE, soft_colours(), "Bar", true)]
+#[case::amount(LINE, long_line(), "Total 72.50", 0.4, true)]
+#[case::word(LINE, long_line(), "PAID", 0.4, true)]
+#[case::word_in_a_short_line(LINE, short_line(), "PAID", 0.4, true)]
+#[case::amount_in_the_letterhead(LOGO, short_line(), "72.50", 0.4, true)]
+#[case::name_in_the_letterhead(LOGO, short_line(), "Acme", 0.6, false)]
+#[case::region_that_cannot_be_read(LOGO, short_line(), "\u{FFFD}", 0.4, true)]
+#[case::scribble(LINE, soft_colours(), "Wul", 0.4, false)]
+#[case::digit_for_a_scribble(LINE, soft_colours(), "8", 0.4, true)]
+#[case::large_letters_on_their_side(LINE, soft_colours(), "園", 0.58, true)]
+#[case::sign_in_a_photo(RECEIPT, soft_colours(), "B", 0.4, false)]
+#[case::word_in_a_photo(RECEIPT, soft_colours(), "Bar", 0.4, true)]
 #[tokio::test]
 async fn doubtful_text_of_a_picture_goes_to_review(
     #[case] place: &str,
     #[case] picture: String,
     #[case] text: &'static str,
+    #[case] confidence: f32,
     #[case] review: bool,
 ) {
-    let result = read(place, &picture, OneLine(text, 0.4)).await;
+    let result = read(place, &picture, OneLine(text, confidence)).await;
     assert_eq!(result.routed_to_triage, review, "{result:?}");
     assert_eq!(result.formatted_text.contains(text), review);
+}
+
+/// Letters of 32 points are too high for a line of ordinary print. An engine that finds nothing in them, or a sign, must not
+/// hide them.
+#[rstest]
+#[case::nothing(None)]
+#[case::one_sign(Some("W"))]
+#[tokio::test]
+async fn a_headline_that_is_not_read_is_reported(#[case] sign: Option<&str>) {
+    let picture = strokes((200, 100), 6, |x, y| {
+        (40..70).contains(&y) && (20..180).contains(&x)
+    });
+    let place = BoundingBox::from_coords_clamped(0.0, 0.0, 1.0, 1.0);
+    let span = |text| SpatialSpan::with_clamped_confidence(text, place, 0, 0.4);
+    let engine = MockOcrEngine::with_spans(sign.map(span).into_iter().collect());
+    let content = "q 160 0 0 80 100 300 cm /X Do Q";
+    let result = read(content, &picture, engine).await;
+    assert_eq!(result.triage_reasons.len(), 1, "{result:?}");
 }
 
 /// The text gets its place on the page and not the one in the picture.

@@ -35,6 +35,6 @@ pub use filter::{
     rgba_to_grayscale,
 };
 pub use office_raster::OfficeRasterizer;
-pub use print::{PrintLine, is_one_colour, lines_of_print};
+pub use print::{PrintLine, is_one_colour, lines_of_large_print, lines_of_print};
 pub use raster::{DocumentVisualExtractor, PdfRegionCropper, Rasterizer, TinySkiaRasterizer};
 pub use visual_region::{VectorizedRegion, VisualRegion};
