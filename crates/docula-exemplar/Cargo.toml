@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["document", "few-shot", "retrieval", "ocr"]
 categories = ["text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 docula-core = { workspace = true }
 docula-ocr = { workspace = true }

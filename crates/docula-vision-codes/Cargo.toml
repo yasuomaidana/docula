@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["qrcode", "barcode", "document", "invoice"]
 categories = ["multimedia::images"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 docula-core = { workspace = true }
 image = { version = "0.25", default-features = false }

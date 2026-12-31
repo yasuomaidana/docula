@@ -358,8 +358,11 @@ jobs:
         uses: ./.github/actions/native-db-libs
         if: steps.scope.outputs.code == 'true'
 
+      # The oldest Rust that `rust-version` promises.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94"
         if: steps.scope.outputs.code == 'true'
 
       - name: Rust Cache

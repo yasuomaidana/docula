@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["document", "stitching", "receipt", "segmentation", "scan"]
 categories = ["multimedia::images"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 docula-core = { workspace = true }
 docula-preprocess = { workspace = true }

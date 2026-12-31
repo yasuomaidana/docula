@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["llm", "document", "json-schema", "extraction"]
 categories = ["text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = ["local-embedded", "local-candle"]
 local-embedded = []

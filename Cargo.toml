@@ -27,21 +27,22 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/yasuomaidana/docula"
 
 [workspace.dependencies]
-# crates.io needs a version beside each path; keep it equal to `workspace.package.version`.
-docula = { path = ".", version = "0.1.0-beta.1" }
-docula-compliance = { path = "crates/docula-compliance", version = "0.1.0-beta.1" }
-docula-composer = { path = "crates/docula-composer", version = "0.1.0-beta.1" }
-docula-core = { path = "crates/docula-core", version = "0.1.0-beta.1" }
-docula-domains = { path = "crates/docula-domains", version = "0.1.0-beta.1" }
-docula-exemplar = { path = "crates/docula-exemplar", version = "0.1.0-beta.1" }
-docula-hitl = { path = "crates/docula-hitl", version = "0.1.0-beta.1" }
-docula-ingest = { path = "crates/docula-ingest", version = "0.1.0-beta.1" }
-docula-llm = { path = "crates/docula-llm", version = "0.1.0-beta.1" }
-docula-ocr = { path = "crates/docula-ocr", version = "0.1.0-beta.1" }
-docula-preprocess = { path = "crates/docula-preprocess", version = "0.1.0-beta.1" }
-docula-rag = { path = "crates/docula-rag", version = "0.1.0-beta.1" }
-docula-schema = { path = "crates/docula-schema", version = "0.1.0-beta.1" }
-docula-vision-codes = { path = "crates/docula-vision-codes", version = "0.1.0-beta.1" }
+# crates.io needs a version beside each path; keep it equal to `workspace.package.version`. `=` because one beta may
+# not work with the parts of the next.
+docula = { path = ".", version = "=0.1.0-beta.1" }
+docula-compliance = { path = "crates/docula-compliance", version = "=0.1.0-beta.1" }
+docula-composer = { path = "crates/docula-composer", version = "=0.1.0-beta.1" }
+docula-core = { path = "crates/docula-core", version = "=0.1.0-beta.1" }
+docula-domains = { path = "crates/docula-domains", version = "=0.1.0-beta.1" }
+docula-exemplar = { path = "crates/docula-exemplar", version = "=0.1.0-beta.1" }
+docula-hitl = { path = "crates/docula-hitl", version = "=0.1.0-beta.1" }
+docula-ingest = { path = "crates/docula-ingest", version = "=0.1.0-beta.1" }
+docula-llm = { path = "crates/docula-llm", version = "=0.1.0-beta.1" }
+docula-ocr = { path = "crates/docula-ocr", version = "=0.1.0-beta.1" }
+docula-preprocess = { path = "crates/docula-preprocess", version = "=0.1.0-beta.1" }
+docula-rag = { path = "crates/docula-rag", version = "=0.1.0-beta.1" }
+docula-schema = { path = "crates/docula-schema", version = "=0.1.0-beta.1" }
+docula-vision-codes = { path = "crates/docula-vision-codes", version = "=0.1.0-beta.1" }
 
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
@@ -60,6 +61,9 @@ repository.workspace = true
 keywords = ["ocr", "document", "invoice", "receipt", "pdf"]
 categories = ["multimedia::images", "text-processing"]
 include = ["/src/**/*.rs", "/examples/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-core = { workspace = true }

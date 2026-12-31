@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["json-schema", "dfa", "llm", "validation"]
 categories = ["parser-implementations", "text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 schemars = { version = "1.0", features = ["chrono04"] }
 serde = { version = "1.0", features = ["derive"] }

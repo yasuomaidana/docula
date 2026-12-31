@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["rag", "bm25", "retrieval", "document", "search"]
 categories = ["text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = ["embedag-integration"]
 embedag-integration = ["dep:embedag-rag"]

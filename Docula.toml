@@ -8,7 +8,7 @@
 
 [general]
 engine_name = "docula"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 # max_threads = 8                    # Omit to let the runtime decide
 
 # -----------------------------------------------------------------------------

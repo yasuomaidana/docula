@@ -13,6 +13,9 @@ categories = ["data-structures", "text-processing"]
 # The tests read fixtures of the repository, which a package does not have.
 exclude = ["/tests"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }

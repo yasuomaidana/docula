@@ -56,15 +56,24 @@ The full design is in [docs/00_MASTER_SPECIFICATION.md](docs/00_MASTER_SPECIFICA
 
 ## Quick start
 
+docula links against **libpq** and **SQLite**, also when you do not use the correction history. Install their development files first:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu | `sudo apt install libpq-dev libsqlite3-dev` |
+| macOS | `brew install libpq`, then set `PQ_LIB_DIR="$(brew --prefix libpq)/lib"` |
+| Windows | `vcpkg install libpq:x64-windows sqlite3:x64-windows`, then set `VCPKG_ROOT` and `VCPKGRS_DYNAMIC=1` |
+
 ```toml
 [dependencies]
-docula = "0.1.0-beta.1"
+docula = { version = "0.1.0-beta.1", features = ["native-ocr"] }
 schemars = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
 ```
 
 ```rust,ignore
+use docula::ocr::{ModelStore, NativeOcrEngine};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{DoculaPipeline, DocumentSource};
 use schemars::JsonSchema;
@@ -88,9 +97,12 @@ impl DocuValidate for Receipt {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Reads pictures and scans. The models come from `docula ocr-models download`, see "Command line" below.
+    let ocr = NativeOcrEngine::load(&ModelStore::default_dir()?)?;
     // docula has no backend with real inference yet: `MyBackend` is your own `LlmBackend`.
     // Without one, `process` returns the error `LlmError::NotConfigured`.
     let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(ocr))
         .with_llm_backend(Arc::new(MyBackend::new()))
         .build();
     let source = DocumentSource::from_image_path("receipt.png");
@@ -110,10 +122,15 @@ Tests can use `docula::llm::MockLlmBackend::with_canned_response(json)`, which a
 ### Command line
 
 ```bash
-cargo run -p docula-cli -- extract --input invoice.pdf   # an error for now: the CLI has no LLM backend yet (DOC-1201)
-cargo run -p docula-cli -- inspect --input invoice.pdf   # born-digital or scanned?
-cargo run -p docula-cli -- codes   --input invoice.png   # QR codes and barcodes
+cargo install docula-cli --version 0.1.0-beta.1
+
+docula ocr-models download            # the OCR models, 31 MB, once
+docula inspect --input invoice.pdf    # born-digital or scanned?
+docula codes   --input invoice.png    # QR codes and barcodes
+docula extract --input invoice.pdf    # an error for now: the CLI has no LLM backend yet (DOC-1201)
 ```
+
+In a clone, `cargo run -p docula-cli --` takes the place of `docula`.
 
 ### Ready-made domains
 
@@ -150,7 +167,10 @@ The `oxirag`, `oxillama` and `oxibonsai` dependencies were removed after their 2
 These cases can lose or mix text without a warning. Have a person check the result where they matter:
 
 - **PDF pages with digital text:** text inside a picture on such a page, and text drawn as shapes instead of letters, is not read, and the result does not say so.
-- **Several photos of one document:** except for `StitchMode::PlanarHomography`, the stitch modes join pictures even when they do not belong together.
+- **Neighbouring columns of a digital PDF** that nearly touch can be joined: "2" and "100.00" become "2100.00".
+- **Several photos of one document:** the stitch modes `Auto`, `VerticalStrip` and `HorizontalStrip` join pictures even when they do not belong together, and `Auto` can join along the wrong side. `PlanarHomography` refuses most wrong pairs, but not all ([docs/10](docs/10_IMAGE_STITCHING_AND_DEDUPLICATION.md)).
+- **Several documents in one photo** can come out as one document when the table is light or patterned.
+- **OCR** can miss faint print, or read a wrong character with high confidence.
 
 ## Documentation
 

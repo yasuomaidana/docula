@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["document", "review", "ocr", "active-learning"]
 categories = ["text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 docula-exemplar = { workspace = true }
 docula-ocr = { workspace = true }

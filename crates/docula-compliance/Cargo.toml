@@ -11,6 +11,9 @@ repository.workspace = true
 keywords = ["pii", "redaction", "document", "privacy"]
 categories = ["text-processing"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [dependencies]
 docula-core = { workspace = true }
 image = { version = "0.25", default-features = false }
