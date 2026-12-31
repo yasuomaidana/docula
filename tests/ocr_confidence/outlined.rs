@@ -20,7 +20,7 @@ struct Reads(&'static [(&'static str, f32)]);
 impl OcrEngine for Reads {
     fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
         assert!(image.pixels().any(|pixel| pixel[0] < 90), "the letters");
-        assert!(image.height() < 800, "only that part of the page");
+        assert!(image.height() < 200, "only that part of the page");
         let place = BoundingBox::from_coords_clamped(0.1, 0.3, 0.9, 0.7);
         let span = |(text, confidence): &(&str, f32)| {
             SpatialSpan::with_clamped_confidence(*text, place, 0, *confidence)

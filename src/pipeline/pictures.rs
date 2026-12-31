@@ -1,6 +1,6 @@
 //! Reads the pictures beside the digital text of a page, such as a receipt pasted into a report.
 
-use super::outlined::{Sheet, unread_lines};
+use super::outlined::unread_lines;
 use super::reading::usable_spans;
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::{BoundingBox, PixelRect, SpatialSpan};
@@ -101,8 +101,7 @@ impl DoculaPipeline {
         view: &RgbaImage,
         text: &mut PictureText,
     ) -> Result<(), DoculaPipelineError> {
-        let sheet = Sheet::around(view);
-        let spans = match self.ocr_engine.extract_spans(&sheet.image) {
+        let spans = match self.ocr_engine.extract_spans(view) {
             Ok(spans) => usable_spans(spans).into_iter(),
             Err(OcrError::NotConfigured) => {
                 text.unread.push(place);
@@ -110,9 +109,7 @@ impl DoculaPipeline {
             }
             Err(error) => return Err(error.into()),
         };
-        let spans: Vec<_> = spans
-            .map(|span| on_page(sheet.on_view(span), &place.bbox))
-            .collect();
+        let spans: Vec<_> = spans.map(|span| on_page(span, &place.bbox)).collect();
         text.unread.extend(unread_lines(page, &place, &spans));
         text.spans.extend(spans);
         Ok(())
@@ -166,21 +163,11 @@ fn on_place(area: &BoundingBox, place: &BoundingBox) -> BoundingBox {
 
 /// Fills `area` with the colour that most pixels of its edge have.
 fn paint_over(image: &mut RgbaImage, area: PixelRect) {
-    let colour = colour_around(image, area);
-    let right = (area.x + area.width).min(image.width());
-    let bottom = (area.y + area.height).min(image.height());
-    for (x, y) in (area.y..bottom).flat_map(|y| (area.x..right).map(move |x| (x, y))) {
-        image.put_pixel(x, y, colour);
-    }
-}
-
-/// The colour that most pixels at the edge of `area` have, white if it is empty.
-pub(super) fn colour_around(image: &RgbaImage, area: PixelRect) -> Rgba<u8> {
-    const WHITE: Rgba<u8> = Rgba([255; 4]);
-    let right = (area.x + area.width).min(image.width());
-    let bottom = (area.y + area.height).min(image.height());
+    let (width, height) = image.dimensions();
+    let right = (area.x + area.width).min(width);
+    let bottom = (area.y + area.height).min(height);
     if area.x >= right || area.y >= bottom {
-        return WHITE;
+        return;
     }
     let rows = (area.y..bottom).flat_map(|y| [(area.x, y), (right - 1, y)]);
     let columns = (area.x..right).flat_map(|x| [(x, area.y), (x, bottom - 1)]);
@@ -192,7 +179,12 @@ pub(super) fn colour_around(image: &RgbaImage, area: PixelRect) -> Rgba<u8> {
     let common = counts
         .into_iter()
         .max_by_key(|(colour, count)| (*count, colour.0));
-    common.map_or(WHITE, |(colour, _)| colour)
+    let Some((colour, _)) = common else {
+        return;
+    };
+    for (x, y) in (area.y..bottom).flat_map(|y| (area.x..right).map(move |x| (x, y))) {
+        image.put_pixel(x, y, colour);
+    }
 }
 
 /// From the coordinates of a place to those of the page.

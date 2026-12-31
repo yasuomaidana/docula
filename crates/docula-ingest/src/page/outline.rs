@@ -18,6 +18,9 @@ const SMALL: f32 = 0.4;
 const MIN_HEIGHT_SHARE: f32 = 0.4;
 /// So far apart, in parts of the height of the line, are letters at most, also those of two words.
 const MAX_GAP: f32 = 0.8;
+/// Two parts of a line are no further apart, in a font with wide blanks. They are named one by one. A part that is too short to
+/// be known as text, such as "5%", is named when it stands beside one that is.
+const MAX_BLANK: f32 = 2.5;
 /// Two edges within this part of the height are level. Round letters are a little higher than straight ones.
 const LEVEL: f32 = 0.04;
 /// A letter overlaps the next one if it covers more than this part of the narrower one. An accent or a slanted letter can, but
@@ -251,6 +254,35 @@ impl Row {
     }
 }
 
+/// A row that has ended.
+#[derive(Clone, Copy, Debug)]
+struct Part {
+    bounds: Shape,
+    letters: usize,
+    is_text: bool,
+}
+
+impl Part {
+    /// `None` for a single shape, which can be anything.
+    fn of(row: &Row) -> Option<Self> {
+        let letters = row.letters.len();
+        Some(Self {
+            bounds: row.bounds.filter(|_| letters + row.small > 1)?,
+            letters,
+            is_text: row.is_text(),
+        })
+    }
+
+    /// Whether both can be of one line: they are as high, level, and only a blank apart.
+    fn is_beside(&self, other: &Self) -> bool {
+        let (a, b) = (&self.bounds, &other.bounds);
+        let height = a.height().max(b.height());
+        let gap = (b.left - a.right).max(a.left - b.right);
+        let is_near = |a: f32, b: f32| (a - b).abs() <= SMALL * height;
+        is_near(a.top, b.top) && is_near(a.bottom, b.bottom) && gap <= MAX_BLANK * height
+    }
+}
+
 fn is_letter(shape: &Shape) -> bool {
     HEIGHT.contains(&shape.height())
         && shape.width() <= MAX_WIDTH * shape.height()
@@ -295,6 +327,8 @@ pub(super) struct Outlines {
     is_clip: bool,
     /// Text along the page, and text that runs up or down.
     rows: [Row; 2],
+    /// The row before.
+    last: [Option<Part>; 2],
     pub lines: Vec<OutlinedLine>,
 }
 
@@ -373,9 +407,20 @@ impl Outlines {
 
     fn finish_row(&mut self, index: usize, (width, height): (f32, f32)) {
         let row = std::mem::take(&mut self.rows[index]);
-        let Some(bounds) = row.bounds.filter(|_| row.is_text()) else {
+        let Some(part) = Part::of(&row) else {
             return;
         };
+        let last = self.last[index].replace(part);
+        let last = last.filter(|last| last.is_text != part.is_text && last.is_beside(&part));
+        // A short part in front of a text, or behind it.
+        let short = last.map(|last| if part.is_text { last } else { part });
+        let text = Some(part).filter(|part| part.is_text);
+        for part in short.into_iter().chain(text) {
+            self.name(index, part.bounds, part.letters, (width, height));
+        }
+    }
+
+    fn name(&mut self, index: usize, bounds: Shape, letters: usize, (width, height): (f32, f32)) {
         let bounds = if index == 1 { bounds.turned() } else { bounds };
         let to_page = Matrix::scaling(1.0 / width, 1.0 / height);
         let area = Rect::enclosing(
@@ -383,9 +428,6 @@ impl Outlines {
             (bounds.left, bounds.top),
             (bounds.right, bounds.bottom),
         );
-        self.lines.push(OutlinedLine {
-            area,
-            letters: row.letters.len(),
-        });
+        self.lines.push(OutlinedLine { area, letters });
     }
 }

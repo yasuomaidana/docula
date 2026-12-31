@@ -90,6 +90,23 @@ fn the_place_holds_the_text_and_little_more(amount: String) {
     assert!(more.iter().all(|m| (0.0..0.03).contains(m)), "{more:?}");
 }
 
+/// In a font with wide blanks "75" stands so far from "72.50" that they are two parts.
+#[rstest]
+#[case::behind_it(260.0, 2)]
+#[case::in_front_of_it(170.0, 2)]
+#[case::in_another_column(300.0, 1)]
+fn a_short_part_is_named_beside_a_text(amount: String, #[case] x: f32, #[case] lines: usize) {
+    let part = outlined("75", (x, 400.0), 12.0, "f");
+    let content = if x < 200.0 {
+        part + &amount
+    } else {
+        amount + &part
+    };
+    let (places, _) = route(&content);
+    let named: usize = places.iter().map(|place| place.outlined.len()).sum();
+    assert_eq!(named, lines, "{places:?}");
+}
+
 #[rstest]
 #[case::one_letter(amount("7", 12.0, "f"))]
 #[case::the_same_shape_again(amount("77777", 12.0, "f"))]
