@@ -7,6 +7,7 @@ use super::known::{
     Kind, PdfReader, Resource, Resources, StateEntries, is_see_through, parse, pixels,
 };
 use super::lookup::{Ancestry, number};
+use super::outline::is_painting;
 use super::text::{Run, TextCursor, TextState, join_touching};
 use super::{PageContent, Picture};
 use lopdf::content::Operation;
@@ -69,6 +70,8 @@ pub(super) struct PageReader<'r, 'a> {
     has_damaged_font: bool,
     /// The forms that are being drawn, the innermost last.
     open_forms: Vec<*const Stream>,
+    /// Width and height of the page in points.
+    pub page_size: (f32, f32),
 }
 
 impl<'r, 'a> PageReader<'r, 'a> {
@@ -79,6 +82,7 @@ impl<'r, 'a> PageReader<'r, 'a> {
             is_incomplete: false,
             has_damaged_font: false,
             open_forms: Vec::new(),
+            page_size: (1.0, 1.0),
         }
     }
 
@@ -101,9 +105,12 @@ impl<'r, 'a> PageReader<'r, 'a> {
         }
         let doc = self.known.doc;
         let page = Ancestry::of(doc, page_id);
-        let state = State::new(Matrix::of_page(doc, &page));
+        let matrix = Matrix::of_page(doc, &page);
+        self.page_size = matrix.size_of_page();
+        let state = State::new(matrix);
         let operations = self.page_operations(page_id);
         self.follow(&operations, &mut Resources::new(page.resources(doc)), state);
+        self.content.outlines.finish(self.page_size);
         self.content.runs = join_touching(std::mem::take(&mut self.content.runs));
     }
 
@@ -118,9 +125,10 @@ impl<'r, 'a> PageReader<'r, 'a> {
         (self.is_incomplete, self.has_damaged_font) = (false, false);
         let mut resources = Resources::new(resources.to_vec());
         self.draw_form(form, &mut resources, &State::new(place));
+        self.content.outlines.finish(self.page_size);
         let content = std::mem::take(&mut self.content);
         Drawing {
-            has_picture: content.has_picture(),
+            has_picture: content.has_picture() || content.has_outlined_text(),
             runs: join_touching(content.runs),
             is_complete: !self.is_incomplete && !self.has_damaged_font,
         }
@@ -209,14 +217,21 @@ impl<'r, 'a> PageReader<'r, 'a> {
                     self.content.runs.append(&mut cursor.runs);
                     self.draw(operator, operands, resources, &state);
                 }
-                "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" | "S" | "s" | "sh" => {
-                    self.content.has_shapes = true;
+                _ => {
+                    self.follow_path(operator, operands, &state);
+                    state.text.set(operator, operands);
                 }
-                _ => state.text.set(operator, operands),
             }
         }
         cursor.finish_run();
         self.content.runs.append(&mut cursor.runs);
+    }
+
+    fn follow_path(&mut self, operator: &str, operands: &[Object], state: &State) {
+        self.content.has_shapes |= operator == "sh" || is_painting(operator);
+        let is_visible = state.text.opacity >= MIN_OPACITY && !state.text.is_in_hidden_layer;
+        let outlines = &mut self.content.outlines;
+        outlines.trace(operator, operands, state.matrix, self.page_size, is_visible);
     }
 
     fn select_font(

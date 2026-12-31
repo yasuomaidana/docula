@@ -6,6 +6,9 @@ mod batch;
 mod common;
 mod every_path;
 mod form_fields;
+mod outlined;
+#[path = "../../crates/docula-ingest/tests/common/outlines.rs"]
+mod outlines;
 #[path = "../common/pdf.rs"]
 mod pdf;
 #[path = "../../crates/docula-ingest/tests/common/pdf_fixture.rs"]

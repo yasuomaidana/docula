@@ -70,6 +70,7 @@ impl<'a> PageReader<'_, 'a> {
         let Some(place) = place.filter(|_| self.can_do(super::ANNOTATION_COST)) else {
             return Some(Drawing::unread());
         };
+        self.page_size = shared.page.size_of_page();
         let mut drawing = self.draw_alone(stream, place.then(shared.page), &shared.resources);
         // The rectangle cuts off what lies beside it.
         drawing

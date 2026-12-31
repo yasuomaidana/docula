@@ -8,6 +8,9 @@ pub struct PicturePlace {
     pub bbox: BoundingBox,
     /// The share of the page that the pictures cover, from 0.0 to 1.0. It can be much less than the area of `bbox`.
     pub share: f32,
+    /// The lines of letters that are drawn there as shapes, with or without a picture. They are text for certain, or look
+    /// so much like it that somebody has to look. A gap between columns ends a line.
+    pub outlined: Vec<BoundingBox>,
     /// Where text of the text layer is written on the pictures or beside them within `bbox`. Paint it over before the
     /// place is read by OCR, or it is read twice.
     pub text_on_it: Vec<BoundingBox>,

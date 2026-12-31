@@ -1,5 +1,7 @@
 //! Reads the pictures beside the digital text of a page, such as a receipt pasted into a report.
 
+mod outlined;
+
 use super::reading::usable_spans;
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::{BoundingBox, PixelRect, SpatialSpan};
@@ -9,6 +11,7 @@ use docula_preprocess::{
     PageRasterBuffer, PrintLine, is_one_colour, lines_of_print, rgba_to_grayscale,
 };
 use image::{GrayImage, Rgba, RgbaImage};
+use outlined::unread_lines;
 use std::collections::HashMap;
 
 /// Whether a picture without visible lines of text can be more than a logo, a signature or a banner: it covers this share
@@ -37,7 +40,7 @@ const MAX_LAYERS: u64 = 16;
 /// What was read of the pictures of a page.
 pub(super) struct PictureText {
     pub spans: Vec<SpatialSpan>,
-    /// Those that may hold text and could not be read.
+    /// Those that may hold text and could not be read, and the lines drawn as shapes that OCR left out.
     pub unread: Vec<PicturePlace>,
 }
 
@@ -64,6 +67,10 @@ impl DoculaPipeline {
                 text.unread.push(place);
                 continue;
             }
+            if !place.outlined.is_empty() {
+                self.read_outlined(page, place, &view, &mut text)?;
+                continue;
+            }
             let is_decoration = is_decoration(&gray, page.dpi, &place);
             match self.ocr_engine.extract_spans(&view) {
                 Ok(spans) => {
@@ -86,6 +93,26 @@ impl DoculaPipeline {
             }
         }
         Ok(text)
+    }
+
+    /// Reads a place with text that is drawn as shapes. All that is read there counts.
+    fn read_outlined(
+        &self,
+        page: &PageRasterBuffer,
+        place: PicturePlace,
+        view: &RgbaImage,
+        text: &mut PictureText,
+    ) -> Result<(), DoculaPipelineError> {
+        let spans = match self.ocr_engine.extract_spans(view) {
+            Ok(spans) => usable_spans(spans),
+            Err(OcrError::NotConfigured) => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let spans = spans.into_iter().map(|span| on_page(span, &place.bbox));
+        let spans: Vec<_> = spans.collect();
+        text.unread.extend(unread_lines(page, &place, &spans));
+        text.spans.extend(spans);
+        Ok(())
     }
 
     /// Whether text in a logo or a signature counts. Letters in a special font are read with doubt on every letter of a

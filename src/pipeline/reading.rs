@@ -31,6 +31,8 @@ pub(super) struct Unread {
     undrawn: Vec<String>,
     /// Names the pictures beside digital text that were not read.
     pictures: Vec<String>,
+    /// Names the places where letters are drawn as shapes and were not read.
+    outlined: Vec<String>,
 }
 
 impl Unread {
@@ -56,16 +58,22 @@ impl Unread {
     /// Adds the pictures that were not read of a page.
     fn add_pictures(&mut self, page_index: usize, pictures: &[PicturePlace]) {
         let per_cent = |share: f32| (share * 100.0).round();
-        self.pictures.extend(pictures.iter().map(|picture| {
+        for picture in pictures {
             let corner = picture.bbox.top_left;
-            format!(
-                "on page {}, {} % from the left and {} % from the top, {} % of the page",
+            let place = format!(
+                "on page {}, {} % from the left and {} % from the top",
                 page_index + 1,
                 per_cent(corner.x),
                 per_cent(corner.y),
-                per_cent(picture.share),
-            )
-        }));
+            );
+            if !picture.outlined.is_empty() {
+                self.outlined.push(place);
+            } else {
+                let share = per_cent(picture.share);
+                self.pictures
+                    .push(format!("{place}, {share} % of the page"));
+            }
+        }
     }
 
     /// Adds what is unread of another document, called `document`.
@@ -74,10 +82,12 @@ impl Unread {
         self.pages.extend(other.pages.into_iter().map(named));
         self.undrawn.extend(other.undrawn.into_iter().map(named));
         self.pictures.extend(other.pictures.into_iter().map(named));
+        self.outlined.extend(other.outlined.into_iter().map(named));
     }
 
     fn is_empty(&self) -> bool {
-        self.pages.is_empty() && self.undrawn.is_empty() && self.pictures.is_empty()
+        let names = [&self.pages, &self.undrawn, &self.pictures, &self.outlined];
+        names.into_iter().all(Vec::is_empty)
     }
 
     /// Never quotes the text: it may be a secret.
@@ -92,13 +102,15 @@ impl Unread {
         };
         let pages = counted(&self.pages, "page");
         let pictures = counted(&self.pictures, "picture");
+        let outlined = counted(&self.outlined, "outlined text");
         let undrawn = (!self.undrawn.is_empty()).then(|| {
             format!(
                 "Values of form fields or notes are not in the picture that was read: {}",
                 self.undrawn.join(", ")
             )
         });
-        pages.into_iter().chain(undrawn).chain(pictures)
+        let beside_text = pictures.into_iter().chain(outlined);
+        pages.into_iter().chain(undrawn).chain(beside_text)
     }
 }
 

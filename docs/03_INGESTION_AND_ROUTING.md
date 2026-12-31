@@ -150,6 +150,37 @@ The lines of print are found without reading them (`docula_preprocess::lines_of_
 with `oxipix`, and each connected part that is at least three times as long as high is one line. Upright edges of more than
 0.25 inches are taken out first: the edge of dark paper or the rule of a table would join all lines into one block.
 
+#### Text drawn as outlines
+
+Some programs write letters as paths instead of characters (DOCULA-89), so an amount can stand on a digital page and be in no text layer.
+`docula-ingest` follows the paths of the page (`page/outline.rs`). Shapes that stand beside each other like the letters of a line are named in
+`PicturePlace::outlined`, and the place is read by OCR like a picture:
+
+- A line has at least two letters and three shapes with its dots, 2.5 to 150 points high, on one base line, some of them equally high, and not all with
+  the same number of lines and curves. It can run along the page or up and down, and be filled, stroked, a clipping path, or in a form.
+- A part that is too short for that, such as "5%", is named when it stands beside a line.
+- Shapes with digital text in them, such as the boxes of a flow chart, are no letters. Outlined text with invisible text on it makes the page a
+  searchable scan (`is_searchable_scan`), which goes to review.
+- All text read there counts, also in a logo. The file says how long each line is, so a line of which OCR reads less than 0.85 goes to review:
+  `1 outlined text was not read: on page 1, 17 % from the left and 51 % from the top`. So it does without an OCR engine.
+
+Measured on 750 generated pages in 20 fonts that were not looked at while the rules were made, with the native engine:
+
+| Drawn as paths beside digital text | Pages | Named | Go to review |
+|---|---|---|---|
+| Words, amounts, paragraphs, tables, turned and white text, names as logos | 210 | 209 | 32 |
+| Signatures | 60 | 11 | 11 |
+| Rows of icons | 60 | 11 | 9 |
+| Charts | 60 | 1 | 1 |
+| Tables, forms, bar codes and QR codes, symbols, flow charts, maps, plans, stars, ornaments | 360 | 0 | 0 |
+
+Of the 210 pages, 2 lost text without a reason: "No. 7" was not named, and the amount of one of five rows in Didot was missing.
+
+**Known limits:** not named are one or two letters alone ("75"), equal digits alone ("888"), words of upright and level strokes only ("FILE"), text at an angle, and
+handwritten or rough fonts, whose letters differ in height or have hundreds of corners: in another set with two such fonts, 14 of
+the 210 pages had missing or garbled text without a reason. The check of the length does not see a wrong character. A logo with an outlined name sends a letter to
+review when there is no OCR engine.
+
 ### 3.3 Reading the text layer
 
 `docula-ingest` reads the text layer itself (`crates/docula-ingest/src/page/`), on top of the object model of `lopdf`, with the
