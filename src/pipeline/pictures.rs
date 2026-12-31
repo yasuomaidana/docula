@@ -66,12 +66,20 @@ impl DoculaPipeline {
             }
             let is_decoration = is_decoration(&gray, page.dpi, &place);
             match self.ocr_engine.extract_spans(&view) {
-                Ok(spans) => text.spans.extend(
-                    usable_spans(spans)
-                        .into_iter()
-                        .filter(|span| !is_decoration || self.is_worth_a_look(span))
-                        .map(|span| on_page(span, &place.bbox)),
-                ),
+                Ok(spans) => {
+                    let spans = usable_spans(spans);
+                    // It is no logo, so the engine may have missed its text.
+                    if spans.is_empty() && !is_decoration {
+                        text.unread.push(place);
+                        continue;
+                    }
+                    text.spans.extend(
+                        spans
+                            .into_iter()
+                            .filter(|span| !is_decoration || self.is_worth_a_look(span))
+                            .map(|span| on_page(span, &place.bbox)),
+                    );
+                }
                 Err(OcrError::NotConfigured) if is_decoration => {}
                 Err(OcrError::NotConfigured) => text.unread.push(place),
                 Err(error) => return Err(error.into()),

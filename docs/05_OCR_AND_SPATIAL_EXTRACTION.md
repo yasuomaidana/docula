@@ -105,6 +105,10 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 1. **Detection.** The page is scaled so that its short side has at least 736 and its long side at most 2560 pixels
    (`with_max_detection_side`). The network gives a text probability per pixel; connected regions become rotated
    rectangles (`Quad`), widened to the full glyph height.
+   A small picture is enlarged by no more than 1.5 times, because the network does not see letters that are too large (DOCULA-88):
+   a strip with "Amount due: EUR 512.86" grew more than five times and gave no text at all. Images whose short side has 491 pixels
+   or more are scaled as before. Of 600 drawn lines in 160 small pictures (letters of 10 to 40 pixels, one to eight lines), 516 are
+   read right and with confidence, 328 before.
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
    read. Regions much taller than wide are also tried as a line on its side, running up or down.
    The network reads "$3" with a raised "50" as "$350", with a confidence of 1.00. So the heights of neighbouring digits are
@@ -120,18 +124,18 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 
 ### 3.2 Accuracy
 
-Measured on 2026-12-27 on an Apple computer with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
+Measured on 2026-12-30 on an Apple computer with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
 worse than the limits set there, which allow two or three more wrong characters. The transcripts are in
 `tests/fixtures/ocr`. Rows a person cannot read have no error rate; the last column counts the characters the engine
 reported on them, which nobody can check.
 
 | Fixture | CER | Key fields | Characters on unreadable rows |
 |---|---|---|---|
-| `receipt.png`, photograph, German | 0.25 % | 14/15 | 0 |
+| `receipt.png`, photograph, German | 0.00 % | 15/15 | 0 |
 | `receipt-v2.png`, crumpled and tilted, English | 1.69 % | 16/16 | 0 |
 | `receipt-v3.png`, badly damaged, Dutch | 20.50 % | 11/22 | 26 |
 | `invoice_example.png`, digital, English | 0.20 % | 22/22 | 9 |
-| `application.png`, form filled in by hand, English | 7.27 % | 13/20 | 0 |
+| `application.png`, form filled in by hand, English | 6.52 % | 14/20 | 0 |
 | `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 | 0 |
 
 `receipt`, `invoice_example` and `recibo-sintetico` turned either way: at most 1.24 % at 8 and 20 degrees, and 2.48 % at 30
@@ -148,6 +152,8 @@ At a confidence of 0.85, on the first five pictures:
 
 Known limits:
 
+- Lines of small pictures can be missed without a mark. Of the 154 drawn pictures with a short side below 491 pixels, 14 had a line that
+  was missing or wrong and nothing with a low confidence, 103 before the enlargement was limited.
 - The alphabet has `¿`, `ñ` and accented vowels but no `¡`, which is read as `i`; the confidence does not show it.
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.

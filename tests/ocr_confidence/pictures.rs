@@ -115,7 +115,7 @@ const NOT_READ: &str =
 #[case::photo_without_lines(RECEIPT, print(1), &[NOT_READ])]
 #[case::logo(LOGO, print(1), &[])]
 #[case::receipt_in_the_head("q 100 0 0 120 460 690 cm /X Do Q", print(8), &["1 picture was not read: on page 1, 77 % from the left and 4 % from the top, 2 % of the page"])]
-#[case::long_line(LINE, long_line(), &["1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page"])]
+#[case::long_line(LINE, long_line(), &[LINE_NOT_READ])]
 #[case::long_line_in_the_letterhead(LETTERHEAD, long_line(), &[])]
 #[tokio::test]
 async fn without_an_engine_a_picture_is_reported_unless_it_is_a_decoration(
@@ -128,6 +128,24 @@ async fn without_an_engine_a_picture_is_reported_unless_it_is_a_decoration(
         .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(ANSWER)))
         .build();
     let result = pipeline.process::<Doc>(&source).await.expect("extraction");
+    assert_eq!(result.triage_reasons, expected);
+}
+
+const LINE_NOT_READ: &str =
+    "1 picture was not read: on page 1, 17 % from the left and 57 % from the top, 4 % of the page";
+
+/// An amount that the engine does not see must not be lost without a word.
+#[rstest]
+#[case::receipt(RECEIPT, print(8), &[NOT_READ])]
+#[case::long_line(LINE, long_line(), &[LINE_NOT_READ])]
+#[case::logo(LOGO, print(1), &[])]
+#[tokio::test]
+async fn a_picture_in_which_ocr_finds_nothing_is_reported_unless_it_is_a_decoration(
+    #[case] place: &str,
+    #[case] picture: String,
+    #[case] expected: &[&str],
+) {
+    let (_, result) = extract(&letter(place, &picture), MockOcrEngine::new()).await;
     assert_eq!(result.triage_reasons, expected);
 }
 
