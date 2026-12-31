@@ -43,7 +43,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`diesel-cte-ext`** | `^0.3` | **Recursive Common Table Expressions for Diesel.** Manages recursive correction lineage trees, revision branches, and parent-child triad DAGs. | **100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`)** |
+| **`diesel-cte-ext`** | `0.4.0-beta1` | **Recursive Common Table Expressions for Diesel.** Manages recursive correction lineage trees, revision branches, and parent-child triad DAGs. | **100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`)** |
 | `docula-core` | Workspace | `SpatialLayoutMap`, `ValidationError`, and domain validation traits. | 100% Pure Rust |
 | `docula-exemplar` | Workspace | Exemplar metadata schemas and layout fingerprint integration. | 100% Pure Rust |
 | `serde` & `serde_json` | `^1.0` | Serialization of correction triads and RFC 6902 JSON patch diffs. | 100% Pure Rust |

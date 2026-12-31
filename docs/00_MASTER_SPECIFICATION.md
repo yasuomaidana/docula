@@ -83,7 +83,7 @@ flowchart TD
 
 | Component / Crate | Upstream Repository | Architectural Role in `docula` | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`oxipix`** | [`oxipix`](https://github.com/yasuomaidana/oxipix) (git, after 0.2.1) | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
+| **`oxipix`** | [`oxipix`](https://github.com/yasuomaidana/oxipix) (0.3.0, crates.io) | Current image preprocessing backend (deskew, binarization, lens correction, stitching, region cropping). | 100% Pure Rust |
 | **`candle`** | [`huggingface/candle`](https://github.com/huggingface/candle) | Pure-Rust Hugging Face tensor and LLM inference engine. | 100% Pure Rust |
 | **`tract`** | [`sonos/tract`](https://github.com/sonos/tract) | Pure-Rust neural runtime engine. | 100% Pure Rust |
 | **`embedag_rag`** | [`embedag`](https://github.com/yasuomaidana/embedag) | Pure-Rust verified retrieval engine. | 100% Pure Rust |

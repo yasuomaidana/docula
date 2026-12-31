@@ -10,7 +10,7 @@ You are the owner of docula's image processing. docula decides *which* operation
 
 ## The Rule
 
-1. **Use oxipix.** Look in `oxipix::imgproc`, `oxipix::mosaic` and `oxipix::vectorize` at the commit pinned in the root `Cargo.toml`.
+1. **Use oxipix.** Look in `oxipix::imgproc`, `oxipix::mosaic` and `oxipix::vectorize` at the version set in the root `Cargo.toml`.
 2. **Compose before you ask.** Several kernels are a short chain of others: an inverted mask is `convert_scale(&mask, -1.0, 255.0)`, "ink but not transparent" is a saturating `add_weighted` with the weights `(1, -1, 0)`.
 3. **If it is missing**, search the open and closed issues of oxipix, open one there when there is none, and implement it there (its CONTRIBUTING.md and OpenCV goldens apply). The docula ticket waits for it and is marked as blocked.
 4. **Never write a local substitute**: no loop over pixels "for now", no `image::imageops` processing call, no `imageproc`, `opencv` or another crate instead.

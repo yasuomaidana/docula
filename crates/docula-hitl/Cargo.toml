@@ -2,6 +2,7 @@
 name = "docula-hitl"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Human-in-the-loop triage gates, correction triads, and active learning flywheel for docula"
@@ -9,6 +10,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["document", "review", "ocr", "active-learning"]
 categories = ["text-processing"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-exemplar = { workspace = true }
@@ -21,7 +25,7 @@ uuid = { version = "1.10", features = ["v7", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.11"
 diesel = { version = "2.4", features = ["sqlite", "postgres", "returning_clauses_for_sqlite_3_35"] }
-diesel-cte-ext = { version = "0.3.0", features = ["sqlite", "postgres"] }
+diesel-cte-ext = { version = "0.4.0-beta1", features = ["sqlite", "postgres"] }
 
 [dev-dependencies]
 rstest = "0.28.0"

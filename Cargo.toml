@@ -19,38 +19,41 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-beta.1"
 edition = "2024"
+# The highest that any dependency asks for with all features on (`rten`).
+rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/yasuomaidana/docula"
 
 [workspace.dependencies]
-# crates.io needs a version beside each path; keep it equal to `workspace.package.version`.
-docula = { path = ".", version = "0.1.0" }
-docula-compliance = { path = "crates/docula-compliance", version = "0.1.0" }
-docula-composer = { path = "crates/docula-composer", version = "0.1.0" }
-docula-core = { path = "crates/docula-core", version = "0.1.0" }
-docula-domains = { path = "crates/docula-domains", version = "0.1.0" }
-docula-exemplar = { path = "crates/docula-exemplar", version = "0.1.0" }
-docula-hitl = { path = "crates/docula-hitl", version = "0.1.0" }
-docula-ingest = { path = "crates/docula-ingest", version = "0.1.0" }
-docula-llm = { path = "crates/docula-llm", version = "0.1.0" }
-docula-ocr = { path = "crates/docula-ocr", version = "0.1.0" }
-docula-preprocess = { path = "crates/docula-preprocess", version = "0.1.0" }
-docula-rag = { path = "crates/docula-rag", version = "0.1.0" }
-docula-schema = { path = "crates/docula-schema", version = "0.1.0" }
-docula-vision-codes = { path = "crates/docula-vision-codes", version = "0.1.0" }
+# crates.io needs a version beside each path; keep it equal to `workspace.package.version`. `=` because one beta may
+# not work with the parts of the next.
+docula = { path = ".", version = "=0.1.0-beta.1" }
+docula-compliance = { path = "crates/docula-compliance", version = "=0.1.0-beta.1" }
+docula-composer = { path = "crates/docula-composer", version = "=0.1.0-beta.1" }
+docula-core = { path = "crates/docula-core", version = "=0.1.0-beta.1" }
+docula-domains = { path = "crates/docula-domains", version = "=0.1.0-beta.1" }
+docula-exemplar = { path = "crates/docula-exemplar", version = "=0.1.0-beta.1" }
+docula-hitl = { path = "crates/docula-hitl", version = "=0.1.0-beta.1" }
+docula-ingest = { path = "crates/docula-ingest", version = "=0.1.0-beta.1" }
+docula-llm = { path = "crates/docula-llm", version = "=0.1.0-beta.1" }
+docula-ocr = { path = "crates/docula-ocr", version = "=0.1.0-beta.1" }
+docula-preprocess = { path = "crates/docula-preprocess", version = "=0.1.0-beta.1" }
+docula-rag = { path = "crates/docula-rag", version = "=0.1.0-beta.1" }
+docula-schema = { path = "crates/docula-schema", version = "=0.1.0-beta.1" }
+docula-vision-codes = { path = "crates/docula-vision-codes", version = "=0.1.0-beta.1" }
 
 testcontainers = "0.27"
 testcontainers-modules = "0.15"
-# The main branch of oxipix after v0.2.1. It gives way to the version on crates.io when oxipix 0.3.0 is out. Crates pick
-# their own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
-oxipix = { git = "https://github.com/yasuomaidana/oxipix", rev = "a150fdd044d99551d049e8dfabfc9cae72423a2e", default-features = false }
+# Crates pick their own features. `fft` brings prebuilt Windows libraries, so docula-ocr must not enable it.
+oxipix = { version = "0.3.0", default-features = false }
 
 [package]
 name = "docula"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Document reading toolkit: PDF and office files, optional native OCR, receipt parsing, and schema-checked extraction through an LLM backend you supply"
 readme = "README.md"
@@ -58,6 +61,9 @@ repository.workspace = true
 keywords = ["ocr", "document", "invoice", "receipt", "pdf"]
 categories = ["multimedia::images", "text-processing"]
 include = ["/src/**/*.rs", "/examples/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-core = { workspace = true }
@@ -106,12 +112,6 @@ chrono = { version = "0.4", features = ["serde"] }
 [[bench]]
 name = "docula_benchmarks"
 harness = false
-
-# Temporary: diesel-cte-ext 0.3.0 pins diesel-async ^0.9 (so Diesel 2.3) through its sqlite and postgres
-# features. This branch drops those entries (leynos/diesel-cte-ext#227). Remove the patch and depend on the
-# released version once that lands in a release.
-[patch.crates-io]
-diesel-cte-ext = { git = "https://github.com/yasuomaidana/diesel-cte-ext", branch = "sync-features-without-diesel-async" }
 
 # The image kernels run over millions of pixels; without optimisation the tests on whole pages take minutes.
 [profile.dev.package.oxipix-imgproc]

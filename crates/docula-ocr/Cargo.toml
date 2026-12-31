@@ -2,6 +2,7 @@
 name = "docula-ocr"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "OCR engine trait, native Rust PP-OCRv6 text detection and recognition, and spatial layout clustering for docula"
@@ -11,6 +12,9 @@ keywords = ["ocr", "text-recognition", "document", "layout"]
 categories = ["computer-vision", "multimedia::images", "text-processing"]
 # The tests read fixtures of the repository, which a package does not have.
 exclude = ["/tests"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["ocr-latin", "region-detector"]

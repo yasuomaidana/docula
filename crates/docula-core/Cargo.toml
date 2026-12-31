@@ -2,6 +2,7 @@
 name = "docula-core"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Core primitives, geometry, and abstractions for the docula document intelligence engine"
@@ -11,6 +12,9 @@ keywords = ["document", "ocr", "layout", "geometry"]
 categories = ["data-structures", "text-processing"]
 # The tests read fixtures of the repository, which a package does not have.
 exclude = ["/tests"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }

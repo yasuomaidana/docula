@@ -16,7 +16,8 @@ the spans a test gives it.
 ## Use
 
 ```sh
-docula ocr-models download   # once, 31 MB, pinned SHA-256
+cargo install docula-cli --version 0.1.0-beta.1 --locked   # needs libpq and SQLite
+docula ocr-models download                                 # once, 31 MB, pinned SHA-256
 ```
 
 ```rust,ignore

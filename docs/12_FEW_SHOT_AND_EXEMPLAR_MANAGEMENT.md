@@ -45,7 +45,7 @@ flowchart TD
 
 | Crate | Version Target | Purpose | Zero-FFI Guarantee |
 |:---|:---|:---|:---|
-| **`diesel-cte-ext`** | `^0.3` | **Recursive Common Table Expressions for Diesel.** Manages template inheritance trees, parent-child template lineages, and ancestor metadata resolution. | **100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`)** |
+| **`diesel-cte-ext`** | `0.4.0-beta1` | **Recursive Common Table Expressions for Diesel.** Manages template inheritance trees, parent-child template lineages, and ancestor metadata resolution. | **100% Pure Rust (`PostgreSQL`, `SQLite`, `diesel_async`)** |
 | `docula-core` | Workspace | `SpatialLayoutMap`, `BoundingBox`, and core document primitives. | 100% Pure Rust |
 | `docula-ocr` | Workspace | Step 1 OCR layout extraction for exemplar image inputs. | 100% Pure Rust |
 | `serde` & `serde_json` | `^1.0` | Serialization/deserialization of expected ground-truth JSON payloads. | 100% Pure Rust |

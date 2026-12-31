@@ -15,7 +15,7 @@ feature turns on. Turn it on for your tests only:
 
 ```toml
 [dev-dependencies]
-docula-llm = { version = "0.1", features = ["mock"] }
+docula-llm = { version = "0.1.0-beta.1", features = ["mock"] }
 ```
 
 ## Key types

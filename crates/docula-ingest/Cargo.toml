@@ -2,6 +2,7 @@
 name = "docula-ingest"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "PDF hierarchy inspection, font ToUnicode validation, and intelligent document routing heuristics"
@@ -9,6 +10,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["pdf", "document", "text-extraction", "routing"]
 categories = ["text-processing", "parser-implementations"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-core = { workspace = true }
