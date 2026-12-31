@@ -2,6 +2,7 @@
 name = "docula-vision-codes"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Pure-Rust optical code detection, 1D/2D barcode mapping, and financial QR parsing for docula"

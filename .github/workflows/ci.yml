@@ -340,6 +340,37 @@ jobs:
         run: cargo audit
         if: steps.scope.outputs.code == 'true'
 
+  publish-dry-run:
+    name: Publish Dry Run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Scope (documentation-only changes skip the heavy steps)
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: sh scripts/ci-scope.sh
+
+      - name: Install native database libraries
+        uses: ./.github/actions/native-db-libs
+        if: steps.scope.outputs.code == 'true'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        if: steps.scope.outputs.code == 'true'
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.code == 'true'
+
+      # Packs every crate and builds it from its package, as crates.io would get it. Uploads nothing.
+      - name: Pack and build all crates
+        run: cargo publish --workspace --dry-run --locked
+        if: steps.scope.outputs.code == 'true'
+
   semver-check:
     name: SemVer & API Compatibility Check
     runs-on: ubuntu-latest

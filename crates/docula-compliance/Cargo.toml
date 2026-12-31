@@ -2,6 +2,7 @@
 name = "docula-compliance"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Compliance action tags, spatial blackout, and PII sanitization for docula"

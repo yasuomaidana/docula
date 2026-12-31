@@ -4,7 +4,7 @@ Sovereign document intelligence in Rust: turn PDFs, scans, photos and office fil
 
 You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has the model you supply fill in only what that schema allows; `docula` has no model backend of its own yet. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
 
-Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
+Version 0.1.0-beta.1, a beta: the API can still change, and there are [known limits](#known-limits-of-this-beta). It needs Rust 1.94 or newer. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
 ## How it works
 
@@ -58,7 +58,7 @@ The full design is in [docs/00_MASTER_SPECIFICATION.md](docs/00_MASTER_SPECIFICA
 
 ```toml
 [dependencies]
-docula = { git = "https://github.com/yasuomaidana/docula" }
+docula = "0.1.0-beta.1"
 schemars = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
@@ -144,6 +144,13 @@ Every setting has an in-memory default. Override them with a TOML file, a string
 | Whole-repo clone and `rstest` gate cleanup | **Planned** | Pre-existing debt, tracked separately |
 
 The `oxirag`, `oxillama` and `oxibonsai` dependencies were removed after their 2026-11 relicense to BUSL-1.1 (DOCULA-46); see the [CHANGELOG](CHANGELOG.md).
+
+## Known limits of this beta
+
+These cases can lose or mix text without a warning. Have a person check the result where they matter:
+
+- **PDF pages with digital text:** text inside a picture on such a page, and text drawn as shapes instead of letters, is not read, and the result does not say so.
+- **Several photos of one document:** except for `StitchMode::PlanarHomography`, the stitch modes join pictures even when they do not belong together.
 
 ## Documentation
 

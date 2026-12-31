@@ -2,6 +2,7 @@
 name = "docula-composer"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Multi-shot document reconstruction and single-shot multi-document instance segmentation for docula"

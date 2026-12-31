@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-31
+
+The first version on crates.io. The README lists its known limits.
+
 ### Added
 - Native OCR (DOC-1202): `NativeOcrEngine` behind the feature `native-ocr` reads real text, boxes and confidences with the PP-OCRv6 small models on `rten`. `docula-ocr --no-default-features --features native-ocr` has no C or C++ in its dependency tree (`scripts/check-ocr-native-rust.sh`, run in CI); with other features, and in `docula` and `docula-cli`, there is some, see `docs/05` section 2. `ModelStore` and `docula ocr-models download|verify` fetch the models (31 MB, Apache-2.0, by PaddlePaddle) once with pinned SHA-256; nothing is downloaded otherwise. `docula extract` uses the engine for scanned pages. `docula extract` and `docula ocr-models` take `--config <FILE>` and honour its `[ocr] model_dir`. New: `OcrError::{ModelCorrupt, ModelDownload, NotConfigured}`, `UnconfiguredOcrEngine`. Accuracy and limits are in `docs/05`.
 - `docula_domains::parse_receipt` (DOC-1207, feature `line-items`): items, subtotal, taxes, total, folio and date from OCR spans by fixed rules, with fixed-point amounts (`fair-split`). Rows it does not understand are returned with a reason, and `reconcile` checks the sums to the cent. A row is left unparsed when a part of its amount, its quantity or its name may be missing, and outside the items every row with a number that is not recognised as something else (a date, a phone, a receipt number, an address and the like) is reported; a label such as "Mesa" explains its number only at the start of the row or behind something recognised; names printed above their price line are joined when quantity x unit price proves it. On curled paper a name can still be paired with a neighbouring price although the sums balance (`docs/05`, section 3.3).
@@ -37,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cleared every `cargo audit` advisory: `zip` 8.6 is gone (`candle-core` 0.11.1 and `office_oxide` 0.1.17 use `zip` 9), `docula-ingest` reads office files with `zip` 9, `rustls`, `tokio` and related crates are on patched releases, and Diesel is 2.4 so `libsqlite3-sys` resolves to a fixed release. The repository no longer carries an advisory ignore list.
 
 ### Changed
+- All crates have the version 0.1.0-beta.1 and state the oldest Rust version they build with, 1.94 (DOCULA-97).
+- `oxipix` is the version 0.3.0 from crates.io instead of a git commit (DOCULA-97).
+- `docula-hitl` uses `diesel-cte-ext` 0.4.0-beta1 from crates.io instead of a patched git branch (DOCULA-97). It has the same change: `sqlite` and `postgres` no longer turn on `diesel-async`.
+- CI packs every crate and builds it from its package (`cargo publish --workspace --dry-run`, DOCULA-97).
 - Breaking (DOCULA-81): `FinancialQrPayload` is `#[non_exhaustive]` and has no variant `Raw`, which nothing ever created. `parse_financial_payload` returns `Option<Result<FinancialQrPayload, RefusedPaymentCode>>`, and `OpticalCodeResult` has the new field `refused_payment`. `financial_payload` is `Some` only for a code that was read.
 - `oxipix` is pinned to the newest commit of its main branch (`a150fdd`, DOCULA-86). `StitchMode::PlanarHomography` now joins photos of 2 to 5 megapixels with uneven light and noise, as messenger apps send them. Behaviour change: photos that do not fit together are refused with `ComposerError::AlignmentFailed` (limits in `docs/10`); they used to be put below one another as strips.
 - Breaking (DOCULA-80): `SepaEpcPayload::{bic, currency}` and `MexicanSatCfdiPayload::fe` are `Option<String>`. The three `apply_*` adapters of `docula_invoice!` return the contradictions between document and code as `Vec<ValidationError>`; send the document to a review when there are any.

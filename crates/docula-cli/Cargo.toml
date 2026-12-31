@@ -2,6 +2,7 @@
 name = "docula-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Terminal command-line utility for the docula document intelligence engine"

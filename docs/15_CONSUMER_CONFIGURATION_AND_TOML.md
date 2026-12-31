@@ -2,7 +2,7 @@
 
 ## 1. Overview & Purpose
 
-When `docula` is distributed and consumed as an external Rust crate (`docula = "0.1.0"`) by downstream enterprise applications, it cannot assume control over the host application's working directory or environment.
+When `docula` is distributed and consumed as an external Rust crate (`docula = "0.1.0-beta.1"`) by downstream enterprise applications, it cannot assume control over the host application's working directory or environment.
 
 ### The Library Consumption Anti-Pattern
 - **Static File Reliance**: Expecting a file `./Docula.toml` to exist in the current working directory fails when the host application runs from arbitrary directories (e.g. Docker containers, `/usr/local/bin`, cloud functions, microservices).

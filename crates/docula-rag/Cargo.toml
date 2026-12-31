@@ -2,6 +2,7 @@
 name = "docula-rag"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Layout-aware table chunking, in-memory vector store, and hybrid BM25 retrieval for docula"

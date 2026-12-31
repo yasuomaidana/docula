@@ -2,6 +2,7 @@
 name = "docula-domains"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Standard domain vertical schemas, DocuValidate rules, extensible macros, and optical code adapters for docula"

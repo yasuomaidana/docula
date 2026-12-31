@@ -2,6 +2,7 @@
 name = "docula-preprocess"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Pure-Rust document rasterization, computer vision filters, and preprocessing for docula"

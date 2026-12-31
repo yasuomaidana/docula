@@ -2,6 +2,7 @@
 name = "docula-ocr"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "OCR engine trait, native Rust PP-OCRv6 text detection and recognition, and spatial layout clustering for docula"
