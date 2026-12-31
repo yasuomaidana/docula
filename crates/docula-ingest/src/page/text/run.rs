@@ -1,10 +1,12 @@
 //! A run is a piece of text in one line without a jump.
 
 use super::super::geometry::Rect;
-use super::spacing::{End, Joint, Spacing, Start};
+use super::spacing::{BASELINE, End, Joint, Spacing, Start, made_gap};
+use super::torn::may_go_on;
 
 const UNREAD: &str = "\u{FFFD}";
-/// Runs whose baselines are at most this far apart, in parts of the page, are looked at as one line.
+/// Runs whose baselines are at most this far apart, in parts of the page, are looked at as one line. With larger
+/// characters it is as far as the characters of a word may differ in height.
 const LINE_STEP: f32 = 0.0005;
 
 /// Text in one line without a jump.
@@ -23,6 +25,8 @@ pub(crate) struct Run {
     pub unread: usize,
     /// Two digits are placed so that they can be of one number or of two.
     pub is_doubtful: bool,
+    /// Where a blank between digits stands in `text` for a gap on the page, and how wide the gap is.
+    pub(super) made_blanks: Vec<(usize, f32)>,
     /// The first character, and the last one. A run without them stands for text that was not read.
     pub(super) ends: Option<(Start, End)>,
 }
@@ -37,6 +41,7 @@ impl Run {
             characters: 0,
             unread: 0,
             is_doubtful: false,
+            made_blanks: Vec::new(),
             ends: None,
         }
     }
@@ -96,6 +101,34 @@ impl Run {
         self.ends.map(|(start, _)| start.place.origin())
     }
 
+    /// How far the baseline of `next` may be from the one of this run in a line.
+    fn line_step(&self, next: &Self) -> f32 {
+        let height = |run: &Self| {
+            run.ends
+                .map_or(0.0, |(start, _)| start.place.height_of_point())
+        };
+        LINE_STEP.max(BASELINE * height(self).min(height(next)))
+    }
+
+    /// Whether a number that is broken by a gap within this run may be one.
+    fn has_torn_number(&self) -> bool {
+        self.made_blanks.iter().any(|(place, gap)| {
+            let (before, after) = self.text.split_at(*place);
+            may_go_on(before, after.trim_start(), *gap)
+        })
+    }
+
+    /// Whether a number at the end of this run may go on in `next`. `behind` stands further to the right.
+    fn is_torn_from(&self, next: &Self, behind: Option<&Self>) -> bool {
+        let (Some((_, end)), Some((start, _))) = (&self.ends, &next.ends) else {
+            return false;
+        };
+        made_gap(end, start).is_some_and(|gap| {
+            let behind = behind.map_or("", |behind| &behind.text);
+            may_go_on(&self.text, &format!("{} {behind}", next.text), gap)
+        })
+    }
+
     /// Takes in `next` if nothing is between them, else gives it back.
     fn join(&mut self, mut next: Self) -> Option<Self> {
         let (Some((_, end)), Some((start, next_end))) = (&mut self.ends, next.ends) else {
@@ -117,6 +150,9 @@ impl Run {
         let length = self.text.len();
         self.words
             .extend(words.map(|(start, area)| (length + start, area)));
+        let moved = next.made_blanks.into_iter();
+        self.made_blanks
+            .extend(moved.map(|(place, gap)| (length + place, gap)));
         self.text += &next.text;
         self.area = self.area.union(next.area);
         self.characters += next.characters;
@@ -136,13 +172,14 @@ pub(in crate::page) fn is_blank(c: char) -> bool {
         )
 }
 
-/// Joins runs that touch although they were not painted one after the other. The others keep their order.
+/// Joins runs that touch although they were not painted one after the other. The others keep their order. Marks the
+/// parts of a number that are too far apart to be joined.
 pub(in crate::page) fn join_touching(runs: Vec<Run>) -> Vec<Run> {
     let mut runs: Vec<_> = runs.into_iter().enumerate().collect();
     // Runs without an origin come last.
     let origin = |(_, run): &(usize, Run)| run.origin().unwrap_or((f32::INFINITY, f32::INFINITY));
     runs.sort_by(|a, b| origin(a).1.total_cmp(&origin(b).1));
-    for line in runs.chunk_by_mut(|a, b| origin(b).1 - origin(a).1 <= LINE_STEP) {
+    for line in runs.chunk_by_mut(|a, b| origin(b).1 - origin(a).1 <= a.1.line_step(&b.1)) {
         line.sort_by(|a, b| origin(a).0.total_cmp(&origin(b).0));
     }
 
@@ -160,6 +197,21 @@ pub(in crate::page) fn join_touching(runs: Vec<Run>) -> Vec<Run> {
         };
         joined.extend(rest.map(|run| (place, run)));
     }
+    mark_torn_numbers(&mut joined);
     joined.sort_by_key(|(place, _)| *place);
     joined.into_iter().map(|(_, run)| run).collect()
+}
+
+/// `runs` stand in the order of their lines, from left to right.
+fn mark_torn_numbers(runs: &mut [(usize, Run)]) {
+    for (_, run) in &mut *runs {
+        run.is_doubtful |= run.has_torn_number();
+    }
+    for i in 1..runs.len() {
+        let behind = runs.get(i + 1).map(|(_, run)| run);
+        if runs[i - 1].1.is_torn_from(&runs[i].1, behind) {
+            runs[i - 1].1.is_doubtful = true;
+            runs[i].1.is_doubtful = true;
+        }
+    }
 }

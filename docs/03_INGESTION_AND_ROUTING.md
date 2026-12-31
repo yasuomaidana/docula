@@ -146,9 +146,16 @@ text and graphics state of the PDF:
     characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
   - Digits that can be one number or two: 0.1 to 0.2 apart, more than 0.15 over each other, spaced out like a headline
     ("7 2 . 5 0"), in a pair with wide character spacing, or placed one by one in a font without widths.
+  - Two parts with a gap between them that fit together as one number (DOCULA-69): up to 1.0 apart when the separator is
+    printed at the gap ("12." and "50", "12" and ".50", "1," and "160.00"), and up to 0.4 apart when a group of thousands
+    may follow ("1" and "160.00"). They stay two texts and are never joined, because columns can look the same. A quantity
+    one blank before a price with three digits ("2 100.00") is marked too, unless the blank is written in the file. So programs
+    that make blanks by moving, such as TeX, get more reviews. Also marked is a position before a quantity of two digits
+    ("1." and "50"), but not a date with its year ("31. 12. 2026").
 - **Digits in two sizes** ("$1" with a small "99", raised or on the line) are spans of their own, never "$199". The layout step
   joins them to "$1.99" or marks them ([docs/05](05_OCR_AND_SPATIAL_EXTRACTION.md), section 3.4). A printed separator in between
   ("12" and a small ".50") keeps the number together when both are on one line.
+  The rule for two parts with a gap leaves them alone, unless a separator is printed at the gap: "2" and a smaller "100.00" are a quantity and a price.
 - **What nobody sees is left out:** text beside the page (outside the crop box), and text and forms in a layer (optional content)
   that the default configuration of the document switches off. Layers with a visibility expression or a rule other than `AnyOn` are read.
 - **The work is limited** for the whole document, because a file of 2 KB can ask for hours of it: 4 million units and 16 for every byte
@@ -169,6 +176,9 @@ text and graphics state of the PDF:
   Digits that lie further on top of each other, or are different, are marked.
 
 Known limits: vertical writing is read, but its boxes are placed as if it ran to the right.
+A gap of 0.2 or more in any other place is read as the blank it looks like, without a mark: "11" and "60.00" are two numbers, "To"
+and "tal" two words, and a minus stands apart ("- 12.50"). So are a single decimal ("12." and "5"), three parts without a separator
+("1", "160" and "00"), and the parts of a number when other text on the line starts between them. In a font without widths the parts of a word are always apart.
 
 #### Annotations and form fields
 

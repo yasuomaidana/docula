@@ -23,7 +23,7 @@ const SAME_GAP: f32 = 0.03;
 /// Digits whose sizes have a ratio below this are of two sizes, as in a price with small cents.
 const SAME_SIZE: f32 = 0.9;
 /// How far two characters of a line may differ in height.
-const BASELINE: f32 = 0.1;
+pub(super) const BASELINE: f32 = 0.1;
 /// How far their directions may differ, as a slope.
 const SLOPE: f32 = 0.05;
 
@@ -142,6 +142,13 @@ impl Spacing {
             gap: made_gap,
         }
     }
+}
+
+/// The move from `end` to `start` that no character made. `None` if they are not on one line, a blank is written there, or
+/// they are digits in two sizes, which the layout step judges.
+pub(super) fn made_gap(end: &End, start: &Start) -> Option<f32> {
+    let is_judged_here = !start.follows_blank && !are_in_two_sizes(end, start);
+    distance(end.pen, start.place).filter(|_| is_judged_here)
 }
 
 /// `gap` is the move that no character made, `distance` all that is between the two characters.
