@@ -239,7 +239,7 @@ async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
     let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
     assert_eq!(
         reasons(&result),
-        "Low OCR confidence on 1 censored line (read at 0.30)"
+        "1 censored line needs a check (read at 0.30)"
     );
 }
 

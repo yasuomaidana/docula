@@ -153,17 +153,21 @@ pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans
 }
 
-fn weakest(spans: &[&SpatialSpan]) -> Option<f32> {
-    let confidences = spans.iter().map(|span| span.confidence);
-    confidences.min_by(f32::total_cmp)
+fn weakest<'a>(spans: &[&'a SpatialSpan]) -> Option<&'a SpatialSpan> {
+    let spans = spans.iter().copied();
+    spans.min_by(|a, b| a.confidence.total_cmp(&b.confidence))
 }
 
-/// `one` for one span, "3 `many`" for three, with the weakest confidence. Never the text: it may be a secret.
+/// `one` for one span, "3 `many`" for three, with the cause of the doubt or the confidence of the weakest one. Never the
+/// text: it may be a secret.
 fn removed_reason(spans: &[&SpatialSpan], one: &str, many: &str) -> Option<String> {
     let weakest = weakest(spans)?;
-    Some(match spans.len() {
-        1 => format!("{one} (read at {weakest:.2})"),
-        n => format!("{n} {many} (the weakest read at {weakest:.2})"),
+    let score = weakest.confidence;
+    Some(match (spans.len(), weakest.doubt) {
+        (1, Some(doubt)) => format!("{one}: {doubt}"),
+        (1, None) => format!("{one} (read at {score:.2})"),
+        (n, Some(doubt)) => format!("{n} {many}, the most doubtful one because {doubt}"),
+        (n, None) => format!("{n} {many} (the weakest read at {score:.2})"),
     })
 }
 
@@ -268,8 +272,8 @@ impl DoculaPipeline {
         ));
         reasons.extend(removed_reason(
             &censored,
-            "Low OCR confidence on 1 censored line",
-            "censored lines have a low OCR confidence",
+            "1 censored line needs a check",
+            "censored lines need a check",
         ));
         reasons.extend(counted(
             with_other_text,
@@ -295,7 +299,9 @@ impl DoculaPipeline {
         let is_complete = reading.unread.is_empty() && reading.missing.is_empty();
         Doubts {
             reasons,
-            confidence: weakest(&text).filter(|_| is_complete).unwrap_or(0.0),
+            confidence: weakest(&text)
+                .filter(|_| is_complete)
+                .map_or(0.0, |span| span.confidence),
         }
     }
 }
