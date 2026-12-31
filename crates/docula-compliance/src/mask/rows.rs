@@ -41,6 +41,7 @@ pub(super) fn rows(label: &str, text: &str, lines: &[Range<usize>]) -> Vec<Row> 
             bbox,
             page_index: 0,
             confidence: 1.0,
+            doubt: None,
         };
         Row { range, span }
     };
