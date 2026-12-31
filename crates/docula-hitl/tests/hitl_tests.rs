@@ -141,10 +141,14 @@ fn doubtful_lines_name_the_row_and_the_part_in_doubt() {
 )]
 #[case::score(Doubt::NoConfidence, "the OCR engine gave no valid confidence")]
 #[case::sideways(Doubt::Sideways, "the text stands on its side and belongs to no row")]
-#[case::parts(Doubt::AmountInParts, "the amount may go on in the text beside it")]
+#[case::parts(Doubt::AmountInParts, "these may be parts of one amount")]
 #[case::other_value(
     Doubt::DisputedValue,
-    "the value in the file and what the page shows differ, or could not be compared"
+    "the value in the form field or note and what the page shows differ, or could not be compared"
+)]
+#[case::removal(
+    Doubt::MarkedForRemoval,
+    "somebody struck out the text there or wants it removed"
 )]
 #[case::comment(Doubt::Comment, "it is a comment, which is not printed on the page")]
 #[case::hidden(

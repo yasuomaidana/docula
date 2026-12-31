@@ -29,6 +29,8 @@ pub enum Doubt {
     AmountInParts,
     /// A form field or note whose value in the file is not what the page shows, or cannot be compared with it.
     DisputedValue,
+    /// Text that an annotation strikes out or marks to be removed. It is still on the page.
+    MarkedForRemoval,
     /// What somebody wrote about the page: the comment of a mark, a stamp or a note.
     Comment,
     /// Text of a form field or note that nobody sees.
@@ -59,10 +61,11 @@ impl fmt::Display for Doubt {
             Self::UnreadableRegion => "something is printed there that could not be read",
             Self::NoConfidence => "the OCR engine gave no valid confidence",
             Self::Sideways => "the text stands on its side and belongs to no row",
-            Self::AmountInParts => "the amount may go on in the text beside it",
+            Self::AmountInParts => "these may be parts of one amount",
             Self::DisputedValue => {
-                "the value in the file and what the page shows differ, or could not be compared"
+                "the value in the form field or note and what the page shows differ, or could not be compared"
             }
+            Self::MarkedForRemoval => "somebody struck out the text there or wants it removed",
             Self::Comment => "it is a comment, which is not printed on the page",
             Self::HiddenText => "the text is in a form field or note, but cannot be seen",
             Self::OneMedium => {

@@ -1,7 +1,7 @@
 use crate::error::IngestError;
 use crate::page::{PageContent, PdfReader, Run};
 use crate::types::RouterConfig;
-use docula_core::{Doubt, SpatialSpan};
+use docula_core::SpatialSpan;
 use lopdf::{Document, Object, ObjectId};
 
 /// Internal evaluation details for a single PDF page.
@@ -134,8 +134,7 @@ impl PdfInspector {
                 let bbox = run.bounding_box();
                 let mut span =
                     SpatialSpan::with_clamped_confidence(&*run.text, bbox, page_index, 1.0);
-                let unread = (run.unread > 0).then_some(Doubt::UnreadableText);
-                if let Some(doubt) = unread.or(run.doubt) {
+                if let Some(doubt) = run.doubt {
                     span.distrust(doubt);
                 }
                 span

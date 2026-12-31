@@ -218,6 +218,7 @@ Known limits:
   | `Sideways` | `parse_receipt`, for a number in a text on its side; the confidence stays as it is |
   | `AmountInParts` | the text layer: "12." and "50" with a blank between them that nobody wrote |
   | `DisputedValue` | a form field or note whose value in the file is not what the page shows, or cannot be compared with it |
+  | `MarkedForRemoval` | an annotation of the kind `StrikeOut` or `Redact`; the text is still on the page and is read |
   | `Comment` | the `/Contents` of a mark, a stamp or a comment |
   | `HiddenText` | a form field or note whose appearance has invisible text |
   | `OneMedium` | a form field or note that is only on the screen or only on paper |

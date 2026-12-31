@@ -19,7 +19,7 @@ const ODD_FONT: &str =
 #[case::amount_in_two_parts(
     "(1,) Tj 13.6 0 Td (160.00) Tj",
     "1, 160.00",
-    &["Check \"1,\" on line \"1, 160.00\": the amount may go on in the text beside it"]
+    &["Check \"1,\" on line \"1, 160.00\": these may be parts of one amount"]
 )]
 #[tokio::test]
 async fn text_is_read_or_goes_to_review(

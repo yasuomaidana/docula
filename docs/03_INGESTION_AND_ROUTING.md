@@ -222,7 +222,7 @@ percentages, dates and amounts in brackets.
   a handwritten note (`Ink`) without any text, and a picture in a stamp, a note or a field, are marked with U+FFFD. Of a link only an
   appearance is read, and a popup is left out.
 - **Text that somebody wants removed**, below an annotation of the kind `Redact` or `StrikeOut`, is still on the page and is read. A U+FFFD at its
-  place sends the document to a person.
+  place sends the document to a person, with the cause `Doubt::MarkedForRemoval`.
 - **What nobody sees is left out**, as on the page: the flag `Hidden`, `NoView` without `Print`, a layer that is off, a rectangle without a size or
   beside the page. What is **only on the screen** (no `Print`) or **only on paper** is read in doubt: some programs forget the flag on
   fields that everybody sees. The renderer paints what is on the screen, so on a page that OCR reads such text is read like any other and is

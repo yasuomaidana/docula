@@ -30,6 +30,9 @@ fn causes(spans: &[SpatialSpan]) -> Vec<(&str, Option<Doubt>)> {
 #[case::invisible_value(field(&format!("/V (72.50) {AP}")), drawn("BT 3 Tr /Helv 10 Tf 2 6 Td (72.50) Tj ET"), "", ("72.50", Doubt::HiddenText))]
 #[case::only_printed(only_printed(), appearance("Pay"), "", ("Pay", Doubt::OneMedium))]
 #[case::other_text(field(&format!("/V (72.50) {AP}")), appearance("72.50"), PRINTED, ("72.50", Doubt::OtherTextThere))]
+#[case::struck_out(annotation("/Subtype /StrikeOut"), "null".to_string(), PRINTED, ("\u{FFFD}", Doubt::MarkedForRemoval))]
+#[case::to_be_removed(annotation("/Subtype /Redact"), "null".to_string(), PRINTED, ("\u{FFFD}", Doubt::MarkedForRemoval))]
+#[case::value_that_is_no_text(field("/V 72.5"), "null".to_string(), "", ("\u{FFFD}", Doubt::UnreadableText))]
 #[case::password(field("/Ff 8192 /V (secret)"), "null".to_string(), "", ("\u{FFFD}", Doubt::UnreadableText))]
 fn a_doubt_names_its_cause(
     #[case] annotation: String,
@@ -46,6 +49,9 @@ fn a_doubt_names_its_cause(
 #[case::no_appearance(field("/V (72.50)"), "null".to_string(), ("72.50", Doubt::NotInPicture))]
 #[case::only_printed(only_printed(), appearance("Pay"), ("Pay", Doubt::NotInPicture))]
 #[case::comment(annotation("/Subtype /Text /Contents (Wrong)"), "null".to_string(), ("Wrong", Doubt::Comment))]
+#[case::other_value(field(&format!("/V (99.90) {AP}")), appearance("72.50"), ("\u{FFFD}", Doubt::DisputedValue))]
+#[case::struck_out(annotation("/Subtype /StrikeOut"), "null".to_string(), ("\u{FFFD}", Doubt::MarkedForRemoval))]
+#[case::stamp_of_unknown_text(annotation("/Subtype /Stamp"), "null".to_string(), ("\u{FFFD}", Doubt::UnreadableText))]
 fn text_that_the_picture_lacks_says_so(
     #[case] annotation: String,
     #[case] form: String,

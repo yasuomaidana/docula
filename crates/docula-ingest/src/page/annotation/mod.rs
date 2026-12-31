@@ -248,11 +248,12 @@ impl<'a> PageReader<'_, 'a> {
             || (is_picture && drawing.runs.is_empty() && contents.is_none());
         let mut notes: Vec<_> = drawing.runs.into_iter().map(Note::shown).collect();
         notes.extend(is_unread.then(|| {
-            let unread = Note::unread(annotation.place);
-            if is_missing || is_removal {
-                unread.undrawn()
+            if is_removal {
+                Note::marked_for_removal(annotation.place).undrawn()
+            } else if is_missing {
+                Note::unread(annotation.place).undrawn()
             } else {
-                unread
+                Note::unread(annotation.place)
             }
         }));
         notes.extend(
@@ -305,7 +306,8 @@ fn add(
         return false;
     };
     if place.is_disputed {
-        content.undrawn.push(Run::unread(run.area));
+        let mark = Run::mark(run.area, Doubt::DisputedValue);
+        content.undrawn.push(mark);
     } else if held != Held::Same && (in_picture == InPicture::No || !annotation.is_on_screen) {
         let mut undrawn = run.clone();
         undrawn.distrust(Doubt::NotInPicture);

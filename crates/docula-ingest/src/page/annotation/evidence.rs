@@ -65,6 +65,11 @@ impl Note {
         Self::shown(Run::unread(place.middle()))
     }
 
+    /// Stands for text at `place` that is on the page and that somebody wants removed.
+    pub fn marked_for_removal(place: Place) -> Self {
+        Self::shown(Run::mark(place.middle(), Doubt::MarkedForRemoval))
+    }
+
     fn disputed(run: Run) -> Self {
         let in_picture = InPicture::Disputed;
         Self { run, in_picture }.in_doubt(true, Doubt::DisputedValue)

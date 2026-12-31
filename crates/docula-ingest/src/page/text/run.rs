@@ -24,7 +24,7 @@ pub(crate) struct Run {
     pub characters: usize,
     /// How many of them are not known.
     pub unread: usize,
-    /// Why a person has to look at it, although all characters are known.
+    /// Why a person has to look at it. A character that is not known goes before all other causes.
     pub doubt: Option<Doubt>,
     /// Where a blank between digits stands in `text` for a gap on the page, and how wide the gap is.
     pub(super) made_blanks: Vec<(usize, f32)>,
@@ -57,6 +57,14 @@ impl Run {
         Self::of_text(UNREAD, area)
     }
 
+    /// Stands for something in `area` that a person has to look at because of `doubt`.
+    pub(in crate::page) fn mark(area: Rect, doubt: Doubt) -> Self {
+        Self {
+            doubt: Some(doubt),
+            ..Self::unread(area)
+        }
+    }
+
     /// Text that is not painted, but stated in the file; U+FFFD stands for a character that is not known.
     pub(in crate::page) fn of_text(text: &str, area: Rect) -> Self {
         let mut run = Self::new(area, true);
@@ -78,7 +86,10 @@ impl Run {
         self.text.push_str(text.unwrap_or(UNREAD));
         let visible = text.map_or(1, |text| text.chars().filter(|c| !is_blank(*c)).count());
         self.characters += visible;
-        self.unread += usize::from(text.is_none());
+        if text.is_none() {
+            self.unread += 1;
+            self.doubt = Some(Doubt::UnreadableText);
+        }
         match self.words.last_mut() {
             _ if visible == 0 => {}
             Some((_, word)) if !text_before.is_none_or(char::is_whitespace) => {
@@ -163,7 +174,11 @@ impl Run {
         self.area = self.area.union(next.area);
         self.characters += next.characters;
         self.unread += next.unread;
-        self.doubt = self.doubt.or(next.doubt);
+        self.doubt = if next.unread > 0 {
+            next.doubt
+        } else {
+            self.doubt.or(next.doubt)
+        };
         None
     }
 }
