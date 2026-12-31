@@ -62,7 +62,7 @@ docula links against **libpq** and **SQLite**, also when you do not use the corr
 |---|---|
 | Debian, Ubuntu | `sudo apt install libpq-dev libsqlite3-dev` |
 | macOS | `brew install libpq`, then set `PQ_LIB_DIR="$(brew --prefix libpq)/lib"` |
-| Windows | `vcpkg install libpq:x64-windows sqlite3:x64-windows`, then set `VCPKG_ROOT` and `VCPKGRS_DYNAMIC=1` |
+| Windows | `vcpkg install libpq:x64-windows sqlite3:x64-windows`, then set `VCPKG_ROOT` and `VCPKGRS_DYNAMIC=1`, and add `installed\x64-windows\bin` of vcpkg to `PATH` |
 
 ```toml
 [dependencies]
@@ -122,9 +122,9 @@ Tests can use `docula::llm::MockLlmBackend::with_canned_response(json)`, which a
 ### Command line
 
 ```bash
-cargo install docula-cli --version 0.1.0-beta.1
+cargo install docula-cli --version 0.1.0-beta.1 --locked
 
-docula ocr-models download            # the OCR models, 31 MB, once
+docula ocr-models download            # the OCR models, 31 MB, once; uses `curl`
 docula inspect --input invoice.pdf    # born-digital or scanned?
 docula codes   --input invoice.png    # QR codes and barcodes
 docula extract --input invoice.pdf    # an error for now: the CLI has no LLM backend yet (DOC-1201)
