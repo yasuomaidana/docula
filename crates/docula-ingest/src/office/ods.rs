@@ -20,6 +20,8 @@ struct OdsReader {
     row_repeats: usize,
     col: usize,
     col_repeats: usize,
+    /// Whether the cell has a value, which the file need not repeat as text.
+    has_value: bool,
     /// The bytes that the copies took.
     copied: usize,
 }
@@ -38,6 +40,7 @@ pub(crate) fn read_sheets(xml: &str) -> Result<Vec<SpreadsheetSheet>, IngestErro
                 }
                 if is_cell(element.name().as_ref()) {
                     reader.add_beside_cells(&text.take_page());
+                    reader.has_value = has_value(element, &xml)?;
                 }
                 reader.start(element);
             }
@@ -58,6 +61,18 @@ pub(crate) fn read_sheets(xml: &str) -> Result<Vec<SpreadsheetSheet>, IngestErro
 /// A covered cell lies under a merged one.
 fn is_cell(name: &str) -> bool {
     matches!(name, "table:table-cell" | "table:covered-table-cell")
+}
+
+/// Whether a cell has a value or a formula. An empty string is no value.
+fn has_value(cell: &BytesStart<'_>, xml: &OfficeXml<'_>) -> Result<bool, IngestError> {
+    Ok(match xml.attribute(cell, "office:value-type")?.as_deref() {
+        Some("string") => {
+            let text = xml.attribute(cell, "office:string-value")?;
+            text.is_some_and(|text| !text.trim().is_empty())
+        }
+        Some(_) => true,
+        None => xml.attribute(cell, "table:formula")?.is_some(),
+    })
 }
 
 impl OdsReader {
@@ -101,7 +116,10 @@ impl OdsReader {
         };
         let unread = page.unread.iter().copied();
         unread.for_each(|doubt| note(&mut sheet.unread, doubt));
-        let value = page.lines().join("\n");
+        let mut value = page.lines().join("\n");
+        if value.is_empty() && self.has_value {
+            value.push('\u{FFFD}');
+        }
         if value.is_empty() {
             return Ok(());
         }

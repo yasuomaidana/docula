@@ -9,6 +9,7 @@ use crate::error::IngestError;
 use docula_core::Doubt;
 use quick_xml::events::BytesStart;
 
+const WORKBOOK: &str = "xl/workbook.xml";
 const SHARED_STRINGS: &str = "xl/sharedStrings.xml";
 
 pub(crate) fn read_sheets(bytes: &[u8]) -> Result<Vec<SpreadsheetSheet>, IngestError> {
@@ -23,12 +24,16 @@ pub(crate) fn read_sheets(bytes: &[u8]) -> Result<Vec<SpreadsheetSheet>, IngestE
             "No worksheets found in XLSX".into(),
         ));
     }
+    let is_calculated = !asks_to_calculate(&mut archive)?;
     let mut sheets = Vec::with_capacity(parts.len());
     for (index, part) in parts.into_iter().enumerate() {
         let xml = read_entry(&mut archive, &part.path, "XLSX")?;
         let name = part.name.unwrap_or_else(|| format!("Sheet{}", index + 1));
         let sheet = SpreadsheetSheet::new(name, index);
-        sheets.push(SheetReader::new(sheet, &strings).read(OfficeXml::new(&xml, &part.path))?);
+        sheets.push(
+            SheetReader::new(sheet, &strings, is_calculated)
+                .read(OfficeXml::new(&xml, &part.path))?,
+        );
     }
     Ok(sheets)
 }
@@ -51,6 +56,25 @@ fn shared_strings(archive: &mut OfficeArchive<'_>) -> Result<Vec<String>, Ingest
     Ok(read_page(&xml, SHARED_STRINGS, marks)?.into_paragraphs())
 }
 
+/// Whether the workbook asks the program that opens it to calculate all formulas. XlsxWriter does, and stores 0 as the
+/// result of each one.
+fn asks_to_calculate(archive: &mut OfficeArchive<'_>) -> Result<bool, IngestError> {
+    if archive.index_for_name(WORKBOOK).is_none() {
+        return Ok(false);
+    }
+    let xml = read_entry(archive, WORKBOOK, "XLSX")?;
+    let mut xml = OfficeXml::new(&xml, WORKBOOK);
+    while let Some(piece) = xml.next()? {
+        if let Piece::Open(element) = piece
+            && element.local_name().as_ref() == "calcPr"
+        {
+            let on_load = xml.attribute(&element, "fullCalcOnLoad")?;
+            return Ok(matches!(on_load.as_deref(), Some("1" | "true")));
+        }
+    }
+    Ok(false)
+}
+
 /// The cell that is being read.
 #[derive(Default)]
 struct Cell {
@@ -62,6 +86,8 @@ struct Cell {
 struct SheetReader<'s> {
     sheet: SpreadsheetSheet,
     strings: &'s [String],
+    /// Whether a formula with the result 0 was calculated.
+    is_calculated: bool,
     /// The place of the cell, or of the next one when a cell does not say its place.
     row: usize,
     col: usize,
@@ -74,10 +100,11 @@ struct SheetReader<'s> {
 }
 
 impl<'s> SheetReader<'s> {
-    fn new(sheet: SpreadsheetSheet, strings: &'s [String]) -> Self {
+    fn new(sheet: SpreadsheetSheet, strings: &'s [String], is_calculated: bool) -> Self {
         Self {
             sheet,
             strings,
+            is_calculated,
             row: 0,
             col: 0,
             cell: Cell::default(),
@@ -153,6 +180,8 @@ impl<'s> SheetReader<'s> {
     fn end_cell(&mut self) {
         let cell = std::mem::take(&mut self.cell);
         let value = cell.value.trim();
+        let is_zero = value.parse::<f64>() == Ok(0.0);
+        let has_result = !value.is_empty() && (self.is_calculated || !is_zero);
         let value = match cell.kind.as_str() {
             "s" if !value.is_empty() => {
                 let text = value
@@ -163,7 +192,7 @@ impl<'s> SheetReader<'s> {
             }
             "str" => value,
             // The program that wrote the file did not calculate the result
-            _ if cell.has_formula && value.is_empty() => "\u{FFFD}",
+            _ if cell.has_formula && !has_result => "\u{FFFD}",
             _ => value,
         };
         if !value.trim().is_empty() {

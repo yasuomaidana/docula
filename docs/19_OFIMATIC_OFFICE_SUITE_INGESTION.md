@@ -92,7 +92,7 @@ The text comes out whole, or the document says what was not read. There are thre
 | What happens | When |
 |---|---|
 | `IngestError::OfficeFormat`, which names the part | XML that is broken or cut off, also in a part beside the body; RTF that is cut off; a sheet or slide that the list names and the file does not have; repeated `.ods` cells that would take more than 32 MB |
-| U+FFFD in the text, confidence 0, `Doubt::UnreadableText` | an unknown reference (`&euro;`) or one that is no character (`&#0;`); a character of a symbol font (`w:sym`, the private use area of Unicode); an RTF code without a known code page; a cell with a number of a shared string that does not exist; a formula without a stored result |
+| U+FFFD in the text, confidence 0, `Doubt::UnreadableText` | an unknown reference (`&euro;`) or one that is no character (`&#0;`); a character of a symbol font (`w:sym`, the private use area of Unicode); an RTF code without a known code page; a cell with a number of a shared string that does not exist; an `.xlsx` formula without a stored result, or with the result 0 in a workbook that is to be calculated when it is opened (`fullCalcOnLoad`); an `.ods` cell with a value or formula but no text |
 | A line of its own with U+FFFD, confidence 0, `Doubt::UnreadPicture` or `Doubt::UnreadPart` | see the table below |
 
 Confidence 0 sends the document to review, and the reason quotes the cause (`docs/13`, section 3.1). `SpreadsheetSheet::unread`
@@ -103,22 +103,26 @@ holds the causes of a sheet. What stands beside the pages, such as headers, is n
 | all | references (`&amp;`, `&#8364;`), CDATA, tabs, line breaks, text boxes | pictures, charts, diagrams, embedded objects |
 | `.docx` | the body with its tables, fixed hyphens, inserted text | headers, footers, footnotes, endnotes, comments, deleted and moved text, formulas, inserted files (`altChunk`), old check boxes and lists, WordArt of old versions |
 | `.odt` | the body, footnotes and their numbers on lines of their own | headers, footers, comments, tracked changes, form fields |
-| `.rtf` | the body, `\'hh` in the code page of its font, `\u`, signs such as `\emdash` | headers, footers, footnotes, comments, deleted text, text boxes |
+| `.rtf` | the body, `\'hh` in the code page of its font, `\u`, signs such as `\emdash` | headers, footers, footnotes, comments, deleted text, text boxes, formulas, check boxes and lists of forms |
 | `.pptx` | the slides | speaker notes, comments, texts and pictures of layouts and masters that are no placeholders |
 | `.odp` | the slides, speaker notes too | the texts of header, footer and date |
 | `.xlsx` | cells with shared, direct and calculated texts, also without a place (`r`) | headers, footers, comments, drawings |
 | `.ods` | cells, each repeated one (`number-columns-repeated`, `number-rows-repeated`) | headers, footers, comments, text in shapes, tracked changes |
 
 A header or footer that holds only the number of the page or the name of the sheet is no reason in `.xlsx` and `.ods`,
-because LibreOffice writes one into every file.
+because LibreOffice writes one into every file. Most Word files with a logo or a page number in the footer go to review.
+
+Limit the memory of the process when the files come from strangers: a small file can unpack to a very large one.
 
 **Known limits**, which nothing in the result tells:
 
 - `.xlsx`: a cell has the value that the file stores, not what Excel shows. A date is a number of days (46387), 16 % is 0.16,
-  and TRUE is 1.
+  TRUE is 1, and the currency signs and leading zeros of a format are missing.
+- Raised digits stand directly beside the others: 12 and a raised 50 are 1250.
+- `.csv` files must have commas between the fields. With semicolons, `100,50` is cut in two.
 - The numbers and bullets of lists in `.docx`, `.odt`, `.pptx` and `.odp` are made by the program and are not read.
 - `.odp`: texts and pictures of master pages. A picture that is only a background, in `.odt`, `.odp` and `.ods`.
-- Text with the format "hidden", and hidden sheets and slides, are read like the others.
+- Text that is struck out or has the format "hidden", and hidden sheets and slides, are read like the others.
 - The cells of a table in `.docx`, `.odt` and `.pptx` are lines below one another, not a row.
 
 ---

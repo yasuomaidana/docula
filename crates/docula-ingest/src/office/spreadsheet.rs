@@ -67,7 +67,7 @@ impl SpreadsheetSheet {
     #[must_use]
     pub fn to_spatial_spans(&self) -> Vec<SpatialSpan> {
         let total_rows = self.max_row as f32 + 1.0 + self.unread.len() as f32;
-        let total_cols = (self.max_col + 1).max(1) as f32;
+        let total_cols = self.max_col as f32 + 1.0;
 
         let row_height = 1.0 / total_rows;
         let col_width = 1.0 / total_cols;

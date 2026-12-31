@@ -146,6 +146,53 @@ fn a_formula_gives_its_result(#[case] cell: &str, #[case] expected: &[&str]) {
     assert_eq!(doubts(&spans).len(), usize::from(expected == ["\u{FFFD}"]));
 }
 
+/// XlsxWriter stores 0 for every formula, and asks the program that opens the file to calculate.
+#[rstest]
+#[case::not_calculated("1", "<c><f>A1+1</f><v>0</v></c>", "\u{FFFD}")]
+#[case::not_calculated_true("true", "<c><f>A1+1</f><v>0.0</v></c>", "\u{FFFD}")]
+#[case::other_result("1", "<c><f>A1+1</f><v>7</v></c>", "7")]
+#[case::no_formula("1", "<c><v>0</v></c>", "0")]
+#[case::calculated("0", "<c><f>A1+1</f><v>0</v></c>", "0")]
+fn a_result_of_0_can_mean_not_calculated(
+    #[case] on_load: &str,
+    #[case] cell: &str,
+    #[case] expected: &str,
+) {
+    let list = format!(
+        r#"<workbook><sheets><sheet name="a" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="{on_load}"/></workbook>"#
+    );
+    let others = [
+        ("xl/workbook.xml", list.as_str()),
+        ("xl/_rels/workbook.xml.rels", WORKBOOK_LINKS),
+    ];
+    let content = format!("<sheetData><row>{cell}</row></sheetData>");
+    let spans = first_page(XLSX, file_with(XLSX, &content, &others));
+    assert_eq!(spans[0].text, expected);
+    assert_eq!(doubts(&spans).len(), usize::from(expected == "\u{FFFD}"));
+}
+
+/// OpenDocument does not ask for a text beside the value.
+#[rstest]
+#[case::value(r#"office:value-type="float" office:value="1250.5""#, &["\u{FFFD}"])]
+#[case::formula(r#"table:formula="of:=1+1""#, &["\u{FFFD}"])]
+#[case::string(r#"office:value-type="string" office:string-value="AB""#, &["\u{FFFD}"])]
+#[case::empty_string(r#"table:formula="of:=B1" office:value-type="string" office:string-value="""#, &[])]
+#[case::format_only(r#"table:style-name="ce1""#, &[])]
+fn an_ods_value_without_text_is_named(#[case] attributes: &str, #[case] expected: &[&str]) {
+    let row = format!("<table:table-row><table:table-cell {attributes}/></table:table-row>");
+    let spans = first_page(ODS, file_with(ODS, &row, &[]));
+    let texts: Vec<_> = spans.iter().map(|span| span.text.as_str()).collect();
+    assert_eq!(texts, expected);
+    assert_eq!(doubts(&spans), vec![Doubt::UnreadableText; expected.len()]);
+}
+
+/// The highest column that a number of 64 bits can hold.
+#[test]
+fn a_cell_far_to_the_right_does_not_overflow() {
+    let cells = r#"<row><c r="GKGWBYLWRXTLPO1"><v>5</v></c><c><v>6</v></c></row>"#;
+    assert_eq!(first_page(XLSX, with_strings(cells, "<sst/>")).len(), 2);
+}
+
 #[rstest]
 #[case::columns(r#"<table:table-row><table:table-cell table:number-columns-repeated="3"><text:p>5</text:p></table:table-cell></table:table-row>"#, &["A1", "B1", "C1"])]
 #[case::rows(r#"<table:table-row table:number-rows-repeated="2"><table:table-cell/><table:table-cell><text:p>5</text:p></table:table-cell></table:table-row>"#, &["B1", "B2"])]

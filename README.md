@@ -171,7 +171,8 @@ These cases can lose or mix text without a warning. Have a person check the resu
 - **Several photos of one document:** the stitch modes `Auto`, `VerticalStrip` and `HorizontalStrip` join pictures even when they do not belong together, and `Auto` can join along the wrong side. `PlanarHomography` refuses most wrong pairs, but not all ([docs/10](docs/10_IMAGE_STITCHING_AND_DEDUPLICATION.md)).
 - **Several documents in one photo** can come out as one document when the table is light or patterned.
 - **OCR** can miss faint print, or read a wrong character with high confidence.
-- **Office files:** cells of `.xlsx` have the stored value, so a date is a number of days and 16 % is 0.16; numbers of lists and texts of `.odp` master pages are not read. Headers, footers, notes, comments and pictures are not read either, but they send the document to review ([docs/19](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md) section 3.4).
+- **Office files:** cells of `.xlsx` have the stored value without its format: a date is a number of days, 16 % is 0.16, and currency signs and leading zeros of the format are missing. Raised digits stand directly beside the others (12 and a raised 50 are 1250), and text that is struck out or hidden is read like the rest. `.csv` files must have commas between the fields; with semicolons, `100,50` is cut in two. Numbers of lists and texts of `.odp` master pages are not read. Headers, footers, notes, comments and pictures are not read either, but they send the document to review, so most Word files with a logo or a page number in the footer need a person ([docs/19](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md) section 3.4).
+- **Office files from strangers:** limit the memory of the process, because a small file can unpack to a very large one.
 
 ## Documentation
 

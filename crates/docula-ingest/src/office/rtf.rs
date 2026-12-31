@@ -34,6 +34,8 @@ struct Group {
     font: i32,
     /// How many characters after `\u` old programs show instead of it.
     substitutes: usize,
+    /// Text that somebody deleted, while the changes are still marked.
+    is_deleted: bool,
 }
 
 enum Token<'a> {
@@ -127,6 +129,7 @@ impl<'a> Iterator for Tokens<'a> {
 struct RtfReader {
     group: Group,
     outer: Vec<Group>,
+    default_font: i32,
     /// The character sets of the fonts, by their numbers.
     charsets: HashMap<i32, i32>,
     /// What the file says for fonts without a character set of their own.
@@ -151,8 +154,10 @@ pub(crate) fn read_rtf(rtf: &str) -> Result<RtfText, IngestError> {
             target: Target::Body,
             font: 0,
             substitutes: 1,
+            is_deleted: false,
         },
         outer: Vec::new(),
+        default_font: 0,
         charsets: HashMap::new(),
         code_page: Some(encoding_rs::WINDOWS_1252),
         bytes: Vec::new(),
@@ -210,19 +215,29 @@ impl RtfReader {
         if let ("u", Some(number)) = (word, number) {
             return self.unicode(number);
         }
-        if let Some(target) = target_of(word, number) {
+        if let Some(target) = target_of(word) {
             self.group.target = target;
         } else if let Some(character) = character_of(word) {
             self.push(character);
         } else {
-            self.setting(word, number.unwrap_or(0));
+            self.setting(word, number);
         }
     }
 
-    fn setting(&mut self, word: &str, number: i32) {
+    fn setting(&mut self, word: &str, number: Option<i32>) {
+        let is_on = number != Some(0);
+        let number = number.unwrap_or(0);
         let is_font_list = self.group.target == Target::Fonts;
         match word {
-            "f" | "deff" => self.group.font = number,
+            "f" => self.group.font = number,
+            "deff" => (self.default_font, self.group.font) = (number, number),
+            "plain" => {
+                self.group.font = self.default_font;
+                self.group.is_deleted = false;
+            }
+            "deleted" => self.group.is_deleted = is_on,
+            // A check box or a list to choose from. The text of other fields is in the body.
+            "fftype" if number > 0 => note(&mut self.read.unread, Doubt::UnreadPart),
             "uc" => self.group.substitutes = usize::try_from(number).unwrap_or(0),
             "fcharset" if is_font_list => {
                 self.charsets.insert(self.group.font, number);
@@ -289,7 +304,11 @@ impl RtfReader {
 
     fn push(&mut self, character: char) {
         self.end_half();
-        match self.group.target {
+        let target = match self.group.target {
+            Target::Body if self.group.is_deleted => Target::Unread(Doubt::UnreadPart),
+            target => target,
+        };
+        match target {
             Target::Body => self.read.text.push(character),
             Target::Unread(doubt) if !character.is_whitespace() => {
                 note(&mut self.read.unread, doubt);
@@ -300,15 +319,16 @@ impl RtfReader {
 }
 
 /// Where the text of the group goes after `word`.
-fn target_of(word: &str, number: Option<i32>) -> Option<Target> {
+fn target_of(word: &str) -> Option<Target> {
     Some(match word {
         "fonttbl" => Target::Fonts,
         "*" | "colortbl" | "stylesheet" | "info" | "filetbl" | "listtable" | "revtbl"
         | "fldinst" | "xe" | "tc" => Target::Nowhere,
         "pict" => Target::Unread(Doubt::UnreadPicture),
         "header" | "headerl" | "headerr" | "headerf" | "footer" | "footerl" | "footerr"
-        | "footerf" | "footnote" | "annotation" | "shptxt" => Target::Unread(Doubt::UnreadPart),
-        "deleted" if number != Some(0) => Target::Unread(Doubt::UnreadPart),
+        | "footerf" | "footnote" | "annotation" | "shptxt" | "moMath" => {
+            Target::Unread(Doubt::UnreadPart)
+        }
         _ => return None,
     })
 }
