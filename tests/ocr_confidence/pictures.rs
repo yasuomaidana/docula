@@ -3,6 +3,7 @@
 use super::every_path::{Entry, reasons};
 use super::pdf_fixture::{HELVETICA, grey_picture, pdf, picture_of};
 use super::*;
+use docula_core::Doubt;
 
 const LINES: [&str; 6] = [
     "Dear customer, thank you for your order. We confirm the delivery of the goods below.",
@@ -322,18 +323,26 @@ async fn digital_text_on_a_picture_is_painted_over(rows: String) {
     assert_eq!(result.formatted_text.matches("72.50").count(), 1);
 }
 
+/// If it cannot be read, the example says that a picture is missing.
 #[rstest]
+#[case::read(vec![SpatialSpan::with_clamped_confidence("Total 72.50", BoundingBox::from_coords_clamped(0.05, 0.3, 0.95, 0.7), 0, 0.97)], ("Total 72.50", None))]
+#[case::not_read(vec![], ("\u{FFFD}", Some(Doubt::UnreadPicture)))]
 #[tokio::test]
-async fn an_example_with_a_picture_is_read_too(receipt: DocumentSource) {
+async fn an_example_with_a_picture_is_read_too(
+    receipt: DocumentSource,
+    #[case] read: Vec<SpatialSpan>,
+    #[case] expected: (&str, Option<Doubt>),
+) {
     let dir = tempfile::tempdir().expect("tempdir");
     let DocumentSource::PdfBytes(bytes) = receipt else {
         panic!("a PDF in memory");
     };
     std::fs::write(dir.path().join("old.pdf"), bytes).expect("pdf");
     std::fs::write(dir.path().join("old.json"), ANSWER).expect("json");
-    let pool = pipeline(OneLine("Total 72.50", 0.97))
+    let pool = pipeline(MockOcrEngine::with_spans(read))
         .load_exemplar_pool(dir.path())
         .expect("pool");
     let lines = &pool.all()[0].spatial_layout.lines;
-    assert!(lines.iter().any(|line| line.text.contains("72.50")));
+    let mut spans = lines.iter().flat_map(|line| &line.spans);
+    assert!(spans.any(|span| (span.text.as_str(), span.doubt) == expected));
 }

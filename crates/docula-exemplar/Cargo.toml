@@ -2,6 +2,7 @@
 name = "docula-exemplar"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Few-shot exemplar management and dual-stage layout retrieval for docula"
@@ -9,6 +10,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["document", "few-shot", "retrieval", "ocr"]
 categories = ["text-processing"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-core = { workspace = true }

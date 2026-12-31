@@ -108,8 +108,8 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
    A small picture is enlarged by no more than 1.5 times, because the network does not see letters that are too large (DOCULA-88):
    a strip with "Amount due: EUR 512.86" grew more than five times and gave no text at all. One whose short side is below 300 pixels grows by
    no more than 1.25 times: of 60 drawn strips with one line of 14 to 32 points, 14 gave no text then, 28 with 1.5. Images whose short side has 491 pixels
-   or more are scaled as before. Of 600 drawn lines in 160 small pictures (letters of 10 to 40 pixels, one to eight lines), 516 are
-   read right and with confidence, 328 before.
+   or more are scaled as before. Of 600 drawn lines in 160 small pictures (letters of 10 to 40 pixels, one to eight lines), 516 were
+   read right and with confidence with 1.5 for all, 328 before.
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
    read. Regions much taller than wide are also tried as a line on its side, running up or down.
    The network reads "$3" with a raised "50" as "$350", with a confidence of 1.00. So the heights of neighbouring digits are
@@ -219,7 +219,7 @@ Known limits:
   | `CentsElsewhere` | the native engine: an amount without cents on a page with small ones |
   | `SplitAmount` | `join_split_amounts` (section 3.4), and the native engine for a quantity beside a smaller price |
   | `UncertainSpacing` | the text layer of a PDF file: digits that can be one number or several |
-  | `UnreadableText` | the text layer: a code without a character, or content that cannot be followed |
+  | `UnreadableText` | the text layer and the readers of office files: a code without a character, or content that cannot be followed |
   | `UnreadableRegion` | the native engine: a region without a visible character |
   | `NoConfidence` | a score that is NaN or not between 0 and 1 |
   | `Sideways` | `parse_receipt`, for a number in a text on its side; the confidence stays as it is |
@@ -231,6 +231,8 @@ Known limits:
   | `OneMedium` | a form field or note that is only on the screen or only on paper |
   | `OtherTextThere` | a form field or note where the page has other text |
   | `NotInPicture` | a form field or note that the rendered page lacks, beside the text that OCR reads |
+  | `UnreadPicture` | the readers of office files: a picture, chart or drawing (`docs/19`, section 3.4) |
+  | `UnreadPart` | the readers of office files: a header, footer, note, comment or change (`docs/19`, section 3.4) |
   | `Unknown` | nobody: a cause that a newer version stored is loaded as this one |
 
   More causes can come later (`#[non_exhaustive]`). A stored span without the field loads as before.

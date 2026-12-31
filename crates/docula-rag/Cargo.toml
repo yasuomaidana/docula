@@ -2,6 +2,7 @@
 name = "docula-rag"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Layout-aware table chunking, in-memory vector store, and hybrid BM25 retrieval for docula"
@@ -9,6 +10,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["rag", "bm25", "retrieval", "document", "search"]
 categories = ["text-processing"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["embedag-integration"]

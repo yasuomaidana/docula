@@ -4,7 +4,7 @@ Sovereign document intelligence in Rust: turn PDFs, scans, photos and office fil
 
 You describe the data you want as a Rust type (`#[derive(JsonSchema, Deserialize)]`). `docula` reads the document, reconstructs its layout, and has the model you supply fill in only what that schema allows; `docula` has no model backend of its own yet. Nothing links against `tesseract`, `poppler`, `opencv`, `zbar` or `mupdf`. It is not free of C altogether: the correction history uses SQLite and libpq through `diesel` ([docs/05](docs/05_OCR_AND_SPATIAL_EXTRACTION.md) section 2).
 
-Version 0.1.0, pre-release. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
+Version 0.1.0-beta.1, a beta: the API can still change, and there are [known limits](#known-limits-of-this-beta). It needs Rust 1.94 or newer. The pipeline, schema DFA, validation, routing, rasterization and domain schemas are real, and so is OCR with the feature `native-ocr`; the LLM inference stage is still a scaffold (see [Implemented vs planned](#implemented-vs-planned)). See [DEV_STATUS.md](DEV_STATUS.md) and [CHANGELOG.md](CHANGELOG.md) for exactly what is and is not implemented.
 
 ## How it works
 
@@ -56,15 +56,24 @@ The full design is in [docs/00_MASTER_SPECIFICATION.md](docs/00_MASTER_SPECIFICA
 
 ## Quick start
 
+docula links against **libpq** and **SQLite**, also when you do not use the correction history. Install their development files first:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu | `sudo apt install libpq-dev libsqlite3-dev` |
+| macOS | `brew install libpq`, then set `PQ_LIB_DIR="$(brew --prefix libpq)/lib"` |
+| Windows | `vcpkg install libpq:x64-windows sqlite3:x64-windows`, then set `VCPKG_ROOT` and `VCPKGRS_DYNAMIC=1`, and add `installed\x64-windows\bin` of vcpkg to `PATH` |
+
 ```toml
 [dependencies]
-docula = { git = "https://github.com/yasuomaidana/docula" }
+docula = { version = "0.1.0-beta.1", features = ["native-ocr"] }
 schemars = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 tokio = { version = "1.43", features = ["rt-multi-thread", "macros"] }
 ```
 
 ```rust,ignore
+use docula::ocr::{ModelStore, NativeOcrEngine};
 use docula::schema::{DocuValidate, ValidationError};
 use docula::{DoculaPipeline, DocumentSource};
 use schemars::JsonSchema;
@@ -88,9 +97,12 @@ impl DocuValidate for Receipt {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Reads pictures and scans. The models come from `docula ocr-models download`, see "Command line" below.
+    let ocr = NativeOcrEngine::load(&ModelStore::default_dir()?)?;
     // docula has no backend with real inference yet: `MyBackend` is your own `LlmBackend`.
     // Without one, `process` returns the error `LlmError::NotConfigured`.
     let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(ocr))
         .with_llm_backend(Arc::new(MyBackend::new()))
         .build();
     let source = DocumentSource::from_image_path("receipt.png");
@@ -110,10 +122,15 @@ Tests can use `docula::llm::MockLlmBackend::with_canned_response(json)`, which a
 ### Command line
 
 ```bash
-cargo run -p docula-cli -- extract --input invoice.pdf   # an error for now: the CLI has no LLM backend yet (DOC-1201)
-cargo run -p docula-cli -- inspect --input invoice.pdf   # born-digital or scanned?
-cargo run -p docula-cli -- codes   --input invoice.png   # QR codes and barcodes
+cargo install docula-cli --version 0.1.0-beta.1 --locked
+
+docula ocr-models download            # the OCR models, 31 MB, once; uses `curl`
+docula inspect --input invoice.pdf    # born-digital or scanned?
+docula codes   --input invoice.png    # QR codes and barcodes
+docula extract --input invoice.pdf    # an error for now: the CLI has no LLM backend yet (DOC-1201)
 ```
+
+In a clone, `cargo run -p docula-cli --` takes the place of `docula`.
 
 ### Ready-made domains
 
@@ -144,6 +161,18 @@ Every setting has an in-memory default. Override them with a TOML file, a string
 | Whole-repo clone and `rstest` gate cleanup | **Planned** | Pre-existing debt, tracked separately |
 
 The `oxirag`, `oxillama` and `oxibonsai` dependencies were removed after their 2026-11 relicense to BUSL-1.1 (DOCULA-46); see the [CHANGELOG](CHANGELOG.md).
+
+## Known limits of this beta
+
+These cases can lose or mix text without a warning. Have a person check the result where they matter:
+
+- **PDF pages with digital text:** text drawn as shapes instead of letters is not read, and the result does not say so.
+- **Neighbouring columns of a digital PDF** that nearly touch can be joined: "2" and "100.00" become "2100.00".
+- **Several photos of one document:** the stitch modes `Auto`, `VerticalStrip` and `HorizontalStrip` join pictures even when they do not belong together, and `Auto` can join along the wrong side. `PlanarHomography` refuses most wrong pairs, but not all ([docs/10](docs/10_IMAGE_STITCHING_AND_DEDUPLICATION.md)).
+- **Several documents in one photo** can come out as one document when the table is light or patterned.
+- **OCR** can miss faint print, or read a wrong character with high confidence.
+- **Office files:** cells of `.xlsx` have the stored value without its format: a date is a number of days, 16 % is 0.16, and currency signs and leading zeros of the format are missing. Raised digits stand directly beside the others (12 and a raised 50 are 1250), and text that is struck out or hidden is read like the rest. `.csv` files must have commas between the fields; with semicolons, `100,50` is cut in two. Numbers of lists and texts of `.odp` master pages are not read. Headers, footers, notes, comments and pictures are not read either, but they send the document to review, so most Word files with a logo or a page number in the footer need a person ([docs/19](docs/19_OFIMATIC_OFFICE_SUITE_INGESTION.md) section 3.4).
+- **Office files from strangers:** limit the memory of the process, because a small file can unpack to a very large one.
 
 ## Documentation
 

@@ -91,7 +91,7 @@ impl DoculaPipeline {
                 let unread = unread.map(|picture| {
                     let mut span =
                         SpatialSpan::with_clamped_confidence("\u{FFFD}", picture.bbox, 0, 1.0);
-                    span.distrust(Doubt::UnreadableRegion);
+                    span.distrust(Doubt::UnreadPicture);
                     span
                 });
                 [text_layer, of_pictures.spans, unread.collect()].concat()

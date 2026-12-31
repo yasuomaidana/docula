@@ -167,6 +167,14 @@ fn doubtful_lines_name_the_row_and_the_part_in_doubt() {
     Doubt::NotInPicture,
     "the form field or note is not in the picture of the page that was read"
 )]
+#[case::unread_picture(
+    Doubt::UnreadPicture,
+    "the file has a picture, chart or drawing that was not read"
+)]
+#[case::unread_part(
+    Doubt::UnreadPart,
+    "the file has text beside the body that was not read, such as a header, footer, note, comment or change"
+)]
 #[case::newer(
     Doubt::Unknown,
     "a newer version marked it for a reason that this version does not know"

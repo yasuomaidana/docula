@@ -41,9 +41,31 @@ pub enum Doubt {
     OtherTextThere,
     /// A form field or note that the picture of the page does not show.
     NotInPicture,
+    /// A picture, chart or drawing in an office file, which is not read, or a picture beside the digital text of a PDF that
+    /// was not read, or not all of it.
+    UnreadPicture,
+    /// Text of an office file that is not in its body, such as a header, footer, footnote or comment, and is not read.
+    UnreadPart,
     /// A cause that a newer version stored.
     #[serde(other)]
     Unknown,
+}
+
+impl Doubt {
+    /// The text of the five causes that only form fields and notes have; the last one is [`Doubt::NotInPicture`].
+    const fn of_field_or_note(self) -> &'static str {
+        match self {
+            Self::DisputedValue => {
+                "the value in the form field or note and what the page shows differ, or could not be compared"
+            }
+            Self::HiddenText => "the text is in a form field or note, but cannot be seen",
+            Self::OneMedium => "the form field or note is seen only on the screen or only on paper",
+            Self::OtherTextThere => {
+                "the page has other text at the place of this form field or note"
+            }
+            _ => "the form field or note is not in the picture of the page that was read",
+        }
+    }
 }
 
 impl fmt::Display for Doubt {
@@ -62,18 +84,16 @@ impl fmt::Display for Doubt {
             Self::NoConfidence => "the OCR engine gave no valid confidence",
             Self::Sideways => "the text stands on its side and belongs to no row",
             Self::AmountInParts => "these may be parts of one amount",
-            Self::DisputedValue => {
-                "the value in the form field or note and what the page shows differ, or could not be compared"
-            }
             Self::MarkedForRemoval => "somebody struck out the text there or wants it removed",
             Self::Comment => "it is a comment, which is not printed on the page",
-            Self::HiddenText => "the text is in a form field or note, but cannot be seen",
-            Self::OneMedium => {
-                "the form field or note is seen only on the screen or only on paper"
-            }
-            Self::OtherTextThere => "the page has other text at the place of this form field or note",
-            Self::NotInPicture => {
-                "the form field or note is not in the picture of the page that was read"
+            Self::DisputedValue
+            | Self::HiddenText
+            | Self::OneMedium
+            | Self::OtherTextThere
+            | Self::NotInPicture => self.of_field_or_note(),
+            Self::UnreadPicture => "the file has a picture, chart or drawing that was not read",
+            Self::UnreadPart => {
+                "the file has text beside the body that was not read, such as a header, footer, note, comment or change"
             }
             Self::Unknown => "a newer version marked it for a reason that this version does not know",
         })

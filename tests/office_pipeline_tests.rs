@@ -257,3 +257,28 @@ async fn test_pipeline_csv_spreadsheet_end_to_end() {
     assert_eq!(inv.invoice_number, "INV-CSV-88");
     assert_eq!(inv.total, 550.0);
 }
+
+/// Nobody reads the header of a Word file, so a person has to know that there is one.
+#[tokio::test]
+async fn a_part_that_is_not_read_sends_the_document_to_review() {
+    let body =
+        "<w:document><w:body><w:p><w:r><w:t>A &amp; B</w:t></w:r></w:p></w:body></w:document>";
+    let header = "<w:hdr><w:p><w:r><w:t>Total 50</w:t></w:r></w:p></w:hdr>";
+    let file = zip_archive(&[("word/document.xml", body), ("word/header1.xml", header)]);
+    let format = OfficeFormat::WordProcessing(WordSubtype::Docx);
+    let source = DocumentSource::from_office_bytes(file, format);
+    let answer = r#"{"title": "A & B", "party_a": "A", "party_b": "B", "net_days": 45}"#;
+    let llm = Arc::new(MockLlmBackend::with_canned_response(answer));
+    let pipeline = DoculaPipeline::builder().with_llm_backend(llm).build();
+
+    let result: ExtractionResult<ContractDocument> = pipeline
+        .process_document("doc-docx-header", &source)
+        .await
+        .expect("the pipeline reads the file");
+
+    assert!(result.routed_to_triage);
+    let [reason] = &result.triage_reasons[..] else {
+        panic!("one reason: {:?}", result.triage_reasons);
+    };
+    assert!(reason.contains("such as a header, footer"), "{reason}");
+}

@@ -156,8 +156,10 @@ is large (0.04 of the page, and 0.12 of it wide and high) and not the paper that
 - a name that only the logo shows and that OCR reads with doubt;
 - a doubtful word without a digit, read with less than 0.5 in a small picture that shows no line of print. That is mostly a scribble;
 - without an engine, up to three lines of print in the letterhead or the footer, and text at an angle in a small picture, such as a stamp;
-- print that is not seen as a line where OCR finds nothing either: single letters and some handwriting; and pictures below the smallest share;
-- pictures in office files, which are not looked at.
+- print that is not seen as a line where OCR finds nothing either: single letters and some handwriting; and pictures below the smallest share.
+
+An example for the few-shot pool gets U+FFFD with the cause `Doubt::UnreadPicture` in the place of a picture that was not read. Pictures in
+office files are not read, but reported with the same cause (`docs/19`, section 3.4).
 
 The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line
 with `oxipix`, and each connected part that is at least three times as long as high is one line. An edge is a step of 0.16 of the contrast of

@@ -1,10 +1,10 @@
-use super::born_digital_routes;
-use super::zipio::read_single_entry;
+use super::parts::{odf_header_marks, unread_parts};
+use super::text::{Marks, note, odf_marks, ooxml_marks, read_page};
+use super::zipio::{open_archive, read_entry};
+use super::{born_digital_routes, rtf, text_span, unread_lines};
 use crate::error::IngestError;
 use crate::types::PageRoute;
-use docula_core::{BoundingBox, SpatialSpan, WordSubtype};
-use quick_xml::Reader;
-use quick_xml::events::Event;
+use docula_core::{BoundingBox, Doubt, SpatialSpan, WordSubtype};
 
 /// Extracted textual document partitioned into paginated sections.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,12 +37,22 @@ impl WordProcessingReader {
 
     /// Parses Microsoft Word OpenXML (`.docx`) ZIP streams.
     pub fn read_docx(bytes: &[u8]) -> Result<WordDocument, IngestError> {
-        parse_docx_xml(&read_single_entry(bytes, "DOCX", "word/document.xml")?)
+        let others = ["header", "footer", "footnotes", "endnotes", "comments"];
+        let others = others.map(|name| format!("word/{name}"));
+        read_zip(
+            bytes,
+            ("DOCX", "word/document.xml", ooxml_marks),
+            (&others.each_ref().map(String::as_str), ooxml_marks),
+        )
     }
 
     /// Parses OpenDocument Text (`.odt`) ZIP streams.
     pub fn read_odt(bytes: &[u8]) -> Result<WordDocument, IngestError> {
-        parse_odt_xml(&read_single_entry(bytes, "ODT", "content.xml")?)
+        read_zip(
+            bytes,
+            ("ODT", "content.xml", odf_marks),
+            (&["styles.xml"], odf_header_marks),
+        )
     }
 
     /// Parses plain text bytes into paginated spatial spans.
@@ -55,107 +65,47 @@ impl WordProcessingReader {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .collect();
-        paginate_lines(&lines)
+        Ok(paginate_lines(&lines, &[]))
     }
 
-    /// Parses rich text format (RTF) byte streams by stripping control tags.
+    /// Parses rich text format (RTF) byte streams.
     pub fn read_rtf(bytes: &[u8]) -> Result<WordDocument, IngestError> {
         let text = std::str::from_utf8(bytes)
             .map_err(|e| IngestError::OfficeFormat(format!("Invalid UTF-8 in RTF payload: {e}")))?;
 
-        let stripped = strip_rtf_tags(text);
-        let lines: Vec<&str> = stripped
+        let read = rtf::read_rtf(text)?;
+        let lines: Vec<&str> = read
+            .text
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .collect();
-        paginate_lines(&lines)
+        Ok(paginate_lines(&lines, &read.unread))
     }
 }
 
-/// Parses DOCX XML into paginated paragraphs.
-fn parse_docx_xml(xml: &str) -> Result<WordDocument, IngestError> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-
-    let mut paragraphs = Vec::new();
-    let mut current_para = String::new();
-    let mut in_text = false;
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e) if e.name().as_ref() == "w:t" => {
-                in_text = true;
-            }
-            Event::End(ref e) if e.name().as_ref() == "w:t" => {
-                in_text = false;
-            }
-            Event::End(ref e) if e.name().as_ref() == "w:p" => {
-                let trimmed = current_para.trim();
-                if !trimmed.is_empty() {
-                    paragraphs.push(trimmed.to_string());
-                }
-                current_para.clear();
-            }
-            Event::Text(ref e) if in_text => {
-                current_para.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
+/// Reads the `body` of a ZIP archive, given as format, part and elements, and looks what the `others` hold.
+fn read_zip(
+    bytes: &[u8],
+    body: (&str, &str, Marks),
+    others: (&[&str], Marks),
+) -> Result<WordDocument, IngestError> {
+    let (format, part, marks) = body;
+    let mut archive = open_archive(bytes, format)?;
+    let page = read_page(&read_entry(&mut archive, part, format)?, part, marks)?;
+    let lines = page.lines();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let mut unread = page.unread;
+    for doubt in unread_parts(&mut archive, others.0, others.1)? {
+        note(&mut unread, doubt);
     }
-
-    let line_refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
-    paginate_lines(&line_refs)
+    Ok(paginate_lines(&lines, &unread))
 }
 
-/// Parses ODT XML into paginated paragraphs.
-fn parse_odt_xml(xml: &str) -> Result<WordDocument, IngestError> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-
-    let mut paragraphs = Vec::new();
-    let mut current_para = String::new();
-    let mut in_text = false;
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e)
-                if e.name().as_ref() == "text:p" || e.name().as_ref() == "text:h" =>
-            {
-                in_text = true;
-                current_para.clear();
-            }
-            Event::End(ref e) if e.name().as_ref() == "text:p" || e.name().as_ref() == "text:h" => {
-                in_text = false;
-                let trimmed = current_para.trim();
-                if !trimmed.is_empty() {
-                    paragraphs.push(trimmed.to_string());
-                }
-            }
-            Event::Text(ref e) if in_text => {
-                current_para.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    let line_refs: Vec<&str> = paragraphs.iter().map(String::as_str).collect();
-    paginate_lines(&line_refs)
-}
-
-/// Chunks sequential text lines into pages of normalized spatial spans.
-fn paginate_lines(lines: &[&str]) -> Result<WordDocument, IngestError> {
+/// Chunks sequential text lines into pages of normalized spatial spans. The first page says what is `unread`.
+fn paginate_lines(lines: &[&str], unread: &[Doubt]) -> WordDocument {
     let lines_per_page = 40;
     let mut pages = Vec::new();
-
-    if lines.is_empty() {
-        pages.push(Vec::new());
-        return Ok(WordDocument { pages });
-    }
 
     for (page_idx, chunk) in lines.chunks(lines_per_page).enumerate() {
         let count = chunk.len().max(1) as f32;
@@ -167,39 +117,14 @@ fn paginate_lines(lines: &[&str]) -> Result<WordDocument, IngestError> {
             let y1 = (y0 + step * 0.85).clamp(0.0, 1.0);
 
             let bbox = BoundingBox::from_coords_clamped(0.05, y0, 0.95, y1);
-            page_spans.push(SpatialSpan {
-                text: line.to_string(),
-                bbox,
-                page_index: page_idx,
-                confidence: 1.0,
-                doubt: None,
-            });
+            page_spans.push(text_span(line.to_string(), bbox, page_idx));
         }
         pages.push(page_spans);
     }
 
-    Ok(WordDocument { pages })
-}
-
-/// Strips standard RTF markup commands and brace blocks.
-fn strip_rtf_tags(rtf: &str) -> String {
-    let mut result = String::with_capacity(rtf.len());
-    let mut in_control = false;
-
-    for ch in rtf.chars() {
-        if ch == '\\' {
-            in_control = true;
-        } else if in_control {
-            if ch.is_whitespace() || ch == ';' || ch == '\\' || ch == '{' || ch == '}' {
-                in_control = false;
-                if ch.is_whitespace() {
-                    result.push(' ');
-                }
-            }
-        } else if ch != '{' && ch != '}' {
-            result.push(ch);
-        }
+    if pages.is_empty() {
+        pages.push(Vec::new());
     }
-
-    result
+    pages[0].extend(unread_lines(unread, 0));
+    WordDocument { pages }
 }

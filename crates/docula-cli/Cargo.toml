@@ -2,6 +2,7 @@
 name = "docula-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "Terminal command-line utility for the docula document intelligence engine"
@@ -11,6 +12,9 @@ keywords = ["ocr", "document", "invoice", "receipt", "cli"]
 categories = ["command-line-utilities", "text-processing"]
 # The tests read fixtures of the repository, which a package does not have.
 exclude = ["/tests"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [[bin]]
 name = "docula"

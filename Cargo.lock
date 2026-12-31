@@ -922,6 +922,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "cmov"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
+
+[[package]]
 name = "codepage-437"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1192,6 +1198,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctutils"
+version = "0.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
+dependencies = [
+ "cmov",
+]
+
+[[package]]
 name = "daachorse"
 version = "3.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1372,11 +1387,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "diesel-cte-ext"
-version = "0.3.0"
-source = "git+https://github.com/yasuomaidana/diesel-cte-ext?branch=sync-features-without-diesel-async#c6f442697ceee64956a85a44f14979d462ec01e8"
+name = "diesel-async"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88812a4026631147d0733d0087f1d5e69b65834814b61eb82eb12e9e72150e48"
 dependencies = [
  "diesel",
+ "futures-core",
+ "futures-util",
+ "pin-project-lite",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
+name = "diesel-cte-ext"
+version = "0.4.0-beta1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3cf03560e2802e1cf69e55b6bacfb77432f85332a1387bf6af26980031af65ac"
+dependencies = [
+ "diesel",
+ "diesel-async",
 ]
 
 [[package]]
@@ -1438,6 +1469,7 @@ dependencies = [
  "block-buffer 0.12.1",
  "const-oid",
  "crypto-common 0.2.2",
+ "ctutils",
 ]
 
 [[package]]
@@ -1483,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "docula"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -1518,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "docula-cli"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1540,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "docula-compliance"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "chacha20poly1305",
  "docula-core",
@@ -1554,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "docula-composer"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "docula-core",
  "docula-preprocess",
@@ -1571,7 +1603,7 @@ dependencies = [
 
 [[package]]
 name = "docula-core"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "rstest",
  "serde",
@@ -1585,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "docula-domains"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "chrono",
  "docula-core",
@@ -1601,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "docula-exemplar"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "docula-core",
  "docula-ocr",
@@ -1614,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "docula-hitl"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "chrono",
  "diesel",
@@ -1637,10 +1669,11 @@ dependencies = [
 
 [[package]]
 name = "docula-ingest"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "csv",
  "docula-core",
+ "encoding_rs",
  "gif",
  "image-webp",
  "lopdf",
@@ -1657,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "docula-llm"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "async-trait",
  "candle-core",
@@ -1671,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "docula-ocr"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "docula-core",
  "docula-preprocess",
@@ -1690,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "docula-preprocess"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "base64 0.23.1",
  "docula-core",
@@ -1704,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "docula-rag"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "docula-core",
  "docula-ocr",
@@ -1719,7 +1752,7 @@ dependencies = [
 
 [[package]]
 name = "docula-schema"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "rstest",
  "schemars 1.2.3",
@@ -1730,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "docula-vision-codes"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "docula-core",
  "image",
@@ -1969,6 +2002,12 @@ name = "fair-split"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e09cd2fff05dd534b98d5787295473d93de4e4bd6fbda301a6357a546f253dbc"
+
+[[package]]
+name = "fallible-iterator"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4443176a9f2c162692bd3d352d745ef9413eec5782a80d8fd6f8a1ac692a07f7"
 
 [[package]]
 name = "fancy-regex"
@@ -2397,7 +2436,7 @@ dependencies = [
  "cfg-if",
  "js-sys",
  "libc",
- "wasi",
+ "wasi 0.11.1+wasi-snapshot-preview1",
  "wasm-bindgen",
 ]
 
@@ -2631,6 +2670,15 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hmac"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+dependencies = [
+ "digest 0.11.3",
+]
 
 [[package]]
 name = "home"
@@ -3317,6 +3365,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
+name = "libredox"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "libsqlite3-sys"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3504,7 +3561,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1788edb87fdc09c7e26304471e2f5be8cdefb1b6930d6e3985fc02ff53bf86ee"
 dependencies = [
  "libc",
- "wasi",
+ "wasi 0.11.1+wasi-snapshot-preview1",
  "windows-sys 0.61.2",
 ]
 
@@ -3854,6 +3911,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-system-configuration"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7216bd11cbda54ccabcab84d523dc93b858ec75ecfb3a7d89513fa22464da396"
+dependencies = [
+ "objc2-core-foundation",
+]
+
+[[package]]
 name = "office_oxide"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3931,8 +3997,9 @@ dependencies = [
 
 [[package]]
 name = "oxipix"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa5ae5e434fa242491157016bc55e8e62128bdeca68eec59be58ca14c6ef884a"
 dependencies = [
  "image",
  "oxipix-gpu",
@@ -3943,16 +4010,18 @@ dependencies = [
 
 [[package]]
 name = "oxipix-core"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2fa248c081c8088dd640ab369e413dbb2c7cda58d5c74ae54ad6b6554d50e0cb"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "oxipix-gpu"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "743b9346adbf161981dbb6a902aa34fddbb505e0dad9c5d79c79e57c5965a6af"
 dependencies = [
  "bytemuck",
  "futures-channel",
@@ -3965,8 +4034,9 @@ dependencies = [
 
 [[package]]
 name = "oxipix-imgproc"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81b1b9cc1cbfaf752588c504cc28a28cd2297b3b7cbba9710d89bf1b438769f5"
 dependencies = [
  "image",
  "num-complex",
@@ -3977,8 +4047,9 @@ dependencies = [
 
 [[package]]
 name = "oxipix-mosaic"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba2eaaa0b016ba4555f2effa9a19bec433fbc48d550d4c7849101f92e6fdc423"
 dependencies = [
  "image",
  "oxipix-core",
@@ -3988,8 +4059,9 @@ dependencies = [
 
 [[package]]
 name = "oxipix-vectorize"
-version = "0.2.1"
-source = "git+https://github.com/yasuomaidana/oxipix?rev=a150fdd044d99551d049e8dfabfc9cae72423a2e#a150fdd044d99551d049e8dfabfc9cae72423a2e"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b4591cec15758b6001041ddaa4fb74cb772147adb517d0bdebf519e19e61950"
 dependencies = [
  "image",
  "oxipix-core",
@@ -4166,6 +4238,16 @@ dependencies = [
 
 [[package]]
 name = "phf"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
+dependencies = [
+ "phf_shared 0.13.1",
+ "serde",
+]
+
+[[package]]
+name = "phf"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
@@ -4203,6 +4285,15 @@ name = "phf_shared"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
+dependencies = [
+ "siphasher",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
  "siphasher",
 ]
@@ -4328,6 +4419,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
 dependencies = [
  "portable-atomic",
+]
+
+[[package]]
+name = "postgres-protocol"
+version = "0.6.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fa7b6325c7a79f4910bff926c57c858fd5fcd64ce0d8e8da19ab0719466ce0"
+dependencies = [
+ "base64 0.23.1",
+ "byteorder",
+ "bytes",
+ "fallible-iterator",
+ "hmac",
+ "md-5",
+ "memchr",
+ "rand 0.10.3",
+ "sha2 0.11.1",
+ "stringprep",
+]
+
+[[package]]
+name = "postgres-types"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3902ad2ac8331c9df9985aeeb2f8b194fbbdae9d9ad5f00c33e9cf6aa1536a08"
+dependencies = [
+ "bytes",
+ "fallible-iterator",
+ "postgres-protocol",
 ]
 
 [[package]]
@@ -6005,6 +6125,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-postgres"
+version = "0.7.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe2abe36f278f336bb3c4204c0e700afe15769872a68df39d4c1351e33a2cf69"
+dependencies = [
+ "async-trait",
+ "byteorder",
+ "bytes",
+ "fallible-iterator",
+ "futures-channel",
+ "futures-util",
+ "log",
+ "parking_lot",
+ "percent-encoding",
+ "phf 0.13.1",
+ "pin-project-lite",
+ "postgres-protocol",
+ "postgres-types",
+ "rand 0.10.3",
+ "socket2",
+ "tokio",
+ "tokio-util",
+ "whoami",
+]
+
+[[package]]
 name = "tokio-rustls"
 version = "0.26.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6492,12 +6638,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
 
 [[package]]
+name = "wasi"
+version = "0.14.7+wasi-0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "883478de20367e224c0090af9cf5f9fa85bed63a95c1abf3afc5c083ebc06e8c"
+dependencies = [
+ "wasip2",
+]
+
+[[package]]
 name = "wasip2"
 version = "1.0.4+wasi-0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b67efb37e106e55ce722a510d6b5f9c17f083e5fc79afc2badeb12cc313d9487"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "wasite"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66fe902b4a6b8028a753d5424909b764ccf79b7a209eac9bf97e59cda9f71a42"
+dependencies = [
+ "wasi 0.14.7+wasi-0.2.4",
 ]
 
 [[package]]
@@ -6793,6 +6957,19 @@ dependencies = [
  "naga-types",
  "raw-window-handle",
  "static_assertions",
+ "web-sys",
+]
+
+[[package]]
+name = "whoami"
+version = "2.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "626c4bac6755d76ffc12cb01b2eac751db1996b9e0041de9aa02c8c211ddc82c"
+dependencies = [
+ "libc",
+ "libredox",
+ "objc2-system-configuration",
+ "wasite",
  "web-sys",
 ]
 

@@ -2,6 +2,7 @@
 name = "docula-ingest"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["docula contributors"]
 license.workspace = true
 description = "PDF hierarchy inspection, font ToUnicode validation, and intelligent document routing heuristics"
@@ -9,6 +10,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["pdf", "document", "text-extraction", "routing"]
 categories = ["text-processing", "parser-implementations"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [dependencies]
 docula-core = { workspace = true }
@@ -25,6 +29,8 @@ gif = { version = "0.13", default-features = false, features = ["std"] }
 image-webp = "0.2"
 # `lopdf` uses it too.
 unicode-normalization = "0.1.25"
+# The code pages of RTF files. `lopdf` uses it too.
+encoding_rs = "0.8"
 
 [dev-dependencies]
 rstest = "0.28.0"

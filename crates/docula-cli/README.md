@@ -2,14 +2,25 @@
 
 Terminal front end for the engine.
 
+## Install
+
+```bash
+cargo install docula-cli --version 0.1.0-beta.1 --locked
+```
+
+It links against **libpq** and **SQLite**: install their development files first
+([commands for each system](../../README.md#quick-start)). It needs Rust 1.94 or newer. `docula ocr-models download` uses `curl`.
+
 ## Commands
 
 ```bash
-cargo run -p docula-cli -- extract --input invoice.pdf --dpi 150
-cargo run -p docula-cli -- ocr-models download
-cargo run -p docula-cli -- inspect --input invoice.pdf
-cargo run -p docula-cli -- codes   --input invoice.png
+docula ocr-models download
+docula inspect --input invoice.pdf
+docula codes   --input invoice.png
+docula extract --input invoice.pdf --dpi 150
 ```
+
+In a clone, `cargo run -p docula-cli --` takes the place of `docula`.
 
 - `extract` **ends with an error for now**: it needs an LLM backend and this command line has none yet (DOC-1201). The
   message says how to go on. It comes before the file is read or OCR models are needed, and nothing is printed on stdout. With a backend it runs the full pipeline (flags: `--config`, `--dpi`, `--no-redaction`, `--no-codes`, `--ocr-models`) and prints JSON on stdout. It reads the **first page**
