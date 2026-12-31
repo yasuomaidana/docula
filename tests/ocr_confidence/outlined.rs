@@ -20,7 +20,7 @@ struct Reads(&'static [(&'static str, f32)]);
 impl OcrEngine for Reads {
     fn extract_spans(&self, image: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
         assert!(image.pixels().any(|pixel| pixel[0] < 90), "the letters");
-        assert!(image.height() < 200, "only that part of the page");
+        assert!(image.height() < 800, "only that part of the page");
         let place = BoundingBox::from_coords_clamped(0.1, 0.3, 0.9, 0.7);
         let span = |(text, confidence): &(&str, f32)| {
             SpatialSpan::with_clamped_confidence(*text, place, 0, *confidence)
@@ -56,6 +56,30 @@ async fn an_outlined_text_that_is_read_with_doubt_goes_to_review(
     let (_, result) = extract(&letter, Reads(reads)).await;
     assert!(result.routed_to_triage);
     assert!(reasons(&result).contains(text), "{result:?}");
+}
+
+/// Finds text only up to the middle of the amount.
+struct ReadsHalf;
+
+impl OcrEngine for ReadsHalf {
+    fn extract_spans(&self, _: &RgbaImage) -> Result<Vec<SpatialSpan>, OcrError> {
+        let place = BoundingBox::from_coords_clamped(0.1, 0.3, 0.5, 0.7);
+        Ok(vec![SpatialSpan::with_clamped_confidence(
+            "72", place, 0, 0.97,
+        )])
+    }
+}
+
+/// The file says how long the line is, so what OCR leaves out of it is known.
+#[rstest]
+#[tokio::test]
+async fn an_outlined_line_that_is_read_in_part_goes_to_review(letter: DocumentSource) {
+    let (_, result) = extract(&letter, ReadsHalf).await;
+    assert!(result.formatted_text.contains("72"), "{result:?}");
+    assert!(
+        reasons(&result).contains("1 outlined text was not read: on page 1, 17 %"),
+        "{result:?}"
+    );
 }
 
 const NOT_READ: &str =

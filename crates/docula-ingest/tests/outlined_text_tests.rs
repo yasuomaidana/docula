@@ -71,7 +71,7 @@ fn an_outlined_amount_is_named(#[case] content: String) {
     let [place] = &places[..] else {
         panic!("one place: {places:?}");
     };
-    assert!(place.is_outlined);
+    assert!(!place.outlined.is_empty());
     let (from, to) = (place.bbox.top_left, place.bbox.bottom_right);
     assert!(from.x < to.x && from.y < to.y, "{place:?}");
 }
@@ -117,5 +117,5 @@ fn outlined_text_with_invisible_text_on_it_is_a_searchable_page(amount: String) 
 fn outlined_text_on_a_picture_is_one_place(amount: String) {
     let (places, _) = route(&("q 100 0 0 100 180 350 cm /X Do Q ".to_string() + &amount));
     assert_eq!(places.len(), 1);
-    assert!(places[0].is_outlined);
+    assert!(!places[0].outlined.is_empty());
 }

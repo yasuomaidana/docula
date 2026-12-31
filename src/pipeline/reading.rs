@@ -66,7 +66,7 @@ impl Unread {
                 per_cent(corner.x),
                 per_cent(corner.y),
             );
-            if picture.is_outlined {
+            if !picture.outlined.is_empty() {
                 self.outlined.push(place);
             } else {
                 let share = per_cent(picture.share);

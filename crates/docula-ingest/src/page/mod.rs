@@ -88,8 +88,8 @@ impl PageContent {
         patches
             .filter_map(|patch| {
                 let lines = self.outlines.lines.iter();
-                let lines = lines.filter(|line| patch.area.touches(line.area));
-                let letters: usize = lines.map(|line| line.letters).sum();
+                let lines: Vec<_> = lines.filter(|line| patch.area.touches(line.area)).collect();
+                let letters: usize = lines.iter().map(|line| line.letters).sum();
                 if letters == 0 && !self.can_hold_text(&patch, config) {
                     return None;
                 }
@@ -109,7 +109,7 @@ impl PageContent {
                 Some(PicturePlace {
                     bbox: patch.area.bounding_box(),
                     share: patch.share,
-                    is_outlined: letters > 0,
+                    outlined: lines.iter().map(|line| line.area.bounding_box()).collect(),
                     text_on_it: text.map(Run::bounding_box).collect(),
                 })
             })
