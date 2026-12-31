@@ -1,8 +1,23 @@
+use crate::business::{is_clabe, names_a_clabe};
 use crate::card;
 use crate::directive::ActionDirective;
+use crate::page::rows::stands_before;
+use crate::page::split_cards;
 use crate::pattern::CensorPattern;
 use docula_core::{BoundingBox, SpatialSpan};
 use image::{Rgba, RgbaImage};
+use std::borrow::Cow;
+
+/// What [`ComplianceRedactor::judge_page`] says of one span.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Judgement {
+    /// [`ComplianceRedactor::auto_censor`] removes the span.
+    pub is_censored: bool,
+    /// What looks like a card number may be another number.
+    pub is_doubtful: bool,
+    /// The span holds text beside the censored number, which is removed with it.
+    pub holds_other_text: bool,
+}
 
 /// Pure-Rust deterministic compliance engine for pixel blackouts and PII purge.
 #[derive(Clone, Debug)]
@@ -77,23 +92,56 @@ impl ComplianceRedactor {
     }
 
     /// Whether [`ComplianceRedactor::auto_censor`] removes this text wherever it stands. See
-    /// [`ComplianceRedactor::censors_span`] for a text on a page.
+    /// [`ComplianceRedactor::judge_page`] for the texts of a page.
     #[must_use]
     pub fn censors(&self, text: &str) -> bool {
         self.censoring().any(|p| p.is_match(text.trim()))
     }
 
-    /// Whether [`ComplianceRedactor::auto_censor`] removes this span from a page with these spans.
+    /// Judges each span of a page, in their order.
     ///
-    /// That is so when it [`censors`](Self::censors) the text. It is also so for an article number when a span in front
-    /// of it names a kind of card or ends with a few digits: together they could be a card number that was cut in two.
+    /// A span is censored when its text alone [`is`](Self::censors). With the default card pattern it is also censored
+    /// when a card number is cut into several spans and a part of it stands there, and when it is the line of an
+    /// article behind a span that names a kind of card or ends with digits that could be the first part of one.
     #[must_use]
-    pub fn censors_span(&self, span: &SpatialSpan, page: &[SpatialSpan]) -> bool {
-        self.censors(&span.text)
-            || self.spares_article(&span.text)
-                && page
-                    .iter()
-                    .any(|other| stands_before(other, span) && card::may_begin_a_card(&other.text))
+    pub fn judge_page(&self, page: &[SpatialSpan]) -> Vec<Judgement> {
+        let split = if self.censoring().any(CensorPattern::is_card) {
+            split_cards(page)
+        } else {
+            vec![None; page.len()]
+        };
+        let spans = page.iter().zip(split);
+        spans
+            .map(|(span, card)| self.judge(span, card, page))
+            .collect()
+    }
+
+    /// `card` says whether a part of a card number stands in the span, and whether that is sure.
+    fn judge(&self, span: &SpatialSpan, card: Option<bool>, page: &[SpatialSpan]) -> Judgement {
+        let text = &with_name_of_account(span, page);
+        if self.censors(text) {
+            Judgement {
+                is_censored: true,
+                is_doubtful: self.is_doubtful(text),
+                holds_other_text: self.has_text_beside_matches(text),
+            }
+        } else if card.is_some() || self.is_behind_a_first_part(span, page) {
+            Judgement {
+                is_censored: true,
+                is_doubtful: card != Some(true),
+                holds_other_text: text.contains(char::is_alphabetic),
+            }
+        } else {
+            Judgement::default()
+        }
+    }
+
+    fn is_behind_a_first_part(&self, span: &SpatialSpan, page: &[SpatialSpan]) -> bool {
+        self.spares_article(&span.text)
+            && page
+                .iter()
+                .filter(|other| stands_before(other, span))
+                .any(|other| card::may_begin_a_card(&other.text, &span.text))
     }
 
     /// Whether a pattern would match if the text were not an article number.
@@ -131,10 +179,10 @@ impl ComplianceRedactor {
     pub fn auto_censor(&self, image: &mut RgbaImage, spans: &mut Vec<SpatialSpan>) -> usize {
         let mut bboxes_to_censor = Vec::new();
         let mut redacted_count = 0;
-        let page = spans.clone();
+        let mut judgements = self.judge_page(spans).into_iter();
 
         spans.retain(|span| {
-            if self.censors_span(span, &page) {
+            if judgements.next().is_some_and(|judged| judged.is_censored) {
                 bboxes_to_censor.push(span.bbox);
                 redacted_count += 1;
                 false
@@ -155,16 +203,12 @@ impl ComplianceRedactor {
     }
 }
 
-/// Whether `other` stands on the row of `span` to its left, or on the next rows above.
-fn stands_before(other: &SpatialSpan, span: &SpatialSpan) -> bool {
-    let middle = |span: &SpatialSpan| f32::midpoint(span.bbox.top_left.y, span.bbox.bottom_right.y);
-    let height = span.bbox.height();
-    let above = middle(span) - middle(other);
-    let is_left = other.bbox.top_left.x < span.bbox.top_left.x;
-    other.page_index == span.page_index
-        && if above.abs() < height / 2.0 {
-            is_left
-        } else {
-            (0.0..3.0 * height).contains(&above)
-        }
+/// The text of the span. A CLABE gets its name before it when that stands in another span, as in a form.
+fn with_name_of_account<'a>(span: &'a SpatialSpan, page: &[SpatialSpan]) -> Cow<'a, str> {
+    let is_name = |other: &SpatialSpan| names_a_clabe(&other.text) && stands_before(other, span);
+    if is_clabe(span.text.trim()) && page.iter().any(is_name) {
+        Cow::Owned(format!("CLABE {}", span.text))
+    } else {
+        Cow::Borrowed(&span.text)
+    }
 }
