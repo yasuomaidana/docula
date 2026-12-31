@@ -15,8 +15,6 @@ const MAX_GAP: f32 = 0.14;
 /// A stroke across the line of more than this many inches is the edge of the paper or a rule of a table, not a letter. It
 /// would join the lines above each other. The letters of 25 points have strokes of this length.
 const MAX_STROKE: f32 = 0.25;
-/// The same for a headline: letters of 50 points.
-const MAX_LARGE_STROKE: f32 = 0.5;
 /// The lowest print that can be read has letters of this many pixels. A row of dashes is thinner. On a tilted page its box is
 /// not, so the mean height counts too.
 const MIN_HEIGHT: u32 = 4;
@@ -46,17 +44,18 @@ impl PrintLine {
 /// of handwriting can give some too.
 #[must_use]
 pub fn lines_of_print(picture: &GrayImage, dpi: u32) -> Vec<PrintLine> {
-    lines(picture, dpi, MAX_STROKE)
+    lines(picture, dpi)
 }
 
 /// Like [`lines_of_print`], with letters of up to 50 instead of 25 points. In a picture of a receipt on a dark table the edge
 /// of the paper can join its lines, so ask for these only when there are no others.
 #[must_use]
 pub fn lines_of_large_print(picture: &GrayImage, dpi: u32) -> Vec<PrintLine> {
-    lines(picture, dpi, MAX_LARGE_STROKE)
+    // With twice as many dots per inch the same letters are half as large.
+    lines(picture, 2 * dpi)
 }
 
-fn lines(picture: &GrayImage, dpi: u32, max_stroke: f32) -> Vec<PrintLine> {
+fn lines(picture: &GrayImage, dpi: u32) -> Vec<PrintLine> {
     let (dark, light) = brightness(picture).unwrap_or_default();
     let step = ((MIN_STEP * f32::from(light - dark)) as u8).max(NOISE);
     let radius = |inches: f32| ((inches * dpi as f32 / 2.0) as u32).max(1);
@@ -71,7 +70,7 @@ fn lines(picture: &GrayImage, dpi: u32, max_stroke: f32) -> Vec<PrintLine> {
         };
         let one = turned(1, 0);
         let strokes = threshold_binary(&gradient(picture, one.0, one.1), step);
-        let tall = turned(0, radius(max_stroke));
+        let tall = turned(0, radius(MAX_STROKE));
         let letters = top_hat(&strokes, tall.0, tall.1);
         let gap = turned(radius(MAX_GAP), 0);
         let print = close(&letters, gap.0, gap.1);

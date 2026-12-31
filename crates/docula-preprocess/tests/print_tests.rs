@@ -99,12 +99,12 @@ fn a_tilted_row_of_dashes_is_no_print() {
     assert_eq!(lines_of_print(&picture, 150), []);
 }
 
-/// Strokes as high as the digits of 32 points.
+/// Strokes as high and as far apart as those of "UUU" in 32 points.
 #[test]
 fn letters_of_a_headline_are_found_when_they_are_asked_for() {
     let mut picture = GrayImage::from_pixel(500, 160, Luma([240]));
     for (x, y) in (40..400).flat_map(|x| (50..100).map(move |y| (x, y))) {
-        if x % 30 < 10 {
+        if x % 35 < 6 {
             picture.put_pixel(x, y, Luma([30]));
         }
     }
