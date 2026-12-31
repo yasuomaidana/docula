@@ -152,6 +152,10 @@ pub struct SwissQrInvoice {
 }
 ```
 
+The model gets the content of a code without what is censored on a page, such as an IBAN
+([docs/14, section 4.2](14_COMPLIANCE_AND_NON_STORING.md)). `ExtractionResult::optical_codes` holds the complete content: take an IBAN from
+there.
+
 ---
 
 ## 5. Standard Financial QR Code Parsers

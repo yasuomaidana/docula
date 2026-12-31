@@ -83,7 +83,7 @@ pub(crate) fn find_near(text: &str, is_card_named: bool) -> Vec<Found> {
 }
 
 /// The ranges from first to last, those that overlap as one.
-fn in_order(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+pub(crate) fn in_order(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     ranges.sort_by_key(|range| range.start);
     let mut joined: Vec<Range<usize>> = Vec::new();
     for range in ranges {

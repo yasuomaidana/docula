@@ -167,7 +167,7 @@ impl ComplianceRedactor {
         })
     }
 
-    fn censoring(&self) -> impl Iterator<Item = &CensorPattern> {
+    pub(crate) fn censoring(&self) -> impl Iterator<Item = &CensorPattern> {
         let patterns = self.patterns.iter();
         patterns.filter(|p| p.action() == ActionDirective::Censor)
     }

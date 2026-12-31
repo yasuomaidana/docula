@@ -213,8 +213,6 @@ row in ten with 18 digits or more in boxes, such as an account number or a tax n
 - a card in boxes of two digits each, when no kind of card is named near it;
 - a card in boxes of one digit behind other boxes with digits in the same step, when the page names no kind of card;
 - a card with an `x`, or with superscript digits, between or in its groups;
-- a card number in a QR code or bar code: the prompt gets the content of a code as it is (DOCULA-94);
-- a card number in an example of the pool: the prompt gets its text and its answer as they are (DOCULA-94);
 - a card of which one part is raised by a sixth to two thirds of its height, so that the part is a row of its own (one page in ten);
 - a card with a tall word on its side between two of its parts, on a page with almost no other text;
 - a card cut into parts of one to four digits in other groups than those of a card, when a part is so narrow that it looks like text on
@@ -229,6 +227,64 @@ sizes and prices, such as `3.30 3.02 51x738` (less than one in a thousand of the
 A pattern of your own from `CensorPattern::new` matches exactly as it is written. `ExemplarSanitizer` has the same rules, also for
 spans that hold parts of one number and for numbers in JSON, and masks article numbers too. It does not see a number that is cut over
 several JSON strings (DOCULA-95).
+
+### 4.2 What reaches the model
+
+**Tax numbers, phone numbers, e-mail addresses, names and addresses go to the model**, from pages, codes and examples: the extraction
+needs them. The default patterns censor only card numbers, an IBAN that stands alone, and US Social Security Numbers. While
+`enable_redaction` is on, which is the default, the same patterns hold for every part of the prompt:
+
+| Part of the prompt | What is done |
+|---|---|
+| Text of the page | censored span by span, as above |
+| Content of an optical code, and its payment fields | each censored value is replaced by `[MASKED]`, the rest stays |
+| Examples: text, JSON answer and document type | the same; where a page loses a whole span, the example has `[MASKED]`. The keys of the JSON stay |
+| Text of other documents from the index of `RagRetriever` | like a code |
+| Errors of an answer that is asked for again | not censored: they quote the answer of the model, which saw censored text only |
+| JSON schema with its descriptions | not censored: it is written by the developer |
+| File name, document id, metadata of the file and of examples, reasons for review, corrections of reviewers | not in the prompt. A correction gets there as an example |
+| Pictures | not in the prompt |
+
+**To censor more**, add a pattern of your own. It holds for all four kinds of text:
+
+```rust
+let mut redactor = ComplianceRedactor::default();
+redactor.add_pattern(CensorPattern::new(
+    "rfc",
+    r"\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b",
+    ActionDirective::Censor,
+)?);
+let pipeline = DoculaPipeline::builder()
+    .with_compliance_redactor(redactor)
+    .build();
+```
+
+A page loses the whole span in which the pattern matches; the other texts lose only the match. Of a card number that is cut into
+rows they lose each of these rows. A pattern with `^` and `$` is tried on
+each line of a code and on each part of it, such as the values of a link, and so are the fields of a payment code. A model that sees
+`[MASKED]` is told what it stands for. An example whose answer holds `[MASKED]` can still teach it to answer that, so censor a value only
+when you do not want it extracted. If an answer holds `[MASKED]`, the document goes to review.
+
+The result and the comparison with the payment codes use the complete values, inside the process. If a masked number may be no card number, the
+document goes to review; for an example, `exemplar_doubts` says so. An EAN or UPC bar code holds an article number, so it is not judged as a card number.
+The billing information of a Swiss QR-bill (`//S1/…`) is judged field by field. A code is read without a mistake, so a number of 13 digits
+or more in one piece in a link stays when it cannot be a card number: it fails the check, or no card begins like it. This does not hold
+beside other digits, or in a line that names a kind of card.
+
+**These correct documents still go to review:** those with a number of 13 to 16 digits in a code outside of a link, nine times in ten.
+Examples are Code 128 with a parcel number, the 14 digits on a carton (ITF), and the phone number of a contact with its country code
+(`+49 819 26154811`). A page with such a number goes to review too.
+
+**What can still leak from a code or an example:** besides what leaks from a page:
+
+- a value that is packed or encoded, except for `%40` and the like in links; also one that is encoded twice (`%2534111…`);
+- in a link of a code, a card of an issuer that is not known here, such as Uzcard (`8600`) or Humo (`9860`): a page censors it, because it
+  has 16 digits;
+- a card number or IBAN in a key of the JSON, because the keys stay;
+- a card number cut over several fields or items of a list, such as `a=4111&b=1111&…` or `["4111", "1111", "1111", "1111"]`;
+- a card number written as a number with decimals, such as `4111111111111111.0`;
+- a misread number that only the name of a card gives away (17 to 19 digits), when that name is not its key or the key of the object
+  directly around it.
 
 ---
 
