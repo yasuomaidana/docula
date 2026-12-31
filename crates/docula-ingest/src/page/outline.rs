@@ -77,6 +77,10 @@ impl Shape {
             && self.bottom >= other.bottom
     }
 
+    fn edges(&self) -> [u32; 4] {
+        [self.left, self.right, self.top, self.bottom].map(f32::to_bits)
+    }
+
     fn height(&self) -> f32 {
         self.bottom - self.top
     }
@@ -143,6 +147,8 @@ struct Row {
     letters: Vec<Shape>,
     /// Dots, commas and hyphens.
     small: usize,
+    /// The edges of all shapes. Some programs fill a whole word and then draw the lines around its letters.
+    seen: HashSet<[u32; 4]>,
 }
 
 impl Row {
@@ -150,6 +156,7 @@ impl Row {
     fn take(&mut self, shape: Shape) -> Result<(), Shape> {
         let Some(bounds) = &mut self.bounds else {
             if is_letter(&shape) {
+                self.seen.insert(shape.edges());
                 self.bounds = Some(shape);
                 self.letters.push(shape);
             }
@@ -157,6 +164,9 @@ impl Row {
         };
         if shape.height().max(shape.width()) > *HEIGHT.end() {
             return Ok(()); // Paper, a frame or a rule around or below the text.
+        }
+        if self.seen.contains(&shape.edges()) {
+            return Ok(());
         }
         // A frame around the letters, painted before them or after them.
         let of_other_path = self.letters.last().filter(|last| last.path != shape.path);
@@ -184,6 +194,7 @@ impl Row {
             return Err(shape);
         }
         if is_small {
+            self.seen.insert(shape.edges());
             self.small += 1;
             bounds.unite(&shape);
             return Ok(());
@@ -191,6 +202,7 @@ impl Row {
         if !is_letter(&shape) || MIN_HEIGHT_SHARE * shape.height() > height {
             return Err(shape);
         }
+        self.seen.insert(shape.edges());
         bounds.unite(&shape);
         // The holes of an "8" come before or after the line around it. Painted twice, it is one letter too.
         if !self.letters.last().is_some_and(|last| last.holds(&shape)) {
