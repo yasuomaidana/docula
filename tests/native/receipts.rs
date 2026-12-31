@@ -168,10 +168,8 @@ impl docula::DocuValidate for Doc {
     }
 }
 
-/// The same picture through the whole pipeline, up to the review gate.
-#[tokio::test]
-#[ignore = "needs the OCR models"]
-async fn raised_cents_in_a_picture_reach_the_model_as_amounts() {
+/// A picture through the whole pipeline, up to the review gate.
+async fn extract(picture: &str) -> docula::ExtractionResult<Doc> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let store = ModelStore::default_dir().expect("model directory");
     let engine = NativeOcrEngine::load(&store).unwrap_or_else(|error| panic!("{error}"));
@@ -180,10 +178,17 @@ async fn raised_cents_in_a_picture_reach_the_model_as_amounts() {
         .with_ocr_engine(Arc::new(engine))
         .with_llm_backend(Arc::new(answer))
         .build();
-    let source = DocumentSource::ImagePath(fixtures.join("two_sizes/raised-cents.png"));
+    let source = DocumentSource::ImagePath(fixtures.join(picture));
     let result = pipeline.process_document::<Doc>("doc", &source).await;
     let result = result.expect("extraction");
     println!("{}\n{:?}", result.formatted_text, result.triage_reasons);
+    result
+}
+
+#[tokio::test]
+#[ignore = "needs the OCR models"]
+async fn raised_cents_in_a_picture_reach_the_model_as_amounts() {
+    let result = extract("two_sizes/raised-cents.png").await;
     for amount in ["$3.50", "$12.25", "$4.99", "$20.74"] {
         assert!(
             result.formatted_text.contains(amount),
@@ -192,6 +197,22 @@ async fn raised_cents_in_a_picture_reach_the_model_as_amounts() {
         );
     }
     assert!(!result.routed_to_triage, "{:?}", result.triage_reasons);
+}
+
+/// The digits "1246" are on the paper, so the person has to read why they are in doubt.
+#[tokio::test]
+#[ignore = "needs the OCR models"]
+async fn the_person_reads_that_cents_may_be_missing() {
+    let result = extract("two_sizes/old-style-figures.png").await;
+    assert!(result.routed_to_triage);
+    let mut reasons = result.triage_reasons.iter();
+    let reason = reasons.find(|reason| reason.starts_with(r#"Check "1246" on line"#));
+    let cause = "other amounts on the page have small cents, which may be missing here or joined to the amount";
+    assert!(
+        reason.is_some_and(|reason| reason.ends_with(cause)),
+        "{:?}",
+        result.triage_reasons
+    );
 }
 
 /// Names and prices are a part of a row apart on this paper and cannot be matched with certainty.

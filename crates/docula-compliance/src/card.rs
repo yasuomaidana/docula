@@ -2,16 +2,25 @@
 //!
 //! A leaked card number is far worse than a censored article number. What is not censored at all is in `article`.
 
-use crate::article::{is_price, names_a_card};
+use crate::article::{is_amount, is_article_line, is_price, names_a_card};
+use crate::digits::{Edges, Group, Link, groups};
+use crate::finder::is_card_number;
 use regex::Regex;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
-const CARD_LENGTHS: RangeInclusive<usize> = 13..=19;
+pub(crate) const CARD_LENGTHS: RangeInclusive<usize> = 13..=19;
 
 /// The first part of a card number of up to 19 digits, when the last 13 stand somewhere else. One or two digits are a
 /// quantity.
 const FIRST_PART: RangeInclusive<usize> = 3..=6;
+
+/// The digits of a size, such as `600ML` or `1500ML`.
+const MAX_SIZE: usize = 4;
+
+/// The first digits of payment cards.
+pub(crate) static CARD_PREFIX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:[3-6]|2[2-7])").expect("static regex is valid"));
 
 /// A date or a time. With four digits in front of only two others it must begin with a year.
 static DATE: LazyLock<Regex> = LazyLock::new(|| {
@@ -19,40 +28,59 @@ static DATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(date).expect("static regex is valid")
 });
 
-/// An amount with thousands or a weight, such as `1.000`, `12,999.00` or `0.350`, or a number with one decimal.
-static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:[0-9]{1,2}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{1,3}[.,][0-9])$")
-        .expect("static regex is valid")
-});
+pub(crate) fn is_date(word: &str) -> bool {
+    DATE.is_match(word)
+}
 
-/// Whether the text that begins with a number holds a sure card number there: some of its first groups have together
-/// the length of a card number and pass its check. A number that begins with an EAN-13 is never sure.
-pub(crate) fn is_sure_card(text: &str) -> bool {
-    let is_part = |c: &char| c.is_ascii_digit() || matches!(c, ' ' | '-');
-    let run: String = text.chars().take_while(is_part).collect();
-    let mut groups = run.split([' ', '-']);
-    let mut digits = groups.next().unwrap_or_default().to_string();
-    let begins_with_ean = is_ean(&digits);
-    let is_card = |digits: &str| CARD_LENGTHS.contains(&digits.len()) && passes_luhn(digits);
-    !begins_with_ean
-        && (is_card(&digits)
-            || groups.any(|group| {
-                digits.push_str(group);
-                is_card(&digits)
-            }))
+/// Where a sure card number stands in the text that begins with a number: some of its first groups have together the
+/// length of a card number and pass its check. A number that begins with an EAN-13 is never sure.
+pub(crate) fn sure_card(text: &str) -> Option<Range<usize>> {
+    let groups = groups(text, Edges::Letters);
+    let mut digits = String::new();
+    for group in &groups {
+        let is_linked = matches!(group.link, Some(Link::Blank | Link::Dash));
+        if !digits.is_empty() && !is_linked || group.misread > 0 {
+            return None;
+        }
+        digits += &group.digits;
+        if is_ean(&digits) && group.link.is_none() {
+            return None;
+        }
+        if CARD_LENGTHS.contains(&digits.len()) && passes_luhn(&digits) {
+            return Some(groups[0].range.start..group.range.end);
+        }
+    }
+    None
+}
+
+/// Whether the last digits of `before`, one to six of them, and this article number are a card number together. Words
+/// may stand between them. Sizes such as `600ML` and all digits in the line of an article do not count.
+fn completes_a_card(before: &str, number: &str) -> bool {
+    let groups = groups(before, Edges::Letters);
+    let is_size = |group: &Group| {
+        let behind = before[group.range.end..].chars().next();
+        group.digits.len() <= MAX_SIZE && behind.is_some_and(char::is_alphabetic)
+    };
+    let last = groups.last().filter(|group| !is_size(group));
+    last.is_some_and(|group| {
+        group.digits.len() <= *FIRST_PART.end()
+            && is_card_number(&format!("{}{number}", group.digits))
+            && !is_article_line(before)
+    })
 }
 
 /// Whether what follows this text can be the rest of a card number: the text names a kind of card, or ends with digits
-/// that could be the first part. Signs and the name of a card may stand behind them.
-pub(crate) fn may_begin_a_card(text: &str) -> bool {
-    names_a_card(text) || ends_with_first_part(text)
+/// that could be the first part. Signs and the name of a card may stand behind them. `next` is the line of an article.
+pub(crate) fn may_begin_a_card(text: &str, next: &str) -> bool {
+    let number = next.split_whitespace().next().unwrap_or_default();
+    names_a_card(text) || ends_with_first_part(text) || completes_a_card(text, number)
 }
 
 fn ends_with_first_part(text: &str) -> bool {
     let mut digits = 0;
     for word in text.split_whitespace().rev() {
         let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-        if is_price(word) || DATE.is_match(word) || AMOUNT.is_match(word) {
+        if is_price(word) || is_date(word) || is_amount(word) {
             return false;
         }
         let groups = word.rsplit(|c: char| !c.is_alphanumeric());

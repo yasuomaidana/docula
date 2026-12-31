@@ -26,7 +26,7 @@ const STRIDE: u32 = 32;
 
 /// The network does not see the letters of a small picture that is enlarged more. A picture of one line would grow until the
 /// line is higher than any print on a page.
-const MAX_ENLARGEMENT: f32 = 1.5;
+const MAX_ENLARGEMENT: f32 = 1.25;
 
 /// Sizes an image is brought to before detection.
 #[derive(Clone, Copy, Debug)]
@@ -141,8 +141,8 @@ mod tests {
 
     #[rstest]
     #[case::small_is_enlarged((600, 800), (736, 992))]
-    #[case::very_small_is_not_enlarged_as_much((387, 516), (576, 768))]
-    #[case::one_line_keeps_its_size((483, 70), (736, 96))]
+    #[case::very_small_is_not_enlarged_as_much((387, 516), (480, 640))]
+    #[case::one_line_keeps_its_size((483, 70), (608, 96))]
     #[case::large_is_shrunk((3000, 4000), (1920, 2560))]
     #[case::long_strip_keeps_the_long_limit((200, 4000), (128, 2560))]
     #[case::fitting_is_only_rounded((750, 1061), (736, 1056))]

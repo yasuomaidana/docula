@@ -94,7 +94,10 @@ async fn digits_in_two_sizes_that_may_not_be_a_price_go_to_review(scan: Document
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert_eq!(
         result.triage_reasons,
-        [r#"Low OCR confidence on line "Total 7 49": "7" read at 0.00, required 0.85"#]
+        [
+            "Check \"7\" on line \"Total 7 49\": digits beside each other may be one amount or several numbers, and a \
+          separator may be missing"
+        ]
     );
     assert!(result.confidence < 1e-6);
 }

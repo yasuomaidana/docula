@@ -102,8 +102,20 @@ pub fn text_layer(bytes: &[u8]) -> Vec<docula_core::SpatialSpan> {
     use docula_ingest::{DocumentRouter, PageRoute};
     let report = DocumentRouter::new().route_pdf_bytes(bytes).expect("route");
     match report.routes.into_iter().next() {
-        Some(PageRoute::BornDigital { text_layer, .. }) => text_layer,
+        Some(PageRoute::BornDigital { text_layer, .. }) => {
+            assert_have_causes(&text_layer);
+            text_layer
+        }
         route => panic!("the page has a text layer: {route:?}"),
+    }
+}
+
+/// Whatever sets a confidence to 0 has to say why, because the reader of a file gives no scores.
+#[track_caller]
+pub fn assert_have_causes(spans: &[docula_core::SpatialSpan]) {
+    for span in spans {
+        let is_certain = span.confidence > 0.99;
+        assert_eq!(span.doubt.is_none(), is_certain, "{span:?}");
     }
 }
 

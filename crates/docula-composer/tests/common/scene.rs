@@ -1,4 +1,5 @@
 //! Draws a picture and knows which documents are in it.
+#![allow(dead_code)]
 
 use docula_composer::{DroppedRegions, MultiDocumentSegmenter, SegmentationConfig};
 use image::{Rgba, RgbaImage};
@@ -25,6 +26,10 @@ pub struct Scene {
     pub has_spots: bool,
     /// The table falls apart into strips, and only that it is left out matters, not how it is counted.
     pub is_table_in_strips: bool,
+    /// Where text is in none of the documents. The reasons have to say so.
+    pub text_left: Option<&'static str>,
+    /// Whether the reasons say that a document may be several. `None` when either is right.
+    pub may_be_several: Option<bool>,
 }
 
 impl Scene {
@@ -37,6 +42,8 @@ impl Scene {
             dropped: DroppedRegions::default(),
             has_spots: false,
             is_table_in_strips: false,
+            text_left: None,
+            may_be_several: Some(false),
         }
     }
 
@@ -82,6 +89,29 @@ impl Scene {
         }
     }
 
+    /// Lines of words with letters of different widths, from edge to edge of the rectangle.
+    pub fn write(&mut self, (x, y, width, height): Rect, ink: u8) {
+        for top in (y..y + height - 10).step_by(18) {
+            let mut left = x;
+            for letter in 0.. {
+                let shape = random(letter, top);
+                let (wide, tall) = (4 + (6.0 * shape) as u32, 8 + (top + letter) % 3);
+                if left + wide > x + width {
+                    break;
+                }
+                self.fill((left, top + 10 - tall, wide, tall), ink);
+                left += wide + if letter % 6 == 5 { 8 } else { 3 };
+            }
+        }
+    }
+
+    /// A sheet of any brightness with text all over, which has to be found.
+    pub fn sheet(&mut self, rect: Rect, (paper, ink): (u8, u8)) {
+        self.fill(rect, paper);
+        self.write((rect.0 + 12, rect.1 + 14, rect.2 - 24, rect.3 - 28), ink);
+        self.documents.push(rect);
+    }
+
     /// A blank sheet of paper that has to be found.
     pub fn document(&mut self, rect: Rect) {
         self.fill(rect, PAPER);
@@ -94,6 +124,11 @@ impl Scene {
         for line in 0..rect.3 / 40 {
             self.print((rect.0 + 10, rect.1 + 15 + 40 * line), (rect.2 - 20) / 7);
         }
+    }
+
+    /// This rectangle has to be found.
+    pub fn expect(&mut self, rect: Rect) {
+        self.documents.push(rect);
     }
 
     /// The whole picture has to be the document.
@@ -150,6 +185,17 @@ impl Scene {
             self.dropped = dropped;
         }
         assert_eq!(counts(dropped), counts(self.dropped));
+        let reasons = dropped.reasons();
+        let left = reasons.iter().find(|reason| reason.contains("not read"));
+        assert_eq!(left.is_some(), self.text_left.is_some(), "{reasons:?}");
+        if let (Some(reason), Some(place)) = (left, self.text_left) {
+            assert!(reason.contains(place), "{reason}, not {place}");
+        }
+        let may_be_several = reasons
+            .iter()
+            .any(|reason| reason.contains("may be several"));
+        let expected = self.may_be_several.unwrap_or(may_be_several);
+        assert_eq!(may_be_several, expected, "{reasons:?}");
     }
 }
 

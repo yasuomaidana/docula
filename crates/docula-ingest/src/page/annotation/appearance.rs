@@ -5,6 +5,7 @@ use super::super::lookup::{array, dictionary, numbers, value};
 use super::super::reader::PageReader;
 use super::evidence::Drawing;
 use super::{Annotation, Shared};
+use docula_core::Doubt;
 use lopdf::{Dictionary, Document, Object, Stream};
 
 /// The normal appearance, for the state that `/AS` names.
@@ -76,7 +77,9 @@ impl<'a> PageReader<'_, 'a> {
             .runs
             .retain(|run| run.area.touches(annotation.place.area));
         for run in &mut drawing.runs {
-            run.is_doubtful |= !run.is_visible;
+            if !run.is_visible {
+                run.distrust(Doubt::HiddenText);
+            }
         }
         Some(drawing)
     }

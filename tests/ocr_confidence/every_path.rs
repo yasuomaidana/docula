@@ -6,6 +6,7 @@ use docula::pipeline::DoculaPipelineError;
 use docula::preprocess::PageRasterBuffer;
 use docula::{OfficeFormat, SpreadsheetSubtype, WordSubtype};
 use docula_compliance::CensorPattern;
+use docula_core::Doubt;
 use std::path::Path;
 
 #[path = "../../crates/docula-ingest/tests/common/zip_fixture.rs"]
@@ -65,6 +66,7 @@ fn span(text: &str, (x0, y0, x1, y1): (f32, f32, f32, f32), confidence: f32) -> 
         bbox: BoundingBox::from_coords_clamped(x0, y0, x1, y1),
         page_index: 0,
         confidence,
+        doubt: None,
     }
 }
 
@@ -237,7 +239,7 @@ async fn a_doubtful_censored_line_is_reported_and_not_quoted() {
     let (_, result) = extract(&png(&page()), MockOcrEngine::with_spans(spans)).await;
     assert_eq!(
         reasons(&result),
-        "Low OCR confidence on 1 censored line (read at 0.30)"
+        "1 censored line needs a check (read at 0.30)"
     );
 }
 
@@ -258,7 +260,16 @@ const MAY_BE_ANOTHER: &str = "1 censored line looks like a card number, but may 
     "",
     &["2 censored lines held other text too, which is missing", "2 censored lines look like card numbers, but may be other numbers"]
 )]
-#[case::card_cut_in_two(&["Tarjeta 622202", "7501055300075 COCA COLA 37.00"], "Tarjeta", &[OTHER_TEXT])]
+#[case::card_cut_in_two(&["Tarjeta 622202", "7501055300075 COCA COLA 37.00"], "Tarjeta", &[OTHER_TEXT, MAY_BE_ANOTHER])]
+#[case::long_number(&["6222020200112345679"], "", &[])]
+#[case::long_number_that_may_be_another(&["646180111800000017"], "", &[MAY_BE_ANOTHER])]
+#[case::clabe(&["CLABE 646180111800000059"], "CLABE", &[])]
+#[case::hard_spaces(&["4111\u{a0}1111\u{a0}1111\u{a0}1111"], "", &[])]
+#[case::points(&["4111.1111.1111.1111"], "", &[])]
+#[case::misread_letter(&["41l1 1111 1111 1111"], "", &[MAY_BE_ANOTHER])]
+#[case::name_at_the_number(&["VISA4111111111111111"], "", &[OTHER_TEXT])]
+#[case::two_rows(&["4111 1111", "1111 1111"], "", &["2 censored lines look like card numbers, but may be other numbers"])]
+#[case::two_rows_with_a_name(&["VISA", "4111 1111", "1111 1111"], "VISA", &[])]
 #[tokio::test]
 async fn a_card_number_is_censored_and_a_doubtful_one_goes_to_review(
     scan: DocumentSource,
@@ -316,9 +327,12 @@ async fn a_page_with_nothing_but_censored_text_goes_to_review() {
 #[rstest]
 #[tokio::test]
 async fn a_region_without_a_character_goes_to_review(scan: DocumentSource) {
-    let spans = vec![clear(0.1), span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0)];
+    let mut region = span("\u{FFFD}", (0.1, 0.5, 0.3, 0.53), 0.0);
+    region.distrust(Doubt::UnreadableRegion);
+    let spans = vec![clear(0.1), region];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
-    assert!(reasons(&result).contains("read at 0.00"), "{result:?}");
+    let cause = "something is printed there that could not be read";
+    assert!(reasons(&result).contains(cause), "{result:?}");
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);
 }
 
@@ -334,7 +348,7 @@ async fn a_confidence_that_is_none_counts_as_zero(scan: DocumentSource, #[case] 
     let spans = vec![clear(0.1), span("72.50", (0.1, 0.5, 0.3, 0.53), confidence)];
     let (_, result) = extract(&scan, MockOcrEngine::with_spans(spans)).await;
     assert!(
-        reasons(&result).contains("\"72.50\" read at 0.00"),
+        reasons(&result).contains("\"72.50\": the OCR engine gave no valid confidence"),
         "{result:?}"
     );
     assert!(result.confidence.abs() < 1e-6, "{}", result.confidence);

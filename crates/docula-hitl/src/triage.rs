@@ -88,7 +88,8 @@ impl TriageGate {
     const MAX_NAMED_LINES: usize = 5;
 
     /// One reason for each line of the page holding text that was read below the threshold, the most
-    /// doubtful first. A long list ends with the number of lines left out.
+    /// doubtful first. It names the [`Doubt`](docula_core::Doubt) if there is one, and the score otherwise. A long list
+    /// ends with the number of lines left out.
     ///
     /// Every line counts, not only those the extraction seems to use: the model does not say which line a
     /// value came from, and a doubtful line can also be the reason that a value is missing.
@@ -107,19 +108,20 @@ impl TriageGate {
             .take(Self::MAX_NAMED_LINES)
             .map(|(line, span, confidence)| {
                 let row: Vec<&str> = line.text.split_whitespace().collect();
-                format!(
-                    "Low OCR confidence on line \"{}\": \"{}\" read at {:.2}, required {:.2}",
-                    row.join(" "),
-                    span.text.trim(),
-                    confidence,
-                    self.min_token_confidence
-                )
+                let (row, text) = (row.join(" "), span.text.trim());
+                match span.known_doubt() {
+                    Some(doubt) => format!("Check \"{text}\" on line \"{row}\": {doubt}"),
+                    None => format!(
+                        "Low OCR confidence on line \"{row}\": \"{text}\" read at {confidence:.2}, required {:.2}",
+                        self.min_token_confidence
+                    ),
+                }
             })
             .collect();
         match doubtful.len().saturating_sub(Self::MAX_NAMED_LINES) {
             0 => {}
-            1 => reasons.push("Low OCR confidence on 1 more line".to_string()),
-            more => reasons.push(format!("Low OCR confidence on {more} more lines")),
+            1 => reasons.push("1 more line needs a check".to_string()),
+            more => reasons.push(format!("{more} more lines need a check")),
         }
         reasons
     }

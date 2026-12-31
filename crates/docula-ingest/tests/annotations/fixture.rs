@@ -1,5 +1,5 @@
 //! Pages with annotations and form fields, written as PDF source.
-use crate::pdf_fixture::{HELVETICA, pdf_with_catalog, stream, text_layer};
+use crate::pdf_fixture::{HELVETICA, assert_have_causes, pdf_with_catalog, stream, text_layer};
 use docula_core::SpatialSpan;
 use docula_ingest::{DocumentRouter, PageRoute};
 
@@ -60,6 +60,7 @@ pub fn found(bytes: &[u8]) -> Vec<SpatialSpan> {
 /// The text of spans, and whether each is certain.
 pub fn read(spans: &[SpatialSpan]) -> Vec<(&str, bool)> {
     let certain = |span: &SpatialSpan| span.confidence > 0.99;
+    assert_have_causes(spans);
     let texts = spans.iter();
     texts
         .map(|span| (span.text.as_str(), certain(span)))

@@ -4,8 +4,8 @@
 mod print;
 
 use super::{is_silent, items};
-use docula_core::SpatialSpan;
-use docula_domains::line_items::{ParsedReceipt, parse_receipt};
+use docula_core::{Doubt, SpatialSpan};
+use docula_domains::line_items::{ParsedReceipt, UnparsedReason, parse_receipt};
 use print::{SIZE, parts, right, sideways, text};
 use rstest::rstest;
 
@@ -83,6 +83,88 @@ fn raised_digits_without_a_currency_go_to_a_person() {
             .iter()
             .all(|row| row.printed.confidence < 0.1)
     );
+    let causes = receipt.unparsed.iter().map(|row| row.printed.doubt);
+    assert!(
+        causes
+            .into_iter()
+            .all(|cause| cause == Some(Doubt::SplitAmount))
+    );
+}
+
+/// The cause that the engine gives stays with the row, whether the row is an item or not and whether the sums agree or not.
+#[rstest]
+#[case::whole_amount("890", "28.90", UnparsedReason::UnclearAmount)]
+#[case::name_that_ends_in_a_number("Refresco 600", "30.00", UnparsedReason::UnclearAmount)]
+#[case::second_total("Total", "28.90", UnparsedReason::Contradiction)]
+fn the_cause_of_a_doubt_stays_with_its_row(
+    #[case] doubtful: &str,
+    #[case] total: &str,
+    #[case] reason: UnparsedReason,
+) {
+    let row = |name: &str, price: &str, y: f32| [text(name, 50.0, y, SIZE), right(price, 330.0, y)];
+    let mut second = match doubtful {
+        "890" => row("Yogur", "890", 130.0),
+        name => row(name, "18.00", 130.0),
+    };
+    if doubtful == "Total" {
+        second = row("Total", "19.00", 190.0);
+    }
+    second[1].distrust(Doubt::CentsElsewhere);
+    let spans = [
+        row("Pan", "20.00", 100.0),
+        row("Total", total, 160.0),
+        second,
+    ]
+    .concat();
+    let receipt = parse_receipt(&spans);
+    let found = receipt
+        .unparsed
+        .iter()
+        .find(|row| row.printed.doubt.is_some());
+    let found = found.unwrap_or_else(|| panic!("{receipt:?}"));
+    assert_eq!(
+        (found.reason, found.printed.doubt),
+        (reason, Some(Doubt::CentsElsewhere))
+    );
+}
+
+/// A name with its price on the line below it.
+#[rstest]
+#[case::name(0)]
+#[case::price(1)]
+fn the_cause_stays_when_two_lines_are_joined(#[case] doubtful: usize) {
+    let mut spans = vec![
+        text("Coca Cola", 50.0, 100.0, SIZE),
+        text("2 x 15.50", 50.0, 130.0, SIZE),
+        right("31.00", 330.0, 130.0),
+    ];
+    spans[doubtful].distrust(Doubt::SmallCents);
+    let receipt = parse_receipt(&spans);
+    assert_eq!(receipt.items[0].printed.text, "Coca Cola 2 x 15.50 31.00");
+    assert_eq!(receipt.items[0].printed.doubt, Some(Doubt::SmallCents));
+}
+
+/// A score that is no number between 0 and 1 says nothing, in a row as in a span of its own.
+#[rstest]
+#[case::nan(f32::NAN)]
+#[case::per_cent(97.0)]
+#[case::negative(-1.0)]
+fn a_score_that_is_none_gives_no_confidence(
+    #[case] score: f32,
+    #[values(false, true)] is_alone: bool,
+) {
+    let mut spans = if is_alone {
+        vec![text("Pan 20.00", 50.0, 100.0, SIZE)]
+    } else {
+        vec![text("Pan", 50.0, 100.0, SIZE), right("20.00", 330.0, 100.0)]
+    };
+    spans.last_mut().expect("a span").confidence = score;
+    let receipt = parse_receipt(&spans);
+    let printed = &receipt.items[0].printed;
+    assert_eq!(
+        (printed.confidence, printed.doubt),
+        (0.0, Some(Doubt::NoConfidence))
+    );
 }
 
 /// The receipt in one size, with a sideways text beside it.
@@ -120,5 +202,10 @@ fn sideways_text_is_in_no_row(#[case] note: &str, #[case] x: f32, #[case] silent
         .other
         .iter()
         .chain(receipt.unparsed.iter().map(|row| &row.printed));
-    assert_eq!(rows.filter(|row| of_note(&row.spans)).count(), 1);
+    let of_notes: Vec<_> = rows.filter(|row| of_note(&row.spans)).collect();
+    let cause = (!silent).then_some(Doubt::Sideways);
+    assert_eq!(
+        of_notes.iter().map(|row| row.doubt).collect::<Vec<_>>(),
+        [cause]
+    );
 }

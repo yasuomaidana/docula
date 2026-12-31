@@ -3,7 +3,7 @@
 use super::geometry::Quad;
 use super::recognize::Glyph;
 use super::whole_amounts;
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, Doubt, SpatialSpan};
 
 /// Lines whose tilt is averaged around a line when a page is levelled.
 const TILT_NEIGHBOURS: usize = 7;
@@ -30,6 +30,8 @@ pub struct OcrLine {
     pub confidence: f32,
     /// Mean score of the characters, the usual PP-OCR line score.
     pub mean_confidence: f32,
+    /// Why the scores were set to 0.
+    pub doubt: Option<Doubt>,
     /// Corners in image pixels.
     pub quad: Quad,
     pub words: Vec<OcrWord>,
@@ -57,17 +59,20 @@ impl OcrLine {
             return None;
         }
         let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+        let has_no_score = glyphs.iter().any(|glyph| glyph.score.is_nan());
         Some(Self {
             text: text.join(" "),
             confidence: weakest(glyphs),
             mean_confidence: mean(glyphs),
+            doubt: has_no_score.then_some(Doubt::NoConfidence),
             quad,
             words,
         })
     }
 
-    /// Sets every score to 0, so that a person looks at the line.
-    fn distrust(&mut self) {
+    /// Sets every score to 0, so that a person looks at the line. An earlier cause stays.
+    pub(super) fn distrust(&mut self, doubt: Doubt) {
+        self.doubt.get_or_insert(doubt);
         self.confidence = 0.0;
         self.mean_confidence = 0.0;
         for word in &mut self.words {
@@ -117,7 +122,7 @@ impl OcrPage {
             height,
         };
         for line in whole_amounts::doubtful(&page, &has_small_cents) {
-            page.lines[line].distrust();
+            page.lines[line].distrust(Doubt::CentsElsewhere);
         }
         page
     }
@@ -125,7 +130,7 @@ impl OcrPage {
     /// One span per line, with its box in the image.
     #[must_use]
     pub fn spans(&self) -> Vec<SpatialSpan> {
-        let span = |line: &OcrLine| self.span(&line.text, line.confidence, &line.quad);
+        let span = |line: &OcrLine| self.span(&line.text, line.confidence, line.doubt, &line.quad);
         self.lines.iter().map(span).collect()
     }
 
@@ -134,7 +139,7 @@ impl OcrPage {
         regions
             .iter()
             .filter(|quad| quad.width().min(quad.height()) >= MIN_UNREADABLE_SIDE)
-            .map(|quad| self.span("\u{FFFD}", 0.0, quad))
+            .map(|quad| self.span("\u{FFFD}", 0.0, Some(Doubt::UnreadableRegion), quad))
             .collect()
     }
 
@@ -143,8 +148,12 @@ impl OcrPage {
     pub fn word_spans(&self) -> Vec<SpatialSpan> {
         self.lines
             .iter()
-            .flat_map(|line| &line.words)
-            .map(|word| self.span(&word.text, word.confidence, &word.quad))
+            .flat_map(|line| line.words.iter().map(move |word| (line, word)))
+            .map(|(line, word)| {
+                // The cause can lie in another word.
+                let doubt = line.doubt.filter(|_| word.confidence == 0.0);
+                self.span(&word.text, word.confidence, doubt, &word.quad)
+            })
             .collect()
     }
 
@@ -177,7 +186,10 @@ impl OcrPage {
                     (x + half_w) / width,
                     (level + half_h) / height,
                 );
-                SpatialSpan::with_clamped_confidence(&line.text, bbox, 0, line.confidence)
+                SpatialSpan {
+                    doubt: line.doubt,
+                    ..SpatialSpan::with_clamped_confidence(&line.text, bbox, 0, line.confidence)
+                }
             })
             .collect()
     }
@@ -205,9 +217,12 @@ impl OcrPage {
             .map_or(0.0, |quad| quad.slope())
     }
 
-    fn span(&self, text: &str, confidence: f32, quad: &Quad) -> SpatialSpan {
+    fn span(&self, text: &str, confidence: f32, doubt: Option<Doubt>, quad: &Quad) -> SpatialSpan {
         let bbox = quad.bounding_box(self.width, self.height);
-        SpatialSpan::with_clamped_confidence(text, bbox, 0, confidence)
+        SpatialSpan {
+            doubt,
+            ..SpatialSpan::with_clamped_confidence(text, bbox, 0, confidence)
+        }
     }
 }
 
@@ -230,7 +245,20 @@ pub(super) mod tests {
 
     #[test]
     fn a_character_without_a_score_makes_the_line_doubtful() {
-        assert_eq!(weakest(&glyphs("7.5", &[0.9, f32::NAN, 0.8])), 0.0);
+        let quad = Quad([(0.0, 0.0), (100.0, 0.0), (100.0, 10.0), (0.0, 10.0)]);
+        let line = OcrLine::from_glyphs(&glyphs("a 7.5", &[0.9, 0.9, 0.9, f32::NAN, 0.8]), quad);
+        let line = line.expect("text");
+        assert_eq!(
+            (line.confidence, line.doubt),
+            (0.0, Some(Doubt::NoConfidence))
+        );
+        let page = OcrPage::new(vec![(line, false)], (100, 100));
+        let words = page.word_spans();
+        assert_eq!((words[0].confidence, words[0].doubt), (0.9, None));
+        assert_eq!(
+            (words[1].confidence, words[1].doubt),
+            (0.0, Some(Doubt::NoConfidence))
+        );
     }
 
     /// A line of text `width` wide centred at `(x, y)`, on a page tilted by `slope`.
@@ -284,8 +312,8 @@ pub(super) mod tests {
         let spans = page.unreadable_spans(&regions);
         assert_eq!(spans.len(), 1);
         assert_eq!(
-            (spans[0].text.as_str(), spans[0].confidence),
-            ("\u{FFFD}", 0.0)
+            (spans[0].text.as_str(), spans[0].confidence, spans[0].doubt),
+            ("\u{FFFD}", 0.0, Some(Doubt::UnreadableRegion))
         );
         assert!((spans[0].bbox.top_left.y - 0.4).abs() < 1e-6);
         assert!(page.spans().is_empty());

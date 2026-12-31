@@ -1,5 +1,7 @@
+use docula_core::Doubt;
 use docula_core::error::GeometryError;
 use docula_core::geometry::{BoundingBox, PixelRect, Point, Polygon, SpatialSpan};
+use rstest::rstest;
 
 #[test]
 fn test_point_creation_and_bounds() {
@@ -228,9 +230,41 @@ fn test_spatial_span_creation_and_confidence() {
         bad_span,
         Err(GeometryError::InvalidConfidence { .. })
     ));
+}
 
-    let clamped_span = SpatialSpan::with_clamped_confidence("Test", bbox, 0, 1.5);
-    assert_eq!(clamped_span.confidence, 1.0);
-    let unknown = SpatialSpan::with_clamped_confidence("Test", bbox, 0, f32::NAN);
-    assert_eq!(unknown.confidence, 0.0);
+/// A score below 0 or NaN becomes 0, which needs a cause.
+#[rstest]
+#[case::nan(f32::NAN, 0.0, Some(Doubt::NoConfidence))]
+#[case::negative(-0.2, 0.0, Some(Doubt::NoConfidence))]
+#[case::negative_infinity(f32::NEG_INFINITY, 0.0, Some(Doubt::NoConfidence))]
+#[case::negative_zero(-0.0, 0.0, None)]
+#[case::zero(0.0, 0.0, None)]
+#[case::score(0.3, 0.3, None)]
+#[case::above_one(1.5, 1.0, None)]
+fn a_clamped_score_of_none_has_a_cause(
+    #[case] score: f32,
+    #[case] confidence: f32,
+    #[case] doubt: Option<Doubt>,
+) {
+    let bbox = BoundingBox::from_coords(0.1, 0.1, 0.5, 0.2).expect("box");
+    let span = SpatialSpan::with_clamped_confidence("890", bbox, 0, score);
+    assert_eq!((span.confidence, span.doubt), (confidence, doubt));
+}
+
+/// A score that is none is a cause of its own, unless there is another one.
+#[rstest]
+#[case::score(0.3, None, None)]
+#[case::zero(0.0, None, None)]
+#[case::nan(f32::NAN, None, Some(Doubt::NoConfidence))]
+#[case::per_cent(97.0, None, Some(Doubt::NoConfidence))]
+#[case::other_cause(f32::NAN, Some(Doubt::SmallCents), Some(Doubt::SmallCents))]
+fn a_confidence_that_is_none_is_a_cause(
+    #[case] confidence: f32,
+    #[case] doubt: Option<Doubt>,
+    #[case] expected: Option<Doubt>,
+) {
+    let bbox = BoundingBox::from_coords(0.1, 0.1, 0.5, 0.2).expect("box");
+    let mut span = SpatialSpan::new("890", bbox, 0, 1.0).expect("span");
+    (span.confidence, span.doubt) = (confidence, doubt);
+    assert_eq!(span.known_doubt(), expected);
 }

@@ -66,6 +66,12 @@ async fn extract(
         .await
         .expect("extraction");
     assert!(result.outcome.is_strict(), "the answer itself is valid");
+    // No engine of these tests gives 0, so something set it, and has to say why.
+    let bare = result
+        .triage_reasons
+        .iter()
+        .find(|reason| reason.contains("read at 0.00"));
+    assert_eq!(bare, None, "a confidence of 0 without a cause");
     (pipeline, result)
 }
 
@@ -110,10 +116,7 @@ async fn the_most_doubtful_lines_come_first_and_the_list_stays_short(scan: Docum
         result.triage_reasons
     );
     assert!(result.triage_reasons[0].contains("0.10"));
-    assert_eq!(
-        result.triage_reasons[5],
-        "Low OCR confidence on 3 more lines"
-    );
+    assert_eq!(result.triage_reasons[5], "3 more lines need a check");
 }
 
 #[tokio::test]

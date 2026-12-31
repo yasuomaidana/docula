@@ -5,6 +5,7 @@
 //! [`DoculaPipeline::doubts`] gets both, so text cannot be removed without being judged.
 
 use super::{DoculaPipeline, DoculaPipelineError};
+use docula_compliance::Judgement;
 use docula_core::{BoundingBox, DocumentSource, JoinedSpan, SpatialSpan, join_split_amounts};
 use docula_ingest::{DocumentRoutingReport, PageRoute, PicturePlace};
 use docula_ocr::SpatialLayoutMap;
@@ -22,6 +23,8 @@ pub(super) struct Reading {
     is_searchable_scan: bool,
     /// Whether the text comes from the text layer of the file.
     is_digital: bool,
+    /// What may be missing beside this document, in sentences.
+    missing: Vec<String>,
 }
 
 /// What a document holds that is not in the picture that is read.
@@ -58,6 +61,10 @@ impl Unread {
     /// Adds the pictures that were not read of a page.
     fn add_pictures(&mut self, page_index: usize, pictures: &[PicturePlace]) {
         let per_cent = |share: f32| (share * 100.0).round();
+        let size = |share: f32| match per_cent(share) {
+            0.0 => "less than 1".to_string(),
+            size => size.to_string(),
+        };
         self.pictures.extend(pictures.iter().map(|picture| {
             let corner = picture.bbox.top_left;
             format!(
@@ -65,7 +72,7 @@ impl Unread {
                 page_index + 1,
                 per_cent(corner.x),
                 per_cent(corner.y),
-                per_cent(picture.share),
+                size(picture.share),
             )
         }));
     }
@@ -120,7 +127,7 @@ fn undrawn_text(route: &PageRoute) -> &[SpatialSpan] {
 #[must_use]
 pub(super) struct Doubts {
     pub reasons: Vec<String>,
-    /// 0.0 when no text was read or a page was not read.
+    /// 0.0 when no text was read, or a page or a part of the photo was not read.
     pub confidence: f32,
 }
 
@@ -133,7 +140,13 @@ impl Reading {
             unread,
             is_searchable_scan: false,
             is_digital: false,
+            missing: Vec::new(),
         }
+    }
+
+    /// `missing` says what of the photo with this document may not have been read.
+    pub fn with_missing(self, missing: Vec<String>) -> Self {
+        Self { missing, ..self }
     }
 
     /// The text as it was read.
@@ -151,12 +164,14 @@ impl Reading {
         }
     }
 
-    /// The spans that are not in `kept`, which holds the others in the same order.
-    fn removed<'a>(&'a self, kept: &'a [SpatialSpan]) -> impl Iterator<Item = &'a SpatialSpan> {
+    /// The spans that are not in `kept`, which holds the others in the same order, and their places.
+    fn removed<'a>(
+        &'a self,
+        kept: &'a [SpatialSpan],
+    ) -> impl Iterator<Item = (usize, &'a SpatialSpan)> {
         let mut kept = kept.iter().peekable();
-        self.spans
-            .iter()
-            .filter(move |span| kept.next_if_eq(span).is_none())
+        let spans = self.spans.iter().enumerate();
+        spans.filter(move |(_, span)| kept.next_if_eq(span).is_none())
     }
 }
 
@@ -165,32 +180,36 @@ impl Reading {
 pub(super) fn usable_spans(mut spans: Vec<SpatialSpan>) -> Vec<SpatialSpan> {
     spans.retain(|span| !span.text.trim().is_empty());
     for span in &mut spans {
-        span.confidence = span.known_confidence();
+        (span.confidence, span.doubt) = (span.known_confidence(), span.known_doubt());
     }
     for JoinedSpan { span, sources } in join_split_amounts(spans.clone()) {
         if let [source] = sources[..] {
-            spans[source].confidence = span.confidence;
+            (spans[source].confidence, spans[source].doubt) = (span.confidence, span.doubt);
         }
     }
     spans
 }
 
-fn weakest(spans: &[&SpatialSpan]) -> Option<f32> {
-    let confidences = spans.iter().map(|span| span.confidence);
-    confidences.min_by(f32::total_cmp)
+fn weakest<'a>(spans: &[&'a SpatialSpan]) -> Option<&'a SpatialSpan> {
+    let spans = spans.iter().copied();
+    spans.min_by(|a, b| a.confidence.total_cmp(&b.confidence))
 }
 
-/// `one` for one span, "3 `many`" for three, with the weakest confidence. Never the text: it may be a secret.
+/// `one` for one span, "3 `many`" for three, with the cause of the doubt or the confidence of the weakest one. Never the
+/// text: it may be a secret.
 fn removed_reason(spans: &[&SpatialSpan], one: &str, many: &str) -> Option<String> {
     let weakest = weakest(spans)?;
-    Some(match spans.len() {
-        1 => format!("{one} (read at {weakest:.2})"),
-        n => format!("{n} {many} (the weakest read at {weakest:.2})"),
+    let score = weakest.confidence;
+    Some(match (spans.len(), weakest.doubt) {
+        (1, Some(doubt)) => format!("{one}: {doubt}"),
+        (1, None) => format!("{one} (read at {score:.2})"),
+        (n, Some(doubt)) => format!("{n} {many}, the most doubtful one because {doubt}"),
+        (n, None) => format!("{n} {many} (the weakest read at {score:.2})"),
     })
 }
 
 /// `one` for one line, "3 `many`" for three.
-fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
+pub(super) fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
     match lines {
         0 => None,
         1 => Some(one.to_string()),
@@ -266,25 +285,26 @@ impl DoculaPipeline {
         layout: &SpatialLayoutMap,
         codes: &[BoundingBox],
     ) -> Doubts {
-        let is_censored = |span: &SpatialSpan| {
-            self.config.enable_redaction
-                && self.compliance_redactor.censors_span(span, &reading.spans)
+        let judged = if self.config.enable_redaction {
+            self.compliance_redactor.judge_page(&reading.spans)
+        } else {
+            vec![Judgement::default(); reading.spans.len()]
         };
-        let (mut censored, neighbours): (Vec<_>, Vec<_>) = reading
+        let (censored, neighbours): (Vec<_>, Vec<_>) = reading
             .removed(kept)
-            .filter(|span| !codes.iter().any(|code| code.contains_box(&span.bbox)))
-            .partition(|span| is_censored(span));
+            .map(|(at, span)| (judged[at], span))
+            .filter(|(_, span)| !codes.iter().any(|code| code.contains_box(&span.bbox)))
+            .partition(|(judged, _)| judged.is_censored);
+        let count = |is_so: fn(&Judgement) -> bool| {
+            censored.iter().filter(|(judged, _)| is_so(judged)).count()
+        };
+        let with_other_text = count(|judged| judged.holds_other_text);
+        let doubtful = count(|judged| judged.is_doubtful);
+        let (_, mut censored): (Vec<_>, Vec<_>) = censored.into_iter().unzip();
+        let (_, neighbours): (Vec<_>, Vec<_>) = neighbours.into_iter().unzip();
         let text: Vec<_> = kept.iter().chain(censored.iter().copied()).collect();
         let text = [text, neighbours.clone()].concat();
         let only_censored = text.len() == censored.len();
-        let with_other_text = censored
-            .iter()
-            .filter(|span| self.compliance_redactor.has_text_beside_matches(&span.text))
-            .count();
-        let doubtful = censored
-            .iter()
-            .filter(|span| self.compliance_redactor.is_doubtful(&span.text))
-            .count();
         censored.retain(|span| !self.triage_gate.accepts(span.confidence));
 
         let mut reasons = self.triage_gate.doubtful_lines(layout);
@@ -295,8 +315,8 @@ impl DoculaPipeline {
         ));
         reasons.extend(removed_reason(
             &censored,
-            "Low OCR confidence on 1 censored line",
-            "censored lines have a low OCR confidence",
+            "1 censored line needs a check",
+            "censored lines need a check",
         ));
         reasons.extend(counted(
             with_other_text,
@@ -317,11 +337,14 @@ impl DoculaPipeline {
             reasons.push(SEARCHABLE_SCAN.to_string());
         }
         reasons.extend(reading.unread.reasons());
+        reasons.extend(reading.missing.iter().cloned());
 
-        let is_complete = reading.unread.is_empty();
+        let is_complete = reading.unread.is_empty() && reading.missing.is_empty();
         Doubts {
             reasons,
-            confidence: weakest(&text).filter(|_| is_complete).unwrap_or(0.0),
+            confidence: weakest(&text)
+                .filter(|_| is_complete)
+                .map_or(0.0, |span| span.confidence),
         }
     }
 }

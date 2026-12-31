@@ -161,7 +161,7 @@ const LINE_NOT_READ: &str =
 #[case::receipt_in_the_head("q 100 0 0 120 460 690 cm /X Do Q", print(8), &["1 picture was not read: on page 1, 77 % from the left and 4 % from the top, 2 % of the page"], true)]
 #[case::long_line(LINE, long_line(), &[LINE_NOT_READ], true)]
 #[case::short_line(LINE, short_line(), &[LINE_NOT_READ], true)]
-#[case::line_of_12_points("q 100 0 0 20 100 300 cm /X Do Q", short_line(), &["1 picture was not read: on page 1, 17 % from the left and 62 % from the top, 1 % of the page"], true)]
+#[case::line_of_12_points("q 100 0 0 20 100 300 cm /X Do Q", short_line(), &["1 picture was not read: on page 1, 17 % from the left and 62 % from the top, less than 1 % of the page"], true)]
 #[case::line_in_the_letterhead(LETTERHEAD, long_line(), &["1 picture was not read: on page 1, 17 % from the left and 0 % from the top, 4 % of the page"], false)]
 #[case::soft_colours(LINE, soft_colours(), &[], true)]
 #[case::side_strip("q 42 0 0 842 0 0 cm /X Do Q", soft_colours(), &[], true)]

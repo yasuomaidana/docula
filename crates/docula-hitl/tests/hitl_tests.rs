@@ -1,5 +1,5 @@
 use chrono::Utc;
-use docula_core::{BoundingBox, SpatialSpan};
+use docula_core::{BoundingBox, Doubt, SpatialSpan};
 use docula_hitl::{
     ColdArchiveStore, CorrectionTriad, JsonPatchDiff, PromotionPolicy, ThresholdPromotionPolicy,
     TriadMetadata, TriageDecision, TriageGate, TriageItem, TriageQueue,
@@ -116,6 +116,161 @@ fn doubtful_lines_name_the_row_and_the_part_in_doubt() {
     assert!(TriageGate::new(0.4).doubtful_lines(&layout).is_empty());
 }
 
+/// What the person reads. A score of 0.00 alone looks like a false alarm when the digits are the same as on the paper.
+#[rstest]
+#[case::joined_price(
+    Doubt::SmallCents,
+    "small cents may be missing or joined to the amount"
+)]
+#[case::whole_amount(
+    Doubt::CentsElsewhere,
+    "other amounts on the page have small cents, which may be missing here or joined to the amount"
+)]
+#[case::split_price(
+    Doubt::SplitAmount,
+    "digits beside each other may be one amount or several numbers, and a separator may be missing"
+)]
+#[case::spacing(Doubt::UncertainSpacing, "the digits may be one number or several")]
+#[case::character(
+    Doubt::UnreadableText,
+    "the file has text there that could not be read"
+)]
+#[case::region(
+    Doubt::UnreadableRegion,
+    "something is printed there that could not be read"
+)]
+#[case::score(Doubt::NoConfidence, "the OCR engine gave no valid confidence")]
+#[case::sideways(Doubt::Sideways, "the text stands on its side and belongs to no row")]
+#[case::parts(Doubt::AmountInParts, "these may be parts of one amount")]
+#[case::other_value(
+    Doubt::DisputedValue,
+    "the value in the form field or note and what the page shows differ, or could not be compared"
+)]
+#[case::removal(
+    Doubt::MarkedForRemoval,
+    "somebody struck out the text there or wants it removed"
+)]
+#[case::comment(Doubt::Comment, "it is a comment, which is not printed on the page")]
+#[case::hidden(
+    Doubt::HiddenText,
+    "the text is in a form field or note, but cannot be seen"
+)]
+#[case::one_medium(
+    Doubt::OneMedium,
+    "the form field or note is seen only on the screen or only on paper"
+)]
+#[case::other_text(
+    Doubt::OtherTextThere,
+    "the page has other text at the place of this form field or note"
+)]
+#[case::not_in_picture(
+    Doubt::NotInPicture,
+    "the form field or note is not in the picture of the page that was read"
+)]
+#[case::newer(
+    Doubt::Unknown,
+    "a newer version marked it for a reason that this version does not know"
+)]
+fn the_reason_says_why_a_line_is_in_doubt(#[case] doubt: Doubt, #[case] cause: &str) {
+    let layout = doubtful_layout(doubt);
+    let expected = format!(r#"Check "890" on line "Yogur 890": {cause}"#);
+    assert_eq!(TriageGate::new(0.85).doubtful_lines(&layout), [expected]);
+}
+
+/// A line can hold a score of 0 as well. The cause tells the person more.
+#[rstest]
+fn a_cause_goes_before_a_score_of_zero(#[from(doubtful_layout)] mut layout: SpatialLayoutMap) {
+    layout.lines[0].spans[0].confidence = 0.0;
+    let reasons = TriageGate::new(0.85).doubtful_lines(&layout);
+    assert!(reasons[0].starts_with(r#"Check "890""#), "{reasons:?}");
+}
+
+/// "Yogur" and a doubtful "890" in one row.
+#[fixture]
+fn doubtful_layout(#[default(Doubt::SmallCents)] doubt: Doubt) -> SpatialLayoutMap {
+    let span = |text: &str, x: f32| {
+        let bbox = BoundingBox::from_coords_clamped(x, 0.1, x + 0.2, 0.13);
+        SpatialSpan::with_clamped_confidence(text, bbox, 0, 0.99)
+    };
+    let mut amount = span("890", 0.6);
+    amount.distrust(doubt);
+    SpatialLayoutMap::from_spans(vec![span("Yogur", 0.1), amount], (100, 100))
+}
+
+fn item(spatial_layout: SpatialLayoutMap) -> TriageItem {
+    TriageItem {
+        id: Uuid::now_v7(),
+        model_output: serde_json::json!({"error": true}),
+        reasons: vec!["Low confidence".to_string()],
+        spatial_layout,
+        confidence: 0.65,
+        artifact_png: None,
+    }
+}
+
+#[rstest]
+fn a_stored_item_keeps_the_cause(doubtful_layout: SpatialLayoutMap) {
+    let stored = serde_json::to_string(&item(doubtful_layout)).expect("json");
+    assert!(stored.contains(r#""doubt":"small_cents""#), "{stored}");
+    let loaded: TriageItem = serde_json::from_str(&stored).expect("item");
+    let amount = &loaded.spatial_layout.lines[0].spans[1];
+    assert_eq!(
+        (amount.confidence, amount.doubt),
+        (0.0, Some(Doubt::SmallCents))
+    );
+}
+
+/// The queue may hold items of a newer version, which knows more causes.
+#[rstest]
+fn a_stored_item_with_an_unknown_cause_loads(doubtful_layout: SpatialLayoutMap) {
+    let stored = serde_json::to_string(&item(doubtful_layout)).expect("json");
+    let newer = stored.replace("small_cents", "coffee_stain");
+    assert_ne!(newer, stored);
+    let loaded: TriageItem = serde_json::from_str(&newer).expect("item");
+    let amount = &loaded.spatial_layout.lines[0].spans[1];
+    assert_eq!(
+        (amount.confidence, amount.doubt),
+        (0.0, Some(Doubt::Unknown))
+    );
+}
+
+/// Lines with a known cause and lines with a low score are counted together.
+#[rstest]
+#[case::none(5, None)]
+#[case::one(6, Some("1 more line needs a check"))]
+#[case::several(8, Some("3 more lines need a check"))]
+fn a_long_list_ends_with_the_number_of_lines_left_out(
+    #[case] lines: usize,
+    #[case] expected: Option<&str>,
+) {
+    let spans = (0..lines).map(|i| {
+        let y = 0.1 * i as f32;
+        let bbox = BoundingBox::from_coords_clamped(0.1, y, 0.3, y + 0.03);
+        let mut span = SpatialSpan::with_clamped_confidence("890", bbox, 0, 0.5);
+        if i % 2 == 0 {
+            span.distrust(Doubt::SmallCents);
+        }
+        span
+    });
+    let layout = SpatialLayoutMap::from_spans(spans.collect(), (100, 100));
+    let reasons = TriageGate::new(0.85).doubtful_lines(&layout);
+    assert_eq!(reasons.get(5).map(String::as_str), expected);
+}
+
+/// An item stored before the cause existed. One without a doubt is still stored the same way.
+#[test]
+fn an_old_stored_item_loads() {
+    let span = r#"{"text":"890","bbox":{"top_left":{"x":0.5,"y":0.25},"bottom_right":{"x":0.75,"y":0.5}},"page_index":0,"confidence":0.0}"#;
+    let corners = r#"{"top_left":{"x":0.5,"y":0.25},"bottom_right":{"x":0.75,"y":0.5}}"#;
+    let line = format!(r#"{{"spans":[{span}],"bbox":{corners},"text":"890"}}"#);
+    let old = format!(
+        r#"{{"id":"0190b7a0-0000-7000-8000-000000000000","model_output":null,"reasons":["Low"],"spatial_layout":{{"lines":[{line}],"page_dimensions":[100,100]}},"confidence":0.0,"artifact_png":null}}"#
+    );
+    let loaded: TriageItem = serde_json::from_str(&old).expect("old item");
+    assert_eq!(loaded.spatial_layout.lines[0].spans[0].doubt, None);
+    assert_eq!(serde_json::to_string(&loaded).expect("json"), old);
+}
+
 /// `f32` comparisons with NaN are false, so a gate that asks "is it too low?" would let it pass.
 #[test]
 fn a_confidence_that_is_not_a_number_never_passes() {
@@ -125,6 +280,7 @@ fn a_confidence_that_is_not_a_number_never_passes() {
         bbox: bbox(0.1),
         page_index: 0,
         confidence: f32::NAN,
+        doubt: None,
     };
     let low = SpatialSpan::with_clamped_confidence("Milk", bbox(0.5), 0, 0.5);
     let layout = SpatialLayoutMap::from_spans(vec![low, nan], (100, 100));
@@ -144,15 +300,7 @@ fn test_triage_queue_fifo() {
     let queue = TriageQueue::new();
     assert_eq!(queue.pending_count(), 0);
 
-    let layout = SpatialLayoutMap::from_spans(Vec::new(), (100, 100));
-    let item = TriageItem {
-        id: Uuid::now_v7(),
-        model_output: serde_json::json!({"error": true}),
-        reasons: vec!["Low confidence".to_string()],
-        spatial_layout: layout,
-        confidence: 0.65,
-        artifact_png: None,
-    };
+    let item = item(SpatialLayoutMap::from_spans(Vec::new(), (100, 100)));
 
     queue.enqueue(item.clone());
     assert_eq!(queue.pending_count(), 1);

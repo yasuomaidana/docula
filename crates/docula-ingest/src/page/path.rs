@@ -23,7 +23,7 @@ impl Path {
             }
             // The points that a curve bends to hold it between them.
             "m" | "l" | "c" | "v" | "y" => {
-                for point in operands.chunks_exact(2) {
+                for point in operands.as_chunks::<2>().0 {
                     if let Some([x, y]) = numbers(point) {
                         self.add(Rect::enclosing(matrix, (x, y), (x, y)));
                     }

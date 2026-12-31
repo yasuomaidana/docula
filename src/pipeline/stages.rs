@@ -37,8 +37,9 @@ macro_rules! composer_stage {
 pub struct BatchExtraction<T> {
     /// One entry for each document found, in reading order.
     pub results: Vec<(SubDocumentIdentity, ExtractionResult<T>)>,
-    /// Regions of the picture that were not read. They do not send the results to review, because most are bright
-    /// spots; show [`DroppedRegions::reasons`] to whoever took the picture.
+    /// What of the picture was not read. Text in none of the documents, a document that may be several and more than 32
+    /// documents send every result to review ([`DroppedRegions::review_reasons`]). The other regions do not, because
+    /// most are bright spots; show [`DroppedRegions::reasons`] to whoever took the picture.
     pub dropped: DroppedRegions,
 }
 
@@ -118,21 +119,31 @@ impl DoculaPipeline {
     /// every result goes to review.
     ///
     /// Regions are dropped by size and shape (see [`SegmentationConfig`]), and only the 32 largest are kept.
-    /// [`BatchExtraction::dropped`] says how many were dropped and why.
+    /// [`BatchExtraction::dropped`] says how many were dropped and why. When text was seen that is in none of the documents,
+    /// or a document may be several ones, every result goes to review with the reason.
     ///
     /// **How to take a photo that works:** lay the receipts flat on something plain and dark, such as a black folder or a
     /// dark table, with a finger's width of it around each one, and switch on the light. No receipt touches another one
-    /// or reaches over the edge of the folder.
+    /// or reaches over the edge of the folder. Do not line them up exactly: receipts in a straight row look like the fields of
+    /// one page.
     ///
-    /// Documents are bright regions with something dark between them:
+    /// Documents are bright regions with something dark between them, and sheets of any brightness with three lines of
+    /// legible text whose edge can be seen:
     /// - Receipts that touch or overlap are one document, unless a dark line, such as a shadow, separates them.
-    /// - Receipts straight on a table of light or medium wood or stone, on a bright cloth or on a sheet of paper are one
-    ///   document together with it. This is also so if each has a dark outline, because boxes printed on a form look the
-    ///   same.
+    /// - Receipts straight on a bright table are documents of their own if the table has another brightness than they and all
+    ///   text is on them. On light wood, stone, a patterned cloth or a sheet of paper they are often one document together
+    ///   with it, without a reason. This is also so if each has a dark outline, because boxes printed on a form look the same.
+    /// - A page with cards, such as a bill with two shaded fields side by side, looks like receipts on a table. When a line
+    ///   stands beside the cards, or the cards are in a row, all is one document, and the results go to
+    ///   review because it may be several. Receipts in a row like that are one document too.
+    /// - A receipt of dark paper or in the shade is a document too. If its edge cannot be seen, for example on dark wood, or
+    ///   if a shadow cuts it in two, its text is reported and the results go to review. What has fewer than three lines of
+    ///   legible text is not reported.
     /// - Receipts on a dark mat, folder or tray are documents of their own, on a plain table as well as on wood, stone or a
     ///   patterned cloth and in dim light. The mat has to be seen around them by more than 1 % of the picture (the square
     ///   root of its pixels), and on a table that is not plain, one receipt on it needs a few lines of legible text. Else
-    ///   all is one document. A receipt that lies beside the mat, or half on it, is left out with the table.
+    ///   all is one document. A receipt that lies beside the mat is a document if its edge can be seen; else, or
+    ///   if it lies half on the mat, its text is reported.
     /// - A table that fills the picture is counted in [`BatchExtraction::dropped`]. One that does not is a document too,
     ///   and the receipts on it are read twice. Dark stripes, joints between boards, strong grain or a deep shadow can
     ///   cut a table into pieces. Long strips of it are left out and counted, because no lines of text are on them; so is a
@@ -157,7 +168,9 @@ impl DoculaPipeline {
         let mut results = Vec::with_capacity(documents.len());
 
         for subdoc in documents {
-            let reading = self.read_buffer(subdoc.buffer, unread.clone())?;
+            let reading = self
+                .read_buffer(subdoc.buffer, unread.clone())?
+                .with_missing(dropped.review_reasons());
             let ext = self
                 .extract_with_reading(&subdoc.identity.instance_id, reading)
                 .await?;

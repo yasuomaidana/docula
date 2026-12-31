@@ -1,6 +1,8 @@
 use crate::error::GeometryError;
 use serde::{Deserialize, Serialize};
 
+pub use crate::span::SpatialSpan;
+
 /// Normalized 2D spatial coordinate point within $[0.0, 1.0]$.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Point {
@@ -276,6 +278,35 @@ impl BoundingBox {
             })
     }
 
+    /// Whether this box and one of the same line of text stand on one row: their middles are less than 0.65 of the
+    /// higher box apart.
+    #[must_use]
+    pub fn is_on_row_of(&self, other: &BoundingBox) -> bool {
+        const TOLERANCE: f32 = 0.65;
+        let middle = |of: &BoundingBox| f32::midpoint(of.top_left.y, of.bottom_right.y);
+        (middle(self) - middle(other)).abs() <= self.height().max(other.height()) * TOLERANCE
+    }
+
+    /// The places of these boxes in the list, in rows from the top, each from left to right.
+    #[must_use]
+    pub fn rows(boxes: &[BoundingBox]) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = (0..boxes.len()).collect();
+        order.sort_by(|&a, &b| boxes[a].compare_reading_order(&boxes[b]));
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for at in order {
+            let mut found = rows.iter_mut();
+            match found.find(|row| boxes[at].is_on_row_of(&boxes[row[0]])) {
+                Some(row) => row.push(at),
+                None => rows.push(vec![at]),
+            }
+        }
+        let left = |at: usize| boxes[at].top_left.x;
+        for row in &mut rows {
+            row.sort_by(|&a, &b| left(a).total_cmp(&left(b)));
+        }
+        rows
+    }
+
     /// Expands the bounding box by uniform percentage padding (e.g. 0.05 for 5% margin), clamped to $[0.0, 1.0]$.
     pub fn with_padding(&self, padding_fraction: f32) -> Self {
         let w = self.width();
@@ -387,71 +418,5 @@ impl Polygon {
         }
 
         Point::clamped(cx / n as f32, cy / n as f32)
-    }
-}
-
-/// Text token or line associated with a spatial bounding box on a document page.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct SpatialSpan {
-    /// Extracted textual content.
-    pub text: String,
-    /// Spatial bounding box on the page.
-    pub bbox: BoundingBox,
-    /// 0-indexed page number.
-    pub page_index: usize,
-    /// Recognition or extraction confidence score $[0.0, 1.0]$; see [`SpatialSpan::known_confidence`].
-    pub confidence: f32,
-}
-
-impl SpatialSpan {
-    /// Constructs a validated spatial span.
-    pub fn new(
-        text: impl Into<String>,
-        bbox: BoundingBox,
-        page_index: usize,
-        confidence: f32,
-    ) -> Result<Self, GeometryError> {
-        if !(0.0..=1.0).contains(&confidence) {
-            return Err(GeometryError::InvalidConfidence {
-                score: confidence.to_string(),
-            });
-        }
-
-        Ok(Self {
-            text: text.into(),
-            bbox,
-            page_index,
-            confidence,
-        })
-    }
-
-    /// The confidence, or 0.0 when it is not a number between 0 and 1: such a score says nothing about the
-    /// text. Compare this value rather than the field, because every comparison with NaN is false.
-    #[must_use]
-    pub fn known_confidence(&self) -> f32 {
-        if (0.0..=1.0).contains(&self.confidence) {
-            self.confidence
-        } else {
-            0.0
-        }
-    }
-
-    /// Constructs a spatial span with confidence clamped to $[0.0, 1.0]$; NaN becomes 0.0.
-    pub fn with_clamped_confidence(
-        text: impl Into<String>,
-        bbox: BoundingBox,
-        page_index: usize,
-        confidence: f32,
-    ) -> Self {
-        Self {
-            text: text.into(),
-            bbox,
-            page_index,
-            confidence: if confidence.is_nan() {
-                0.0
-            } else {
-                confidence.clamp(0.0, 1.0)
-            },
-        }
     }
 }

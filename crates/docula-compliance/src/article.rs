@@ -3,7 +3,7 @@
 //! The default card pattern censors every line with 13 digits or more. [`is_article_line`] takes back a line only when
 //! all its digits are explained: as the article number, quantities and sizes, and prices.
 
-use crate::card::{is_ean, passes_luhn};
+use crate::card::{CARD_PREFIX, is_ean, passes_luhn};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -29,19 +29,21 @@ static PAYMENT: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
-/// The first digits of payment cards.
-static CARD_PREFIX: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?:[3-6]|2[2-7])"));
-
 /// An amount with cents, perhaps with a sign, a currency or a tax letter directly at it.
 static PRICE: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^[-+(]?\p{Currency_Symbol}?(?:[0-9]{1,4}|[0-9],[0-9]{3})[.,][0-9]{2}\p{Currency_Symbol}?[A-Z*)-]?$",
+        r"^[-+(]?\p{Currency_Symbol}?(?:[0-9]{1,4}|[0-9]{1,2},[0-9]{3})[.,][0-9]{2}\p{Currency_Symbol}?[A-Z*)-]?$",
     )
 });
 
-/// A number of pieces or a size: `2`, `x2`, `12/24`, `0.350`, `50%`.
+/// An amount with thousands or a weight, such as `1.000`, `12,999.00` or `0.350`, or a number with one decimal.
+static AMOUNT: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"^(?:[0-9]{1,2}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{1,3}[.,][0-9])$")
+});
+
+/// A number of pieces, a size or a discount: `2`, `x2`, `12/24`, `0.350`, `50%`, `-10%`.
 static QUANTITY: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^[(x*#]?[0-9]{1,3}(?:[.,/x*][0-9]{1,3})?[)x*%.,]?$"));
+    LazyLock::new(|| regex(r"^(?:[(x*#]?[0-9]{1,3}(?:[.,/x*][0-9]{1,3})?[)x*%.,]?|-[0-9]{1,2}%)$"));
 
 /// A word with a few digits in it, such as `7UP` or `600ML`.
 static WORD_WITH_DIGITS: LazyLock<Regex> =
@@ -59,6 +61,11 @@ pub(crate) fn names_a_card(text: &str) -> bool {
 /// Whether the digits of this word are an amount with cents.
 pub(crate) fn is_price(word: &str) -> bool {
     PRICE.is_match(word)
+}
+
+/// Whether this word is an amount with thousands or with one decimal.
+pub(crate) fn is_amount(word: &str) -> bool {
+    AMOUNT.is_match(word)
 }
 
 /// What the digits of a word behind the article number are.
@@ -148,7 +155,7 @@ fn are_digits_explained(words: &[&str]) -> bool {
             Some(Digits::Few(..)) if is_behind_number => return false,
             Some(Digits::Few(digits, has_letters)) => {
                 loose += digits;
-                is_behind_number = !has_letters;
+                is_behind_number = !has_letters && !word.ends_with('%');
             }
         }
     }

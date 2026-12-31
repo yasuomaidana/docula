@@ -7,7 +7,7 @@ use super::labels::Label;
 use super::read_row::{ReadRow, last_word};
 use super::rows::{self, Row};
 use super::{ParsedReceipt, UnparsedReason, UnparsedRow};
-use docula_core::{SpatialSpan, find_sideways, join_split_amounts};
+use docula_core::{Doubt, SpatialSpan, find_sideways, join_split_amounts};
 use std::ops::Range;
 
 /// Reads line items, taxes and totals from the spans of an OCR engine.
@@ -56,8 +56,9 @@ pub fn parse_receipt(spans: &[SpatialSpan]) -> ParsedReceipt {
 
 /// Files a text that stands on its side. A number in it belongs to no row.
 fn file_sideways(receipt: &mut ParsedReceipt, row: Row, spans: &[SpatialSpan]) {
-    let printed = row.printed(spans);
+    let mut printed = row.printed(spans);
     if row.words(spans).iter().any(|word| may_be_number(word.text)) {
+        printed.doubt.get_or_insert(Doubt::Sideways);
         receipt.unparsed.push(UnparsedRow {
             reason: UnparsedReason::UnclearAmount,
             printed,

@@ -3,7 +3,7 @@
 #[path = "common/pdf_fixture.rs"]
 mod pdf_fixture;
 
-use docula_core::SpatialSpan;
+use docula_core::{Doubt, SpatialSpan};
 use pdf_fixture::{HELVETICA, form, helvetica, pdf, text_layer, texts};
 use rstest::rstest;
 
@@ -13,6 +13,10 @@ const SIZES: [f32; 3] = [4.0, 10.0, 60.0];
 
 fn is_certain(spans: &[SpatialSpan]) -> bool {
     spans.iter().all(|span| span.confidence > 0.99)
+}
+
+fn causes(spans: &[SpatialSpan]) -> Vec<Doubt> {
+    spans.iter().filter_map(|span| span.doubt).collect()
 }
 
 /// "Total amount" and, on the next line, `parts` with these gaps before each of them, in parts of the font size. The
@@ -123,6 +127,8 @@ fn digits_that_can_be_one_number_or_two_are_marked(
     for size in SIZES {
         let spans = placed(parts, size, place);
         assert!(!is_certain(&spans), "size {size}: {spans:?}");
+        let causes = causes(&spans);
+        assert!(causes.contains(&Doubt::UncertainSpacing), "{causes:?}");
     }
 }
 
@@ -149,6 +155,15 @@ fn parts_that_need_each_other_are_marked(
         let spans = placed(parts, size, place);
         assert!(spans.len() > 1, "size {size}: {spans:?}");
         assert!(!is_certain(&spans), "size {size}: {spans:?}");
+        // A point so far behind its digits is unclear spacing already, and the first cause stays.
+        let is_loose_point = parts[1].1.starts_with('.');
+        let expected = if is_loose_point {
+            Doubt::UncertainSpacing
+        } else {
+            Doubt::AmountInParts
+        };
+        let causes = causes(&spans);
+        assert!(causes.contains(&expected), "{causes:?}");
     }
 }
 

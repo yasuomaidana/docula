@@ -181,7 +181,7 @@ text and graphics state of the PDF:
   bullet of the font Symbol, which Word uses for lists, become bullets. Widths come from the font, or from the metrics of the
   standard fonts.
 - **What is in doubt is marked** with confidence 0, and the review gate sends the document to a person, as with a region OCR
-  could not read:
+  could not read. The reason names the cause (`Doubt::UnreadableText`, `UncertainSpacing` or `AmountInParts`):
   - U+FFFD stands for a code without a known character (also one mapped to a private code point), an operand that
     is no text, and a content stream or form that cannot be followed to its end. When more than 15 % of the
     characters are unknown (`RouterConfig::max_replacement_char_ratio`), the page is read by OCR instead.
@@ -239,7 +239,9 @@ also one inherited over `/Parent`, or `/Contents` of a note. Both are compared, 
 | missing | some | the value, one span for each line of it |
 | anything | differs, and `NeedAppearances` is set | the value, because viewers show it; in doubt if the appearance shows other text |
 
-"In doubt" is confidence 0, which sends the document to a person.
+"In doubt" is confidence 0, which sends the document to a person. The reason says why: the value and the page differ
+(`Doubt::DisputedValue`), it is a comment (`Comment`), it is invisible (`HiddenText`), it is only on the screen or only on paper
+(`OneMedium`), the page has other text there (`OtherTextThere`), or the picture that OCR read lacks it (`NotInPicture`).
 
 **A number in another format** is the same: `1234.5` in the file and "1,234.50", "$1,234.50" or "1.234,50 EUR" on the page. What the
 page shows is read. The value has to be digits with at most one point; the shown text may have a minus, one currency, groups of
@@ -261,7 +263,7 @@ percentages, dates and amounts in brackets.
   a handwritten note (`Ink`) without any text, and a picture in a stamp, a note or a field, are marked with U+FFFD. Of a link only an
   appearance is read, and a popup is left out.
 - **Text that somebody wants removed**, below an annotation of the kind `Redact` or `StrikeOut`, is still on the page and is read. A U+FFFD at its
-  place sends the document to a person.
+  place sends the document to a person, with the cause `Doubt::MarkedForRemoval`.
 - **What nobody sees is left out**, as on the page: the flag `Hidden`, `NoView` without `Print`, a layer that is off, a rectangle without a size or
   beside the page. What is **only on the screen** (no `Print`) or **only on paper** is read in doubt: some programs forget the flag on
   fields that everybody sees. The renderer paints what is on the screen, so on a page that OCR reads such text is read like any other and is

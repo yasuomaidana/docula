@@ -7,7 +7,7 @@
 
 use super::reading::{SEARCHABLE_SCAN, usable_spans};
 use super::{DoculaPipeline, DoculaPipelineError};
-use docula_core::{DocumentSource, SpatialSpan};
+use docula_core::{DocumentSource, Doubt, SpatialSpan};
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
 use docula_ingest::PageRoute;
 use docula_ocr::SpatialLayoutMap;
@@ -24,6 +24,9 @@ fn artifact_for(json: &Path) -> Option<PathBuf> {
         .map(|ext| json.with_extension(ext))
         .find(|candidate| candidate.is_file())
 }
+
+const CENSORED_NUMBER: &str =
+    "The model does not see a number that looks like a card number, but may be another number";
 
 impl DoculaPipeline {
     /// Builds a pool from the examples in `dir`; a JSON file without a document next to it is an error.
@@ -86,7 +89,10 @@ impl DoculaPipeline {
                 let of_pictures = self.read_pictures(&buffer, pictures)?;
                 let unread = of_pictures.unread.into_iter();
                 let unread = unread.map(|picture| {
-                    SpatialSpan::with_clamped_confidence("\u{FFFD}", picture.bbox, 0, 0.0)
+                    let mut span =
+                        SpatialSpan::with_clamped_confidence("\u{FFFD}", picture.bbox, 0, 1.0);
+                    span.distrust(Doubt::UnreadableRegion);
+                    span
                 });
                 [text_layer, of_pictures.spans, unread.collect()].concat()
             }
@@ -128,18 +134,21 @@ impl DoculaPipeline {
         })
     }
 
-    /// The lines of this pipeline's examples that were read with low confidence, and the examples whose text is
-    /// the text layer of a scan. The model is shown them next to
-    /// the right JSON, so a person should replace such an example, best by a digital PDF.
+    /// The lines of this pipeline's examples that were read with low confidence, the examples whose text is
+    /// the text layer of a scan, and those with a number that is censored though it may be no card number. The
+    /// model is shown them next to the right JSON, so a person should replace such an example, best by a digital
+    /// PDF.
     #[must_use]
     pub fn exemplar_doubts(&self) -> Vec<String> {
         let doubts = |pair: &TemplatePair| {
             let id = &pair.metadata.exemplar_id;
             let lines = self.triage_gate.doubtful_lines(&pair.spatial_layout);
             let scan = pair.metadata.is_searchable_scan;
+            let is_doubtful = self.prompt_censor().doubts(pair);
             lines
                 .into_iter()
                 .chain(scan.then(|| SEARCHABLE_SCAN.to_string()))
+                .chain(is_doubtful.then(|| CENSORED_NUMBER.to_string()))
                 .map(|line| format!("Example {id}: {line}"))
                 .collect::<Vec<_>>()
         };
