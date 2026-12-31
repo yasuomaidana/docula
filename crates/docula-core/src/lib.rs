@@ -25,6 +25,7 @@ pub mod math;
 pub mod non_stored;
 pub mod office;
 pub mod source;
+mod span;
 
 pub use math::cosine_similarity;
 
