@@ -154,15 +154,34 @@ Without an engine a picture is reported when it has a line of print between the 
 is large (0.04 of the page, and 0.12 of it wide and high) and not the paper that the letter is written on. So these are lost without a word:
 
 - a name that only the logo shows and that OCR reads with doubt;
-- without an engine, up to three lines of print in the letterhead or the footer;
-- print that is not seen as a line, in a small picture or where OCR finds nothing: single letters, some handwriting, text that is
-  turned by an angle, and pictures below the smallest share;
+- a doubtful word without a digit, read with less than 0.5 in a small picture that shows no line of print. That is mostly a scribble;
+- without an engine, up to three lines of print in the letterhead or the footer, and text at an angle in a small picture, such as a stamp;
+- print that is not seen as a line where OCR finds nothing either: single letters and some handwriting; and pictures below the smallest share;
 - pictures in office files, which are not looked at.
 
 The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line
 with `oxipix`, and each connected part that is at least three times as long as high is one line. An edge is a step of 0.16 of the contrast of
 the picture, so pale print and print in a dark photo are found too. Upright edges of more than
 0.25 inches are taken out first: the edge of dark paper or the rule of a table would join all lines into one block.
+
+**Measured** on drawn letters, one picture kind on each page. The rules were set on some of these pages, so 320 and then 300 pages were made
+afterwards that had not been looked at. "Review" is the share of pages that go to a person.
+
+| Picture | Pages | Review, no engine | Review, native engine | Value read |
+|:--|--:|--:|--:|--:|
+| logo, banner, seal, QR code, small icons, page background | 180 | 2 | 16 | |
+| signature: name | 20 | 19 | 1 | |
+| signature: scribble | 20 | 10 | 11 | |
+| photo without text | 20 | 20 | 8 | |
+| address in the letterhead | 20 | 20 | 0 | 20 |
+| one line with an amount | 20 | 20 | 2 | 19 |
+| receipt: plain, small, photo, dark, in strips, JPEG 2000 | 120 | 120 | 10 | 120 |
+| form as page background | 20 | 20 | 0 | 20 |
+| not looked at before: prices, headlines, dates, two amounts | 150 | 150 | 3 | 148 |
+| not looked at before: stamp with an amount at an angle | 30 | 13 | 0 | 30 |
+
+With the engine, each value that was not read went to review with a reason. Of the first 320 new pages one was silent: "9.17" in 8 points was
+below the smallest share, which was lowered then. The 300 pages came after that and had none. No real letters were used.
 
 ### 3.3 Reading the text layer
 
