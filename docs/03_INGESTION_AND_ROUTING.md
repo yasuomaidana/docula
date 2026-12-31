@@ -123,7 +123,7 @@ nothing. A clipped picture counts with the box around what the clip leaves of it
 #### Pictures beside digital text
 
 A receipt pasted into an expense report is no part of the text layer (DOCULA-88). `PageRoute::BornDigital::pictures` names each place
-with a picture that may hold text, and the pipeline reads it from the rendered page (`src/pipeline/pictures.rs`):
+with a picture that may hold text, and the pipeline reads it from the rendered page (`src/pipeline/pictures/`):
 
 - Pictures that touch are one place, so strips and tiles stay together. The places come from a grid of 100 by 100 points over the
   page, so their number does not grow with that of the pictures.
@@ -138,11 +138,11 @@ with a picture that may hold text, and the pipeline reads it from the rendered p
 - What OCR reads gets its place on the page and keeps its confidence, so a doubtful amount goes to review as on a scan. A word of a picture
   that is so high that it reaches several rows of the page gets a line of its own (`SpatialLayoutMap::from_digital_page`).
 
-**What was not read is reported.** The lines of print in the place are compared with what OCR read there. If 0.85 of the length of each
-line is not read, the document goes to review with a reason that says where the picture is. Letters of a fixed width that stand below each
-other look like lines across the text; those count as read when OCR read the rows that cross them. The same happens when the place shows nothing
-but one colour although the file has a picture there, and for the places that are too many to be read: all but the 32 largest ones of a
-page, or more than four times the area of the page in all. A place below 0.005 of the page without a line of print is not read by OCR.
+**What was not read is reported.** The lines of print in the place are compared with what OCR read there. When less than 0.85 of the length
+of a line is read, the document goes to review with a reason that says where the picture is. Letters of a fixed width that stand below
+each other look like lines across the text; they count as read when OCR read the rows that cross them. Also reported is a place that shows
+nothing but one colour although the file has a picture there, and one that is too much to read: beyond the 32 largest places of a page, or
+beyond four times the area of the page in all. A place below 0.005 of the page without a line of print is not read by OCR.
 
 **A logo must not send every letter to review.** Left out are:
 
@@ -160,7 +160,8 @@ is large (0.04 of the page, and 0.12 of it wide and high) and not the paper that
 - pictures in office files, which are not looked at.
 
 The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line
-with `oxipix`, and each connected part that is at least three times as long as high is one line. Upright edges of more than
+with `oxipix`, and each connected part that is at least three times as long as high is one line. An edge is a step of 0.16 of the contrast of
+the picture, so pale print and print in a dark photo are found too. Upright edges of more than
 0.25 inches are taken out first: the edge of dark paper or the rule of a table would join all lines into one block.
 
 ### 3.3 Reading the text layer
