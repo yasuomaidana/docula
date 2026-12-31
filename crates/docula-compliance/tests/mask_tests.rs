@@ -171,6 +171,15 @@ fn a_number_that_may_be_no_card_is_reported(#[case] text: &str, #[case] is_doubt
     "https://x.example/r?n=135410014004955",
     Some("https://x.example/r?n=#")
 )]
+#[case::card_of_unionpay(
+    "https://x.example/r?n=8171999927660000",
+    Some("https://x.example/r?n=#")
+)]
+#[case::card_of_troy("https://x.example/r/9792030394440796", Some("https://x.example/r/#"))]
+#[case::cut_by_a_blank(
+    "https://x.example/r?c=4111111111111 111",
+    Some("https://x.example/r?c=#")
+)]
 #[case::beside_other_digits("https://x.example/r/411/1111111111111", Some("https://x.example/r/#"))]
 #[case::beside_the_name_of_a_card(
     "https://x.example/visa/4111111111111112",
@@ -199,4 +208,36 @@ fn billing_information_is_no_card() {
         assert_eq!(masked.text, text);
         assert!(!masked.is_doubtful, "{text}");
     }
+}
+
+/// Only the pattern for cards may leave out a number in a link.
+#[rstest]
+fn an_iban_in_a_link_of_a_code_is_replaced(
+    #[values(
+        "AT611904300234573201",
+        "CH9300762011623852957",
+        "GB29NWBK60161331926819",
+        "DE89370400440532013000"
+    )]
+    iban: &str,
+    #[values(
+        "payto://iban/{}?amount=EUR:200",
+        "https://x.example/?iban={}&x=1",
+        "bank://singlepaymentsepa?name=Acme&iban={}"
+    )]
+    link: &str,
+) {
+    let code = link.replace("{}", iban);
+    assert_eq!(REDACTOR.mask_code(&code, "#").text, link.replace("{}", "#"));
+}
+
+#[rstest]
+#[case::anywhere(r"\b756\d{10}\b")]
+#[case::whole_text(r"^\d{13}$")]
+fn a_pattern_of_the_user_holds_in_a_link_of_a_code(#[case] number: &str) {
+    let pattern = CensorPattern::new("ahv", number, ActionDirective::Censor).expect("pattern");
+    let mut redactor = ComplianceRedactor::default();
+    redactor.add_pattern(pattern);
+    let masked = redactor.mask_code("https://x.example/?ahv=7569217076985&x=1", "#");
+    assert_eq!(masked.text, "https://x.example/?ahv=#&x=1");
 }

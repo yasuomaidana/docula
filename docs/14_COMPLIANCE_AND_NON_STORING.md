@@ -278,6 +278,8 @@ Examples are Code 128 with a parcel number, the 14 digits on a carton (ITF), and
 **What can still leak from a code or an example:** besides what leaks from a page:
 
 - a value that is packed or encoded, except for `%40` and the like in links; also one that is encoded twice (`%2534111…`);
+- in a link of a code, a card of an issuer that is not known here, such as Uzcard (`8600`) or Humo (`9860`): a page censors it, because it
+  has 16 digits;
 - a card number or IBAN in a key of the JSON, because the keys stay;
 - a card number cut over several fields or items of a list, such as `a=4111&b=1111&…` or `["4111", "1111", "1111", "1111"]`;
 - a card number written as a number with decimals, such as `4111111111111111.0`;

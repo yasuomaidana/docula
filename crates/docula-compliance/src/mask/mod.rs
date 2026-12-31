@@ -52,7 +52,8 @@ impl ComplianceRedactor {
         self.mask_seen("", text, &links::hide_numbers(text), mask)
     }
 
-    /// `seen` is the text with other letters in the place of what is no card number for sure. It is as long as the text.
+    /// `seen` is the text for the pattern of card numbers, with other letters in the place of what is none for sure. It is as
+    /// long as the text.
     fn mask_seen(&self, name: &str, text: &str, seen: &str, mask: &str) -> Masked {
         let name = in_words(name);
         let is_label = names_a_card(&name) || names_a_clabe(&name);
@@ -62,7 +63,8 @@ impl ComplianceRedactor {
         let mut is_doubtful = false;
         let mut others = Vec::new();
         for line in &lines {
-            let (values, is_line_doubtful) = self.values_of_line(&label, &seen[line.clone()]);
+            let (values, is_line_doubtful) =
+                self.values_of_line(&label, &text[line.clone()], &seen[line.clone()]);
             is_doubtful |= is_line_doubtful;
             if values.is_empty() {
                 others.push(line);
@@ -97,12 +99,13 @@ impl ComplianceRedactor {
 
     /// The [`values`](Self::values) of the line. A field that shows a value only when it is decoded, such as `a%40b.com`, is
     /// a value as a whole.
-    fn values_of_line(&self, label: &str, line: &str) -> (Vec<Range<usize>>, bool) {
-        let (mut values, is_doubtful) = self.values(label, line);
+    fn values_of_line(&self, label: &str, line: &str, seen: &str) -> (Vec<Range<usize>>, bool) {
+        let (mut values, is_doubtful) = self.values(label, line, seen);
         let mut start = 0;
-        for field in line.split(['&', '?', '|']) {
-            let plain = plain(field);
-            if plain != field && !self.values(label, &plain).0.is_empty() {
+        let is_end = |c| matches!(c, '&' | '?' | '|');
+        for (field, seen) in line.split(is_end).zip(seen.split(is_end)) {
+            let decoded = plain(field);
+            if decoded != field && !self.values(label, &decoded, &plain(seen)).0.is_empty() {
                 values.push(start..start + field.len());
             }
             start += field.len() + 1;
@@ -111,14 +114,14 @@ impl ComplianceRedactor {
     }
 
     /// Where the patterns match the line behind its label, and whether a number may be no card number. A pattern for a whole
-    /// text is also tried on each part of the line.
-    fn values(&self, label: &str, line: &str) -> (Vec<Range<usize>>, bool) {
+    /// text is also tried on each part of the line. Only the pattern for cards looks at `seen`, all others at the line itself.
+    fn values(&self, label: &str, line: &str, seen: &str) -> (Vec<Range<usize>>, bool) {
         let mut values = Vec::new();
         let mut is_doubtful = false;
         for pattern in self.censoring() {
             if pattern.is_card() {
-                for field in card_fields(line) {
-                    let (cards, are_doubtful) = cards(pattern, label, &line[field.clone()]);
+                for field in card_fields(seen) {
+                    let (cards, are_doubtful) = cards(pattern, label, &seen[field.clone()]);
                     values.extend(cards.iter().map(|card| shift(card, field.start)));
                     is_doubtful |= are_doubtful;
                 }
