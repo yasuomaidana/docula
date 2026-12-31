@@ -124,7 +124,8 @@ impl DoculaPipeline {
     ///
     /// **How to take a photo that works:** lay the receipts flat on something plain and dark, such as a black folder or a
     /// dark table, with a finger's width of it around each one, and switch on the light. No receipt touches another one
-    /// or reaches over the edge of the folder.
+    /// or reaches over the edge of the folder. Do not line them up exactly: receipts in a straight row look like the fields of
+    /// one page.
     ///
     /// Documents are bright regions with something dark between them, and sheets of any brightness with three lines of
     /// legible text whose edge can be seen:

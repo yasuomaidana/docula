@@ -92,8 +92,8 @@ impl DroppedRegions {
             ),
             sentence(
                 self.may_be_several,
-                "document may be several documents on a table",
-                "documents may each be several documents on a table",
+                "document may be several receipts side by side, or one page with fields",
+                "documents may each be several receipts side by side, or one page with fields",
             ),
             left_out(self.over_limit, &limit(), &limit()),
         ];
