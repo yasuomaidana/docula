@@ -1,6 +1,7 @@
 //! Reads the pictures beside the digital text of a page, such as a receipt pasted into a report.
 
-use super::outlined::unread_lines;
+mod outlined;
+
 use super::reading::usable_spans;
 use super::{DoculaPipeline, DoculaPipelineError};
 use docula_core::{BoundingBox, PixelRect, SpatialSpan};
@@ -10,6 +11,7 @@ use docula_preprocess::{
     PageRasterBuffer, PrintLine, is_one_colour, lines_of_print, rgba_to_grayscale,
 };
 use image::{GrayImage, Rgba, RgbaImage};
+use outlined::unread_lines;
 use std::collections::HashMap;
 
 /// Whether a picture without visible lines of text can be more than a logo, a signature or a banner: it covers this share
@@ -102,14 +104,12 @@ impl DoculaPipeline {
         text: &mut PictureText,
     ) -> Result<(), DoculaPipelineError> {
         let spans = match self.ocr_engine.extract_spans(view) {
-            Ok(spans) => usable_spans(spans).into_iter(),
-            Err(OcrError::NotConfigured) => {
-                text.unread.push(place);
-                return Ok(());
-            }
+            Ok(spans) => usable_spans(spans),
+            Err(OcrError::NotConfigured) => Vec::new(),
             Err(error) => return Err(error.into()),
         };
-        let spans: Vec<_> = spans.map(|span| on_page(span, &place.bbox)).collect();
+        let spans = spans.into_iter().map(|span| on_page(span, &place.bbox));
+        let spans: Vec<_> = spans.collect();
         text.unread.extend(unread_lines(page, &place, &spans));
         text.spans.extend(spans);
         Ok(())

@@ -83,7 +83,7 @@ async fn an_outlined_line_that_is_read_in_part_goes_to_review(letter: DocumentSo
 }
 
 const NOT_READ: &str =
-    "1 outlined text was not read: on page 1, 16 % from the left and 50 % from the top";
+    "1 outlined text was not read: on page 1, 17 % from the left and 51 % from the top";
 
 #[rstest]
 #[tokio::test]

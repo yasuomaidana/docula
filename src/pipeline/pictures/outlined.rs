@@ -1,4 +1,5 @@
-//! Checks what OCR reads of text that is drawn as shapes. The file says where each line of it stands, so a line that OCR leaves out is known.
+//! Checks what OCR reads of text that is drawn as shapes. The file says where each line of it stands,
+//! so a line that OCR leaves out is known.
 
 use docula_core::{BoundingBox, SpatialSpan};
 use docula_ingest::PicturePlace;
@@ -18,8 +19,9 @@ pub(super) fn unread_lines<'a>(
     let lines = place.outlined.iter().filter(move |line| !is_read(line));
     lines.map(|line| PicturePlace {
         bbox: *line,
+        share: place.share,
         outlined: vec![*line],
-        ..place.clone()
+        text_on_it: Vec::new(),
     })
 }
 

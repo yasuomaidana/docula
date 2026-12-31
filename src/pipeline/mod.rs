@@ -10,7 +10,6 @@ pub mod code_routing;
 pub mod config;
 pub mod error;
 pub mod exemplars;
-mod outlined;
 mod pictures;
 mod prompt;
 mod reading;
