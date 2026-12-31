@@ -34,15 +34,6 @@ pub(crate) fn read_entry(
     Ok(contents)
 }
 
-/// Opens `bytes` and reads the single entry `name` (the `content.xml` of OpenDocument files).
-pub(crate) fn read_single_entry(
-    bytes: &[u8],
-    format: &str,
-    name: &str,
-) -> Result<String, IngestError> {
-    read_entry(&mut open_archive(bytes, format)?, name, format)
-}
-
 /// Lists archive entries whose name starts with `prefix` and ends with `.xml`.
 pub(crate) fn xml_entry_names(
     archive: &mut OfficeArchive<'_>,

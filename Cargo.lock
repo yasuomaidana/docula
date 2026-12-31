@@ -1673,6 +1673,7 @@ version = "0.1.0-beta.1"
 dependencies = [
  "csv",
  "docula-core",
+ "encoding_rs",
  "gif",
  "image-webp",
  "lopdf",

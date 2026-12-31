@@ -1,11 +1,11 @@
-use super::born_digital_routes;
-use super::zipio::{OfficeArchive, open_archive, read_entry, read_single_entry, xml_entry_names};
+use super::parts::{odf_header_marks, unread_parts};
+use super::text::note;
+use super::zipio::{open_archive, read_entry};
+use super::{born_digital_routes, ods, text_span, unread_span, xlsx};
 use crate::error::IngestError;
 use crate::types::PageRoute;
-use docula_core::{BoundingBox, SpatialSpan, SpreadsheetSubtype};
-use quick_xml::Reader;
-use quick_xml::events::Event;
-use std::io::{Cursor, Read};
+use docula_core::{BoundingBox, Doubt, SpatialSpan, SpreadsheetSubtype};
+use std::io::Cursor;
 
 /// Extracted tabular cell containing text, grid coordinates, and cell reference.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +33,8 @@ pub struct SpreadsheetSheet {
     pub max_row: usize,
     /// Highest column index encountered.
     pub max_col: usize,
+    /// What the file has on this sheet, or in its headers and footers, that is not in `cells`.
+    pub unread: Vec<Doubt>,
 }
 
 impl SpreadsheetSheet {
@@ -45,6 +47,7 @@ impl SpreadsheetSheet {
             cells: Vec::new(),
             max_row: 0,
             max_col: 0,
+            unread: Vec::new(),
         }
     }
 
@@ -59,34 +62,30 @@ impl SpreadsheetSheet {
         self.cells.push(cell);
     }
 
-    /// Projects tabular cells into normalized $[0.0, 1.0]$ spatial spans.
+    /// Projects tabular cells into normalized $[0.0, 1.0]$ spatial spans. Each cause in `unread` has a row of its own below
+    /// them: a span with U+FFFD and confidence 0.
     #[must_use]
     pub fn to_spatial_spans(&self) -> Vec<SpatialSpan> {
-        let total_rows = (self.max_row + 1).max(1) as f32;
-        let total_cols = (self.max_col + 1).max(1) as f32;
+        let total_rows = self.max_row as f32 + 1.0 + self.unread.len() as f32;
+        let total_cols = self.max_col as f32 + 1.0;
 
         let row_height = 1.0 / total_rows;
         let col_width = 1.0 / total_cols;
 
-        let mut spans = Vec::with_capacity(self.cells.len());
-
-        for cell in &self.cells {
-            let x0 = (cell.col as f32 * col_width).clamp(0.0, 1.0);
-            let y0 = (cell.row as f32 * row_height).clamp(0.0, 1.0);
+        let place = |row: usize, col: usize| {
+            let x0 = (col as f32 * col_width).clamp(0.0, 1.0);
+            let y0 = (row as f32 * row_height).clamp(0.0, 1.0);
             let x1 = (x0 + col_width * 0.95).clamp(0.0, 1.0);
             let y1 = (y0 + row_height * 0.90).clamp(0.0, 1.0);
+            BoundingBox::from_coords_clamped(x0, y0, x1, y1)
+        };
 
-            let bbox = BoundingBox::from_coords_clamped(x0, y0, x1, y1);
-            spans.push(SpatialSpan {
-                text: cell.value.clone(),
-                bbox,
-                page_index: self.index,
-                confidence: 1.0,
-                doubt: None,
-            });
-        }
-
-        spans
+        let cells = self.cells.iter();
+        let cells =
+            cells.map(|cell| text_span(cell.value.clone(), place(cell.row, cell.col), self.index));
+        let unread = (self.max_row.saturating_add(1)..).zip(&self.unread);
+        let unread = unread.map(|(row, &doubt)| unread_span(doubt, place(row, 0), self.index));
+        cells.chain(unread).collect()
     }
 }
 
@@ -162,245 +161,29 @@ impl SpreadsheetReader {
         })
     }
 
-    /// Parses Microsoft Excel OpenXML (`.xlsx`) ZIP streams.
+    /// Parses Microsoft Excel OpenXML (`.xlsx`) ZIP streams. The sheets are in the order of the workbook.
     pub fn read_xlsx(bytes: &[u8]) -> Result<SpreadsheetWorkbook, IngestError> {
-        let mut archive = open_archive(bytes, "XLSX")?;
-
-        let shared_strings = extract_shared_strings(&mut archive);
-
-        let mut sheet_names = xml_entry_names(&mut archive, "xl/worksheets/sheet")?;
-        sheet_names.sort();
-
-        if sheet_names.is_empty() {
-            return Err(IngestError::OfficeFormat(
-                "No worksheets found in XLSX".into(),
-            ));
-        }
-
-        let mut sheets = Vec::with_capacity(sheet_names.len());
-
-        for (sheet_idx, name) in sheet_names.into_iter().enumerate() {
-            let xml_data = read_entry(&mut archive, &name, "XLSX")?;
-            sheets.push(parse_worksheet_xml(&xml_data, &shared_strings, sheet_idx)?);
-        }
-
+        let sheets = xlsx::read_sheets(bytes)?;
         Ok(SpreadsheetWorkbook { sheets })
     }
 
     /// Parses OpenDocument Spreadsheet (`.ods`) ZIP streams.
     pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetWorkbook, IngestError> {
-        parse_ods_content_xml(&read_single_entry(bytes, "ODS", "content.xml")?)
-    }
-}
-
-/// Resolves shared strings table from `xl/sharedStrings.xml`.
-fn extract_shared_strings(archive: &mut OfficeArchive<'_>) -> Vec<String> {
-    let mut strings = Vec::new();
-    if let Ok(mut file) = archive.by_name("xl/sharedStrings.xml") {
-        let mut xml = String::new();
-        if file.read_to_string(&mut xml).is_ok() {
-            let mut reader = Reader::from_str(&xml);
-            let mut buf = Vec::new();
-            let mut in_t = false;
-            let mut current_str = String::new();
-
-            while let Ok(event) = reader.read_event_into(&mut buf) {
-                match event {
-                    Event::Start(ref e) if e.name().as_ref() == "t" => {
-                        in_t = true;
-                    }
-                    Event::End(ref e) if e.name().as_ref() == "t" => {
-                        in_t = false;
-                    }
-                    Event::End(ref e) if e.name().as_ref() == "si" => {
-                        strings.push(std::mem::take(&mut current_str));
-                    }
-                    Event::Text(ref e) if in_t => {
-                        current_str.push_str(e.as_ref());
-                    }
-                    Event::Eof => break,
-                    _ => {}
-                }
-                buf.clear();
-            }
+        let mut archive = open_archive(bytes, "ODS")?;
+        let mut sheets = ods::read_sheets(&read_entry(&mut archive, "content.xml", "ODS")?)?;
+        if sheets.is_empty() {
+            sheets.push(SpreadsheetSheet::new("Sheet1", 0));
         }
-    }
-    strings
-}
-
-/// Parses individual XLSX worksheet XML into a [`SpreadsheetSheet`].
-fn parse_worksheet_xml(
-    xml: &str,
-    shared_strings: &[String],
-    sheet_idx: usize,
-) -> Result<SpreadsheetSheet, IngestError> {
-    let mut sheet = SpreadsheetSheet::new(format!("Sheet{}", sheet_idx + 1), sheet_idx);
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-
-    let mut current_ref = String::new();
-    let mut current_type = String::new();
-    let mut in_value = false;
-    let mut cell_value = String::new();
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e) if e.name().as_ref() == "c" => {
-                current_ref.clear();
-                current_type.clear();
-                cell_value.clear();
-                for attr in e.attributes().flatten() {
-                    if attr.key.as_ref() == "r" {
-                        current_ref = attr.value.to_string();
-                    } else if attr.key.as_ref() == "t" {
-                        current_type = attr.value.to_string();
-                    }
-                }
-            }
-            Event::Start(ref e) if e.name().as_ref() == "v" || e.name().as_ref() == "t" => {
-                in_value = true;
-            }
-            Event::End(ref e) if e.name().as_ref() == "v" || e.name().as_ref() == "t" => {
-                in_value = false;
-            }
-            Event::End(ref e) if e.name().as_ref() == "c" => {
-                let trimmed = cell_value.trim();
-                if !trimmed.is_empty() && !current_ref.is_empty() {
-                    let final_val = if current_type == "s" {
-                        trimmed
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|idx| shared_strings.get(idx))
-                            .cloned()
-                            .unwrap_or_else(|| trimmed.to_string())
-                    } else {
-                        trimmed.to_string()
-                    };
-
-                    let (r, c) = parse_cell_reference(&current_ref);
-                    sheet.add_cell(SpreadsheetCell {
-                        reference: current_ref.clone(),
-                        row: r,
-                        col: c,
-                        value: final_val,
-                    });
-                }
-            }
-            Event::Text(ref e) if in_value => {
-                cell_value.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
+        let headers = unread_parts(&mut archive, &["styles.xml"], odf_header_marks)?;
+        for doubt in headers {
+            note(&mut sheets[0].unread, doubt);
         }
-        buf.clear();
+        Ok(SpreadsheetWorkbook { sheets })
     }
-
-    Ok(sheet)
-}
-
-/// Parses ODS `content.xml` stream into a [`SpreadsheetWorkbook`].
-fn parse_ods_content_xml(xml: &str) -> Result<SpreadsheetWorkbook, IngestError> {
-    let mut reader = Reader::from_str(xml);
-    let mut buf = Vec::new();
-    let mut sheets = Vec::new();
-    let mut current_sheet: Option<SpreadsheetSheet> = None;
-    let mut current_row: usize = 0;
-    let mut current_col: usize = 0;
-    let mut in_cell_p = false;
-    let mut cell_text = String::new();
-    let mut col_repeat: usize = 1;
-
-    while let Ok(event) = reader.read_event_into(&mut buf) {
-        match event {
-            Event::Start(ref e) if e.name().as_ref() == "table:table" => {
-                let name = e
-                    .attributes()
-                    .flatten()
-                    .find(|a| a.key.as_ref() == "table:name")
-                    .map(|a| a.value.to_string())
-                    .unwrap_or_else(|| "Sheet".to_string());
-                let idx = sheets.len();
-                current_sheet = Some(SpreadsheetSheet::new(name, idx));
-                current_row = 0;
-            }
-            Event::End(ref e) if e.name().as_ref() == "table:table" => {
-                if let Some(s) = current_sheet.take() {
-                    sheets.push(s);
-                }
-            }
-            Event::Start(ref e) if e.name().as_ref() == "table:table-row" => {
-                current_col = 0;
-            }
-            Event::End(ref e) if e.name().as_ref() == "table:table-row" => {
-                current_row += 1;
-            }
-            Event::Start(ref e) if e.name().as_ref() == "table:table-cell" => {
-                cell_text.clear();
-                col_repeat = e
-                    .attributes()
-                    .flatten()
-                    .find(|a| a.key.as_ref() == "table:number-columns-repeated")
-                    .and_then(|a| a.value.parse::<usize>().ok())
-                    .unwrap_or(1);
-            }
-            Event::End(ref e) if e.name().as_ref() == "table:table-cell" => {
-                let trimmed = cell_text.trim();
-                if !trimmed.is_empty()
-                    && let Some(ref mut sheet) = current_sheet
-                {
-                    let cell_ref = format_cell_reference(current_row, current_col);
-                    sheet.add_cell(SpreadsheetCell {
-                        reference: cell_ref,
-                        row: current_row,
-                        col: current_col,
-                        value: trimmed.to_string(),
-                    });
-                }
-                current_col += col_repeat.min(100);
-            }
-            Event::Start(ref e) if e.name().as_ref() == "text:p" => {
-                in_cell_p = true;
-            }
-            Event::End(ref e) if e.name().as_ref() == "text:p" => {
-                in_cell_p = false;
-            }
-            Event::Text(ref e) if in_cell_p => {
-                cell_text.push_str(e.as_ref());
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-
-    if sheets.is_empty() {
-        sheets.push(SpreadsheetSheet::new("Sheet1", 0));
-    }
-
-    Ok(SpreadsheetWorkbook { sheets })
-}
-
-/// Parses standard cell reference (e.g. "B12") into 0-indexed row and column numbers.
-fn parse_cell_reference(ref_str: &str) -> (usize, usize) {
-    let mut col: usize = 0;
-    let mut row_str = String::new();
-
-    for ch in ref_str.chars() {
-        if ch.is_ascii_alphabetic() {
-            let val = (ch.to_ascii_uppercase() as u8 - b'A' + 1) as usize;
-            col = col.saturating_mul(26).saturating_add(val);
-        } else if ch.is_ascii_digit() {
-            row_str.push(ch);
-        }
-    }
-
-    let col_idx = col.saturating_sub(1);
-    let row_idx = row_str.parse::<usize>().unwrap_or(1).saturating_sub(1);
-    (row_idx, col_idx)
 }
 
 /// Formats 0-indexed row and column into Excel-style cell coordinates (e.g. `(0, 0) -> "A1"`).
-fn format_cell_reference(row: usize, mut col: usize) -> String {
+pub(crate) fn format_cell_reference(row: usize, mut col: usize) -> String {
     let mut col_str = String::new();
     loop {
         let rem = (col % 26) as u8;
@@ -410,5 +193,5 @@ fn format_cell_reference(row: usize, mut col: usize) -> String {
         }
         col = (col / 26) - 1;
     }
-    format!("{}{}", col_str, row + 1)
+    format!("{}{}", col_str, row.saturating_add(1))
 }
