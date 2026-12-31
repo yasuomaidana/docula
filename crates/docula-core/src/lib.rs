@@ -9,7 +9,7 @@
 //! - Universal document input abstractions ([`DocumentSource`]).
 //! - Office suite format abstractions ([`OfficeFormat`], [`SpreadsheetSubtype`], [`PresentationSubtype`], [`WordSubtype`]).
 //! - The cause of a doubt about a text ([`Doubt`]).
-//! - Amounts printed in two sizes and sideways text ([`join_split_amounts`], [`find_sideways`]).
+//! - Amounts printed in two sizes, sideways text and large letters ([`join_split_amounts`], [`find_sideways`], [`find_tall`]).
 //! - Zero-storage RAII smart pointer ([`NonStored`]).
 //! - Consumer-driven layered configuration ([`DoculaConfig`], [`DoculaConfigBuilder`]).
 //! - Typed domain error hierarchies ([`DoculaError`], [`GeometryError`], [`SourceError`],
@@ -37,7 +37,7 @@ pub use crop::{CropFormat, ImageCrop, RegionCropper};
 pub use doubt::Doubt;
 pub use error::{ConfigError, CropError, DoculaError, GeometryError, SourceError};
 pub use geometry::{BoundingBox, PixelRect, Point, Polygon, SpatialSpan};
-pub use layout::{JoinedSpan, find_sideways, join_split_amounts};
+pub use layout::{JoinedSpan, find_sideways, find_tall, join_split_amounts};
 pub use non_stored::NonStored;
 pub use office::{OfficeFormat, PresentationSubtype, SpreadsheetSubtype, WordSubtype};
 pub use source::DocumentSource;

@@ -41,7 +41,8 @@ pub enum Doubt {
     OtherTextThere,
     /// A form field or note that the picture of the page does not show.
     NotInPicture,
-    /// A picture, chart or drawing in an office file, which is not read.
+    /// A picture, chart or drawing in an office file, which is not read, or a picture beside the digital text of a PDF that
+    /// was not read, or not all of it.
     UnreadPicture,
     /// Text of an office file that is not in its body, such as a header, footer, footnote or comment, and is not read.
     UnreadPart,

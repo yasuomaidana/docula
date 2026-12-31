@@ -26,6 +26,7 @@ impl PresentationSlide {
             text_layer: self.spans.clone(),
             is_searchable_scan: false,
             undrawn_text: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 }

@@ -359,7 +359,8 @@ async fn a_confidence_that_is_none_counts_as_zero(scan: DocumentSource, #[case] 
 #[case::logo(Page::DigitalWithLogo("Acme invoice, total 72.50"), false)]
 #[tokio::test]
 async fn the_invisible_text_of_a_scan_is_not_trusted(#[case] page: Page, #[case] review: bool) {
-    let (_, result) = extract(&digital_pdf(&[page]), NoOcrExpected).await;
+    // The logo is looked at, and has no text.
+    let (_, result) = extract(&digital_pdf(&[page]), MockOcrEngine::new()).await;
     assert!(result.formatted_text.contains("72.50"));
     let expected: &[&str] = if review {
         &["Scanned page with an embedded text layer, which was not compared with the picture"]
@@ -418,7 +419,7 @@ fn an_example_with_the_text_layer_of_a_scan_is_warned_about(
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("old.pdf"), pdf(&[page])).expect("pdf");
     std::fs::write(dir.path().join("old.json"), ANSWER).expect("json");
-    let pool = pipeline(NoOcrExpected)
+    let pool = pipeline(MockOcrEngine::new())
         .load_exemplar_pool(dir.path())
         .expect("pool");
     let doubts = DoculaPipeline::builder()

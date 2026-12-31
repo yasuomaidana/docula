@@ -8,4 +8,7 @@ cannot read reliably, which is left out of the character error rate.
 Spanish accents; there is no photographed Mexican receipt in this repository. The other pictures are in the
 parent directory.
 
+`total-line.png` and `amount-due-line.png` are drawn lines with invented amounts, cut out of a page rendered at 150 dots per inch. They
+have no transcript; the text is in the test.
+
 Used by `crates/docula-ocr/tests/native/accuracy.rs`.

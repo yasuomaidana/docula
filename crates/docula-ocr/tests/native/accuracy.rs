@@ -74,6 +74,31 @@ fn reads_the_fixtures(
     );
 }
 
+/// A thin picture is not enlarged until its line is higher than any print on a page. These three gave no text at all.
+#[rstest]
+#[case::address(79, "Av. Benito Juárez 120, Col. Peñón")]
+#[case::town(108, "Querétaro, Qro. C.P. 76000")]
+#[case::tax_number(137, "RFC: XAXX010101000")]
+#[ignore = "needs the OCR models"]
+fn reads_a_picture_of_one_line(#[case] centre: u32, #[case] expected: &str) {
+    let page = picture("ocr/recibo-sintetico.png");
+    let line = image::imageops::crop_imm(&page, 0, centre - 14, page.width(), 28).to_image();
+    let read = ENGINE.read(&line).expect("read");
+    let texts: Vec<_> = read.lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, [expected]);
+}
+
+/// Drawn lines in 20 and 24 points, cut out of a rendered page. Enlarged by 1.5 they gave no text, by 1.25 they are read.
+#[rstest]
+#[case::total("ocr/total-line.png", "Total EUR 9601.54")]
+#[case::amount_due("ocr/amount-due-line.png", "Amount due: EUR 2971.85")]
+#[ignore = "needs the OCR models"]
+fn reads_one_line_in_large_letters(#[case] file: &str, #[case] expected: &str) {
+    let read = ENGINE.read(&picture(file)).expect("read");
+    let texts: Vec<_> = read.lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, [expected]);
+}
+
 /// The limits for up to 20 degrees, then those for up to 40.
 #[rstest]
 #[ignore = "needs the OCR models"]

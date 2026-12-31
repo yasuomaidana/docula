@@ -547,3 +547,22 @@ fn a_name_behind_the_card_does_not_hide_it(
         );
     }
 }
+
+/// "SALE" beside a table begins above it and reaches all of its rows. The model gets them without it.
+#[rstest]
+#[case::boxes("Total|37.00\n4111|1111|1111|1111\nFecha|12/27\nCaja|3")]
+#[case::two_parts("Total|37.00\n4111 1111|1111 1111\nFecha|12/27\nCaja|3")]
+fn large_letters_beside_the_rows_do_not_hide_a_card(#[case] rows: &str) {
+    // The first row stays free, so that the letters begin above the table.
+    let table = page(&format!("\n{rows}"));
+    let bottom = table.last().expect("rows").bbox.bottom_right.y;
+    let bbox = BoundingBox::from_coords_clamped(0.6, 0.0, 0.99, bottom);
+    let mut spans = table.clone();
+    spans.push(SpatialSpan::new("SALE".to_string(), bbox, 0, 0.99).expect("span"));
+    let judged = REDACTOR.judge_page(&spans);
+    let alone = REDACTOR.judge_page(&table);
+    assert!(alone.iter().any(|judged| judged.is_censored));
+    for (beside, alone) in judged.iter().zip(&alone) {
+        assert!(beside.is_censored || !alone.is_censored, "{judged:?}");
+    }
+}

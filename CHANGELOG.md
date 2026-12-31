@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Pictures beside digital text on a PDF page are read by OCR (DOCULA-88). A receipt pasted into a report was missing, and nothing said so. Its text now stands in its place on the page, with the confidence of the OCR engine. The document goes to review, with a reason that says where the picture is, when there is no OCR engine, the picture cannot be drawn, slanted digital text such as "COPY" lies over it, or it shows a line of print that OCR did not read. Without an engine, up to three lines in the letterhead or the footer are not reported. Doubtful words without a digit in the letterhead or the footer are left out, so that a logo does not send every letter to review. A digital page with a picture of 0.00015 of the page or more that shows print takes the time of an OCR run. Clips and tiling patterns are followed. New: `PageRoute::BornDigital::pictures`, `PageInspection::pictures`, `PicturePlace`, `RouterConfig::min_read_picture_share`, `SpatialLayoutMap::from_digital_page`, `docula_core::find_tall`, `docula_preprocess::lines_of_print` and `is_one_colour`; breaking for code that builds or fully matches these. See `docs/03`, section 3.2.
+- Large letters beside several rows of a digital page, such as "SALE" beside a table, no longer join these rows into one line (DOCULA-88). A card number in several parts on such a row is found.
+- `NativeOcrEngine` enlarges a small picture by no more than 1.5 times before it looks for lines, and one with a short side below 300 pixels by no more than 1.25 times (DOCULA-88). A picture of one line, such as "Amount due: EUR 512.86", grew more than five times and gave no text, without any mark. Of 600 drawn lines in small pictures 516 were read right with 1.5 times for all, 328 before. Images whose short side has 491 pixels or more give the same result as before.
+
 ## [0.1.0-beta.1] - 2026-12-31
 
 The first version on crates.io. The README lists its known limits.

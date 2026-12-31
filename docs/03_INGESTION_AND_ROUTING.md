@@ -112,14 +112,78 @@ Both are estimates. What follows from them:
 - A digital page with that much picture and that little text (a flyer, a very short invoice on a full-page background or under a
   wide banner) is read by OCR too. That costs time, and OCR can misread what the text layer had right; its confidence then says
   so. Without an OCR engine such a page fails with `NotConfigured`, as a scan does.
-- A picture **below** the first limit is never read and never reported, however little text is beside it: a page with one line
-  of text and a receipt of 60 by 90 mm (9 % of A4) is digital.
-- A picture beside 250 or more characters is not read or reported either, see `docs/05`.
+- A page whose pictures stay **below** the first limit is digital, however little text is beside them. So is a page with 250 or
+  more characters. Its pictures are read one by one, see below.
 - A picture painted with less than half opacity is a watermark and does not count.
 
 On a page above the first limit, text painted **under** an opaque picture counts as hidden: the page has
 `is_searchable_scan` set and goes to review. A picture with a mask, less than full opacity or a blend mode hides
-nothing. Clipping is not followed, so a clipped picture counts with its full area.
+nothing. A clipped picture counts with the box around what the clip leaves of it.
+
+#### Pictures beside digital text
+
+A receipt pasted into an expense report is no part of the text layer (DOCULA-88). `PageRoute::BornDigital::pictures` names each place
+with a picture that may hold text, and the pipeline reads it from the rendered page (`src/pipeline/pictures/`):
+
+- Pictures that touch are one place, so strips and tiles stay together. The places come from a grid of 100 by 100 points over the
+  page, so their number does not grow with that of the pictures.
+- Clips are followed as upright boxes. Of a tiling pattern the whole filled area counts.
+- Left out are places below `RouterConfig::min_read_picture_share` (0.00015 of the page: one point of the grid, 6 by 8 points on A4), pictures
+  with fewer than 200 pixels, watermarks, and places with ten or more invisible characters on them (`min_text_chars`): that is a text layer,
+  and the page goes to review anyway.
+- The words of the text layer on the pictures (`PicturePlace::text_on_it`) are painted over before OCR, and so is what is beside the
+  pictures in the box of the place (`PicturePlace::beside`), such as the receipt inside of a frame. So nothing is read twice.
+- Slanted text of the text layer over a picture, such as "COPY", cannot be painted over without the letters around it. Such a place is
+  not read; it is reported (`PicturePlace::has_slanted_text`).
+- What OCR reads gets its place on the page and keeps its confidence, so a doubtful amount goes to review as on a scan. A word of a picture
+  that is so high that it reaches several rows of the page gets a line of its own (`SpatialLayoutMap::from_digital_page`).
+
+**What was not read is reported.** The lines of print in the place are compared with what OCR read there. When less than 0.85 of the length
+of a line is read, the document goes to review with a reason that says where the picture is. Letters of a fixed width that stand below
+each other look like lines across the text; they count as read when OCR read the rows that cross them. Also reported is a place that shows
+nothing but one colour although the file has a picture there, and one that is too much to read: beyond the 32 largest places of a page, or
+beyond four times the area of the page in all. A place below 0.005 of the page without a line of print is not read by OCR.
+
+**A logo must not send every letter to review.** Left out are:
+
+- doubtful words without a digit in the letterhead or the footer (the upper 0.2 and the lower 0.12 of the page), when the picture has fewer
+  than four lines of print. A region that OCR could not read (U+FFFD) counts as a digit;
+- single doubtful signs in a picture without a line of print: OCR takes a leaf for a letter.
+
+Without an engine a picture is reported when it has a line of print between the letterhead and the footer, or four lines anywhere, or when it
+is large (0.04 of the page, and 0.12 of it wide and high) and not the paper that the letter is written on. So these are lost without a word:
+
+- a name that only the logo shows and that OCR reads with doubt;
+- a doubtful word without a digit, read with less than 0.5 in a small picture that shows no line of print. That is mostly a scribble;
+- without an engine, up to three lines of print in the letterhead or the footer, and text at an angle in a small picture, such as a stamp;
+- print that is not seen as a line where OCR finds nothing either: single letters and some handwriting; and pictures below the smallest share.
+
+An example for the few-shot pool gets U+FFFD with the cause `Doubt::UnreadPicture` in the place of a picture that was not read. Pictures in
+office files are not read, but reported with the same cause (`docs/19`, section 3.4).
+
+The lines of print are found without reading them (`docula_preprocess::lines_of_print`): the edges of strokes are closed along the line
+with `oxipix`, and each connected part that is at least three times as long as high is one line. An edge is a step of 0.16 of the contrast of
+the picture, so pale print and print in a dark photo are found too. Upright edges of more than
+0.25 inches are taken out first: the edge of dark paper or the rule of a table would join all lines into one block.
+
+**Measured** on drawn letters, one picture kind on each page. The rules were set on some of these pages, so 320 and then 300 pages were made
+afterwards that had not been looked at. "Review" is the share of pages that go to a person.
+
+| Picture | Pages | Review, no engine | Review, native engine | Value read |
+|:--|--:|--:|--:|--:|
+| logo, banner, seal, QR code, small icons, page background | 180 | 2 | 16 | |
+| signature: name | 20 | 19 | 1 | |
+| signature: scribble | 20 | 10 | 11 | |
+| photo without text | 20 | 20 | 8 | |
+| address in the letterhead | 20 | 20 | 0 | 20 |
+| one line with an amount | 20 | 20 | 2 | 19 |
+| receipt: plain, small, photo, dark, in strips, JPEG 2000 | 120 | 120 | 10 | 120 |
+| form as page background | 20 | 20 | 0 | 20 |
+| not looked at before: prices, headlines, dates, two amounts | 150 | 150 | 3 | 148 |
+| not looked at before: stamp with an amount at an angle | 30 | 13 | 0 | 30 |
+
+With the engine, each value that was not read went to review with a reason. Of the first 320 new pages one was silent: "9.17" in 8 points was
+below the smallest share, which was lowered then. The 300 pages came after that and had none. No real letters were used.
 
 ### 3.3 Reading the text layer
 

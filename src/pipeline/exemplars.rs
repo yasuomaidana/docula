@@ -7,7 +7,7 @@
 
 use super::reading::{SEARCHABLE_SCAN, usable_spans};
 use super::{DoculaPipeline, DoculaPipelineError};
-use docula_core::DocumentSource;
+use docula_core::{DocumentSource, Doubt, SpatialSpan};
 use docula_exemplar::{ExemplarMetadata, ExemplarPool, TemplatePair, compute_layout_fingerprint};
 use docula_ingest::PageRoute;
 use docula_ocr::SpatialLayoutMap;
@@ -74,15 +74,27 @@ impl DoculaPipeline {
         let report = self.router.route_source(&source)?;
         let mut buffer = PageRasterBuffer::from_document_source(&source, self.config.dpi)?;
         let mut is_searchable_scan = false;
+        let mut layout: fn(Vec<SpatialSpan>, (u32, u32)) -> SpatialLayoutMap =
+            SpatialLayoutMap::from_spans;
         let spans = match report.routes.into_iter().next() {
             // Its boxes fit the page as it is, so the picture is not restored either.
             Some(PageRoute::BornDigital {
                 text_layer,
                 is_searchable_scan: is_scan,
+                pictures,
                 ..
             }) => {
                 is_searchable_scan = is_scan;
-                text_layer
+                layout = SpatialLayoutMap::from_digital_page;
+                let of_pictures = self.read_pictures(&buffer, pictures)?;
+                let unread = of_pictures.unread.into_iter();
+                let unread = unread.map(|picture| {
+                    let mut span =
+                        SpatialSpan::with_clamped_confidence("\u{FFFD}", picture.bbox, 0, 1.0);
+                    span.distrust(Doubt::UnreadPicture);
+                    span
+                });
+                [text_layer, of_pictures.spans, unread.collect()].concat()
             }
             route => {
                 self.preprocess_buffer(&mut buffer, None)?;
@@ -101,7 +113,7 @@ impl DoculaPipeline {
                 artifact.display()
             )));
         }
-        let layout = SpatialLayoutMap::from_spans(spans, buffer.dimensions());
+        let layout = layout(spans, buffer.dimensions());
         let ground_truth_json = serde_json::from_slice(&std::fs::read(json)?)?;
         let name = json
             .file_stem()

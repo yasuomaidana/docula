@@ -105,6 +105,11 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 1. **Detection.** The page is scaled so that its short side has at least 736 and its long side at most 2560 pixels
    (`with_max_detection_side`). The network gives a text probability per pixel; connected regions become rotated
    rectangles (`Quad`), widened to the full glyph height.
+   A small picture is enlarged by no more than 1.5 times, because the network does not see letters that are too large (DOCULA-88):
+   a strip with "Amount due: EUR 512.86" grew more than five times and gave no text at all. One whose short side is below 300 pixels grows by
+   no more than 1.25 times: of 60 drawn strips with one line of 14 to 32 points, 14 gave no text then, 28 with 1.5. Images whose short side has 491 pixels
+   or more are scaled as before. Of 600 drawn lines in 160 small pictures (letters of 10 to 40 pixels, one to eight lines), 516 were
+   read right and with confidence with 1.5 for all, 328 before.
 2. **Recognition.** Each rectangle is cut from the original pixels, turned level, scaled to a height of 48 pixels and
    read. Regions much taller than wide are also tried as a line on its side, running up or down.
    The network reads "$3" with a raised "50" as "$350", with a confidence of 1.00. So the heights of neighbouring digits are
@@ -120,18 +125,18 @@ else `docula/ocr` in the user's cache directory. Without a network, copy the fil
 
 ### 3.2 Accuracy
 
-Measured on 2026-12-27 on an Apple computer with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
+Measured on 2026-12-30 on an Apple computer with `crates/docula-ocr/tests/native/accuracy.rs`; CI repeats it and fails when a value gets
 worse than the limits set there, which allow two or three more wrong characters. The transcripts are in
 `tests/fixtures/ocr`. Rows a person cannot read have no error rate; the last column counts the characters the engine
 reported on them, which nobody can check.
 
 | Fixture | CER | Key fields | Characters on unreadable rows |
 |---|---|---|---|
-| `receipt.png`, photograph, German | 0.25 % | 14/15 | 0 |
+| `receipt.png`, photograph, German | 0.00 % | 15/15 | 0 |
 | `receipt-v2.png`, crumpled and tilted, English | 1.69 % | 16/16 | 0 |
 | `receipt-v3.png`, badly damaged, Dutch | 20.50 % | 11/22 | 26 |
 | `invoice_example.png`, digital, English | 0.20 % | 22/22 | 9 |
-| `application.png`, form filled in by hand, English | 7.27 % | 13/20 | 0 |
+| `application.png`, form filled in by hand, English | 6.52 % | 14/20 | 0 |
 | `ocr/recibo-sintetico.png`, drawn, Spanish | 0.21 % | 37/37 | 0 |
 
 `receipt`, `invoice_example` and `recibo-sintetico` turned either way: at most 1.24 % at 8 and 20 degrees, and 2.48 % at 30
@@ -142,12 +147,14 @@ At a confidence of 0.85, on the first five pictures:
 
 | Lines | Pass | Sent to a person |
 |---|---|---|
-| Wrong (25) | 3: "312 EK Rotterdam", "6,01", "0.00" | 22 |
-| Right (153) | 136 | 17 |
+| Wrong (23) | 3: "312 EK Rotterdam", "6,01", "0.00" | 20 |
+| Right (155) | 137 | 18 |
 | On unreadable rows (7) | 1: "Aari" | 6 |
 
 Known limits:
 
+- Lines of small pictures can be missed without a mark. Of the 154 drawn pictures with a short side below 491 pixels, 14 had a line that
+  was missing or wrong and nothing with a low confidence, 103 before the enlargement was limited.
 - The alphabet has `¿`, `ñ` and accented vowels but no `¡`, which is read as `i`; the confidence does not show it.
 - A page may be tilted by up to about 40 degrees. Closer to 45, short words and single characters can be read sideways.
   A page lying on its side or upside down is not turned upright.
@@ -196,11 +203,11 @@ Known limits:
 - A wrong character can still have a high confidence. Amounts need the arithmetic check too.
 - A pipeline reads the first page only. A document with more pages, slides or workbook sheets goes to review, also a
   TIFF with several pages and an animated PNG, GIF or WebP. The second picture inside a JPEG (MPO) is not looked for.
-- On a PDF page with a text layer, OCR does not run. If it has invisible characters (`3 Tr`) and the page has a picture, it is
+- On a PDF page with a text layer, OCR reads only the pictures. If it has invisible characters (`3 Tr`) and the page has a picture, it is
   a scan with a text layer of unknown quality and goes to review. The same holds for text painted under the picture. A scan
-  with a little visible text on it (a stamp, a fax header, a signature) is read by OCR (`docs/03`, section 3.2). A picture
-  beside 250 or more visible characters is not reported, and neither is one that covers less than a tenth of the page,
-  however little text is beside it: the text of a receipt pasted into a digital report is missing without a reason.
+  with a little visible text on it (a stamp, a fax header, a signature) is read by OCR. A receipt
+  pasted into a digital report is read too, or goes to review; what is left out of logos and small pictures is in `docs/03`,
+  section 3.2.
 - A region that looks like text but gives no visible character is not in `OcrPage::lines`. `extract_spans`, which the
   pipeline uses, returns it as U+FFFD with confidence 0, so the document goes to review; specks under 2 pixels do not.
 - Whatever sets a confidence to 0 says why in `SpatialSpan::doubt` (`OcrLine::doubt` for the native engine), and the reason for
@@ -333,6 +340,8 @@ To feed spatial data into Step 2 (LLMs) effectively, raw bounding boxes are conv
    becomes a line of its own, placed by its top. It is found by the shape of its box compared with the other boxes of the page: as
    narrow and as high as upright text would be when turned. Texts of one or two
    characters and other angles are not found. On a page that is turned as a whole nothing counts as on its side.
+   On a digital page (`SpatialLayoutMap::from_digital_page`) large letters beside several rows, such as "SALE" in a picture, are a line of
+   their own too (`docula_core::find_tall`). On a scan they still join these rows.
 3. **Topological Sorting:** Blocks are sorted primarily by vertical baseline $Y$ and secondarily by horizontal $X$.
 4. **Line Clustering:** Words with overlapping vertical extents are merged into coherent horizontal lines.
 5. **Column Snapping:** Tabular columns are detected by analyzing $X$-coordinate alignments, outputting Markdown-like tabular layouts or 2D coordinate-stamped text:

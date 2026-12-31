@@ -1,4 +1,6 @@
-use docula_core::{BoundingBox, JoinedSpan, SpatialSpan, find_sideways, join_split_amounts};
+use docula_core::{
+    BoundingBox, JoinedSpan, SpatialSpan, find_sideways, find_tall, join_split_amounts,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
@@ -101,6 +103,28 @@ impl SpatialLayoutMap {
     /// ([`find_sideways`]).
     #[must_use]
     pub fn from_spans(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+        Self::with_rows(spans, page_dimensions, cluster)
+    }
+
+    /// Like [`Self::from_spans`], for the text layer of a page and what was read of the pictures on it. A span that is so
+    /// high that it reaches several rows of the others gets a line of its own ([`find_tall`]).
+    #[must_use]
+    pub fn from_digital_page(spans: Vec<SpatialSpan>, page_dimensions: (u32, u32)) -> Self {
+        Self::with_rows(spans, page_dimensions, |spans| {
+            let mut is_tall = find_tall(&spans).into_iter();
+            let (tall, others): (Vec<_>, Vec<_>) = spans
+                .into_iter()
+                .partition(|_| is_tall.next() == Some(true));
+            let tall = tall.into_iter().map(|span| vec![span]);
+            cluster(others).into_iter().chain(tall).collect()
+        })
+    }
+
+    fn with_rows(
+        spans: Vec<SpatialSpan>,
+        page_dimensions: (u32, u32),
+        rows: impl FnOnce(Vec<SpatialSpan>) -> Vec<Vec<SpatialSpan>>,
+    ) -> Self {
         let is_sideways = find_sideways(&spans);
         let (mut sideways, mut upright) = (Vec::new(), Vec::new());
         for JoinedSpan { span, sources } in join_split_amounts(spans) {
@@ -113,7 +137,7 @@ impl SpatialLayoutMap {
         }
 
         // Each line with the height at which it is read
-        let mut lines: Vec<(f32, TextLine)> = cluster(upright)
+        let mut lines: Vec<(f32, TextLine)> = rows(upright)
             .into_iter()
             .filter_map(TextLine::from_spans)
             .map(|line| (line.bbox.top_left.y, line))

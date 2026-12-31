@@ -155,7 +155,8 @@ strip_non_storing_fields = true     # Strip NonStored<T> fields during serializa
 
 Characters that nobody sees, such as a zero-width joiner or a mark for the direction of the text, count as blanks. Full-width, Arabic,
 Persian, Devanagari, Bengali and Thai digits count as digits. Rows are the lines that the model gets. Text on its side is a row of its
-own, so a note at the margin does not hide a card.
+own, so a note at the margin does not hide a card. When large letters reach several rows, such as "SALE" beside a table, the page is judged
+with and without them.
 
 **Columns of a table.** Two numbers side by side are not joined when two other rows have numbers of the same lengths in the same columns
 and most of those are no card numbers together. This does not hold for the groups of a card, for parts that nearly touch (less than 0.6

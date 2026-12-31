@@ -6,7 +6,7 @@ use self::rows::{columns, is_in_column, is_next_row, rows};
 use crate::article::{is_amount, is_price, names_a_card};
 use crate::digits::is_digit;
 use crate::finder::{Found, find, find_near, is_card_number, overlaps};
-use docula_core::SpatialSpan;
+use docula_core::{SpatialSpan, find_tall};
 use std::ops::Range;
 
 /// Parts of a number that OCR cut stand nearer together than this share of their height. The columns of a table do not.
@@ -34,7 +34,23 @@ struct Part {
 /// Spans on one row, in rows below each other and in columns are judged like one text. But numbers beside or below each
 /// other are often a table, so more is asked of them, see [`Joined::is_card_on_a_row`] and [`Joined::is_card_in_rows`].
 /// The name of a card on them, before them or on the row above is always enough.
+///
+/// Large letters beside several rows make one row of them. The page is judged with and without such letters, because the
+/// model gets the rows of a digital page without them.
 pub(crate) fn split_cards(page: &[SpatialSpan]) -> Vec<Option<bool>> {
+    let mut cards = cards_in_rows(page);
+    let is_tall = find_tall(page);
+    if is_tall.contains(&true) {
+        let others: Vec<usize> = (0..page.len()).filter(|&at| !is_tall[at]).collect();
+        let without: Vec<_> = others.iter().map(|&at| page[at].clone()).collect();
+        for (at, found) in others.into_iter().zip(cards_in_rows(&without)) {
+            cards[at] = cards[at].max(found);
+        }
+    }
+    cards
+}
+
+fn cards_in_rows(page: &[SpatialSpan]) -> Vec<Option<bool>> {
     let mut cards = vec![None; page.len()];
     let is_card_on_page = page.iter().any(|span| names_a_card(&span.text));
     let join = |spans: &[usize], row_of: &[usize]| Joined {

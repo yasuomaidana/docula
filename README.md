@@ -166,7 +166,7 @@ The `oxirag`, `oxillama` and `oxibonsai` dependencies were removed after their 2
 
 These cases can lose or mix text without a warning. Have a person check the result where they matter:
 
-- **PDF pages with digital text:** text inside a picture on such a page, and text drawn as shapes instead of letters, is not read, and the result does not say so.
+- **PDF pages with digital text:** text drawn as shapes instead of letters is not read, and the result does not say so.
 - **Neighbouring columns of a digital PDF** that nearly touch can be joined: "2" and "100.00" become "2100.00".
 - **Several photos of one document:** the stitch modes `Auto`, `VerticalStrip` and `HorizontalStrip` join pictures even when they do not belong together, and `Auto` can join along the wrong side. `PlanarHomography` refuses most wrong pairs, but not all ([docs/10](docs/10_IMAGE_STITCHING_AND_DEDUPLICATION.md)).
 - **Several documents in one photo** can come out as one document when the table is light or patterned.

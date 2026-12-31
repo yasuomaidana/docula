@@ -24,10 +24,18 @@ const MIN_THICKNESS: f32 = 3.0;
 /// The network halves its input five times, so both sides must be multiples of 32.
 const STRIDE: u32 = 32;
 
+/// The network does not see the letters of a small picture that is enlarged more. A picture of one line would grow until the
+/// line is higher than any print on a page.
+const MAX_ENLARGEMENT: f32 = 1.5;
+/// The same for a picture that is lower or narrower than [`STRIP`]: it holds a line or two, often in large letters.
+const MAX_STRIP_ENLARGEMENT: f32 = 1.25;
+/// Two inches at 150 dots per inch.
+const STRIP: u32 = 300;
+
 /// Sizes an image is brought to before detection.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SideLimits {
-    /// Images with a shorter side below this are enlarged.
+    /// Images with a shorter side below this are enlarged, by up to [`MAX_ENLARGEMENT`] or [`MAX_STRIP_ENLARGEMENT`].
     pub min_short: u32,
     /// Images with a longer side above this are shrunk. Text is still read from the original pixels.
     pub max_long: u32,
@@ -36,7 +44,13 @@ pub(super) struct SideLimits {
 impl SideLimits {
     fn input_size(self, width: u32, height: u32) -> (u32, u32) {
         let long = width.max(height) as f32;
-        let enlarged = (self.min_short as f32 / width.min(height) as f32).max(1.0);
+        let short = width.min(height);
+        let most = if short < STRIP {
+            MAX_STRIP_ENLARGEMENT
+        } else {
+            MAX_ENLARGEMENT
+        };
+        let enlarged = (self.min_short as f32 / short as f32).clamp(1.0, most);
         let scale = enlarged.min(self.max_long as f32 / long);
         let fit =
             |side: u32| ((side as f32 * scale / STRIDE as f32).round() as u32).max(1) * STRIDE;
@@ -135,7 +149,9 @@ mod tests {
     use rstest::rstest;
 
     #[rstest]
-    #[case::small_is_enlarged((387, 516), (736, 992))]
+    #[case::small_is_enlarged((600, 800), (736, 992))]
+    #[case::very_small_is_not_enlarged_as_much((387, 516), (576, 768))]
+    #[case::one_line_keeps_its_size((483, 70), (608, 96))]
     #[case::large_is_shrunk((3000, 4000), (1920, 2560))]
     #[case::long_strip_keeps_the_long_limit((200, 4000), (128, 2560))]
     #[case::fitting_is_only_rounded((750, 1061), (736, 1056))]

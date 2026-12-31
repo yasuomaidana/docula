@@ -1,5 +1,22 @@
-use docula_core::SpatialSpan;
+use docula_core::{BoundingBox, SpatialSpan};
 use serde::{Deserialize, Serialize};
+
+/// A place on a digital page with a picture, or several that touch, that may hold text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PicturePlace {
+    /// Holds the pictures, and up to two hundredths of the page around them.
+    pub bbox: BoundingBox,
+    /// The share of the page that the pictures cover, from 0.0 to 1.0. It can be much less than the area of `bbox`.
+    pub share: f32,
+    /// The words of the text layer on the pictures. Paint them over before the place is read by OCR, or they are read
+    /// twice.
+    pub text_on_it: Vec<BoundingBox>,
+    /// The parts of `bbox` beside the pictures. They can show another picture or digital text, so paint them over too.
+    pub beside: Vec<BoundingBox>,
+    /// Text of the text layer runs over the pictures at a slant, such as "COPY". It cannot be painted over without the
+    /// letters around it, and what OCR reads below it can be wrong, so a person has to look.
+    pub has_slanted_text: bool,
+}
 
 /// Routing classification for a single document page.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +35,9 @@ pub enum PageRoute {
         /// Text of annotations and form fields that a picture of the page does not show, with confidence 0. It is already
         /// in `text_layer`, so it is only for callers that render the page and read the picture instead.
         undrawn_text: Vec<SpatialSpan>,
+        /// Pictures that may hold text which is not in `text_layer`, such as a receipt pasted into a report. Without
+        /// those smaller than [`RouterConfig::min_read_picture_share`] and those with an invisible text layer.
+        pictures: Vec<PicturePlace>,
     },
     /// Scanned page, also one with a little digital text on it (a stamp, a fax header, a signature), corrupt font map, or image requiring rasterization and deep learning OCR.
     NeedsOcr {
@@ -125,8 +145,12 @@ pub struct RouterConfig {
     /// Maximum allowed ratio of replacement characters (`\u{FFFD}`) before routing to OCR.
     pub max_replacement_char_ratio: f32,
     /// From this share of the page on, 0.0 to 1.0, pictures may hold its content. A receipt of 80 by 100 mm covers an
-    /// eighth of an A4 page; most logos stay below a tenth. A smaller picture is never read and never reported.
+    /// eighth of an A4 page; most logos stay below a tenth. A page with smaller ones is digital, however little text it has.
     pub min_picture_share: f32,
+    /// A picture on a digital page that covers less than this share, 0.0 to 1.0, is not in
+    /// [`PageRoute::BornDigital::pictures`]: it is neither read nor reported. The default, 0.00015, leaves out what holds
+    /// only one of the 100 by 100 points that the router looks at: 6 by 8 points on an A4 page.
+    pub min_read_picture_share: f32,
     /// On a page with that much picture, fewer visible characters than this (without blanks) are taken for a stamp,
     /// a fax header or a signature on a scan, and the page is read by OCR. In the tests such notes have 17, 70
     /// and 148, 235 together, and a short invoice of one item has 289.
@@ -144,6 +168,7 @@ impl Default for RouterConfig {
             default_dpi: 300,
             max_replacement_char_ratio: 0.15,
             min_picture_share: 0.10,
+            min_read_picture_share: 0.000_15,
             min_chars_on_picture: 250,
             max_unpacked_objects: 4_000_000,
         }
@@ -176,6 +201,13 @@ impl RouterConfig {
     #[must_use]
     pub const fn with_min_picture_share(mut self, share: f32) -> Self {
         self.min_picture_share = share;
+        self
+    }
+
+    /// Configures the share of the page from which pictures beside digital text are read.
+    #[must_use]
+    pub const fn with_min_read_picture_share(mut self, share: f32) -> Self {
+        self.min_read_picture_share = share;
         self
     }
 

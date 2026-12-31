@@ -29,4 +29,4 @@ pub use office::{
     SpreadsheetReader, SpreadsheetSheet, SpreadsheetWorkbook, WordDocument, WordProcessingReader,
 };
 pub use router::DocumentRouter;
-pub use types::{DocumentRoutingReport, PageRoute, RasterJob, RouterConfig};
+pub use types::{DocumentRoutingReport, PageRoute, PicturePlace, RasterJob, RouterConfig};
