@@ -5,6 +5,7 @@
 //! [`DoculaPipeline::doubts`] gets both, so text cannot be removed without being judged.
 
 use super::{DoculaPipeline, DoculaPipelineError};
+use docula_compliance::Judgement;
 use docula_core::{BoundingBox, DocumentSource, JoinedSpan, SpatialSpan, join_split_amounts};
 use docula_ingest::{DocumentRoutingReport, PageRoute};
 use docula_ocr::SpatialLayoutMap;
@@ -20,6 +21,8 @@ pub(super) struct Reading {
     spans: Vec<SpatialSpan>,
     unread: Unread,
     is_searchable_scan: bool,
+    /// What may be missing beside this document, in sentences.
+    missing: Vec<String>,
 }
 
 /// What a document holds that is not in the picture that is read.
@@ -98,7 +101,7 @@ fn undrawn_text(route: &PageRoute) -> &[SpatialSpan] {
 #[must_use]
 pub(super) struct Doubts {
     pub reasons: Vec<String>,
-    /// 0.0 when no text was read or a page was not read.
+    /// 0.0 when no text was read, or a page or a part of the photo was not read.
     pub confidence: f32,
 }
 
@@ -110,7 +113,13 @@ impl Reading {
             spans: usable_spans(spans),
             unread,
             is_searchable_scan: false,
+            missing: Vec::new(),
         }
+    }
+
+    /// `missing` says what of the photo with this document may not have been read.
+    pub fn with_missing(self, missing: Vec<String>) -> Self {
+        Self { missing, ..self }
     }
 
     /// The text as it was read.
@@ -118,12 +127,14 @@ impl Reading {
         &self.spans
     }
 
-    /// The spans that are not in `kept`, which holds the others in the same order.
-    fn removed<'a>(&'a self, kept: &'a [SpatialSpan]) -> impl Iterator<Item = &'a SpatialSpan> {
+    /// The spans that are not in `kept`, which holds the others in the same order, and their places.
+    fn removed<'a>(
+        &'a self,
+        kept: &'a [SpatialSpan],
+    ) -> impl Iterator<Item = (usize, &'a SpatialSpan)> {
         let mut kept = kept.iter().peekable();
-        self.spans
-            .iter()
-            .filter(move |span| kept.next_if_eq(span).is_none())
+        let spans = self.spans.iter().enumerate();
+        spans.filter(move |(_, span)| kept.next_if_eq(span).is_none())
     }
 }
 
@@ -157,7 +168,7 @@ fn removed_reason(spans: &[&SpatialSpan], one: &str, many: &str) -> Option<Strin
 }
 
 /// `one` for one line, "3 `many`" for three.
-fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
+pub(super) fn counted(lines: usize, one: &str, many: &str) -> Option<String> {
     match lines {
         0 => None,
         1 => Some(one.to_string()),
@@ -227,25 +238,26 @@ impl DoculaPipeline {
         layout: &SpatialLayoutMap,
         codes: &[BoundingBox],
     ) -> Doubts {
-        let is_censored = |span: &SpatialSpan| {
-            self.config.enable_redaction
-                && self.compliance_redactor.censors_span(span, &reading.spans)
+        let judged = if self.config.enable_redaction {
+            self.compliance_redactor.judge_page(&reading.spans)
+        } else {
+            vec![Judgement::default(); reading.spans.len()]
         };
-        let (mut censored, neighbours): (Vec<_>, Vec<_>) = reading
+        let (censored, neighbours): (Vec<_>, Vec<_>) = reading
             .removed(kept)
-            .filter(|span| !codes.iter().any(|code| code.contains_box(&span.bbox)))
-            .partition(|span| is_censored(span));
+            .map(|(at, span)| (judged[at], span))
+            .filter(|(_, span)| !codes.iter().any(|code| code.contains_box(&span.bbox)))
+            .partition(|(judged, _)| judged.is_censored);
+        let count = |is_so: fn(&Judgement) -> bool| {
+            censored.iter().filter(|(judged, _)| is_so(judged)).count()
+        };
+        let with_other_text = count(|judged| judged.holds_other_text);
+        let doubtful = count(|judged| judged.is_doubtful);
+        let (_, mut censored): (Vec<_>, Vec<_>) = censored.into_iter().unzip();
+        let (_, neighbours): (Vec<_>, Vec<_>) = neighbours.into_iter().unzip();
         let text: Vec<_> = kept.iter().chain(censored.iter().copied()).collect();
         let text = [text, neighbours.clone()].concat();
         let only_censored = text.len() == censored.len();
-        let with_other_text = censored
-            .iter()
-            .filter(|span| self.compliance_redactor.has_text_beside_matches(&span.text))
-            .count();
-        let doubtful = censored
-            .iter()
-            .filter(|span| self.compliance_redactor.is_doubtful(&span.text))
-            .count();
         censored.retain(|span| !self.triage_gate.accepts(span.confidence));
 
         let mut reasons = self.triage_gate.doubtful_lines(layout);
@@ -278,8 +290,9 @@ impl DoculaPipeline {
             reasons.push(SEARCHABLE_SCAN.to_string());
         }
         reasons.extend(reading.unread.reasons());
+        reasons.extend(reading.missing.iter().cloned());
 
-        let is_complete = reading.unread.is_empty();
+        let is_complete = reading.unread.is_empty() && reading.missing.is_empty();
         Doubts {
             reasons,
             confidence: weakest(&text).filter(|_| is_complete).unwrap_or(0.0),

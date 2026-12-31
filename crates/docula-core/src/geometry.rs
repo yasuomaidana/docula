@@ -277,6 +277,35 @@ impl BoundingBox {
             })
     }
 
+    /// Whether this box and one of the same line of text stand on one row: their middles are less than 0.65 of the
+    /// higher box apart.
+    #[must_use]
+    pub fn is_on_row_of(&self, other: &BoundingBox) -> bool {
+        const TOLERANCE: f32 = 0.65;
+        let middle = |of: &BoundingBox| f32::midpoint(of.top_left.y, of.bottom_right.y);
+        (middle(self) - middle(other)).abs() <= self.height().max(other.height()) * TOLERANCE
+    }
+
+    /// The places of these boxes in the list, in rows from the top, each from left to right.
+    #[must_use]
+    pub fn rows(boxes: &[BoundingBox]) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = (0..boxes.len()).collect();
+        order.sort_by(|&a, &b| boxes[a].compare_reading_order(&boxes[b]));
+        let mut rows: Vec<Vec<usize>> = Vec::new();
+        for at in order {
+            let mut found = rows.iter_mut();
+            match found.find(|row| boxes[at].is_on_row_of(&boxes[row[0]])) {
+                Some(row) => row.push(at),
+                None => rows.push(vec![at]),
+            }
+        }
+        let left = |at: usize| boxes[at].top_left.x;
+        for row in &mut rows {
+            row.sort_by(|&a, &b| left(a).total_cmp(&left(b)));
+        }
+        rows
+    }
+
     /// Expands the bounding box by uniform percentage padding (e.g. 0.05 for 5% margin), clamped to $[0.0, 1.0]$.
     pub fn with_padding(&self, padding_fraction: f32) -> Self {
         let w = self.width();

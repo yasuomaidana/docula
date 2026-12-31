@@ -6,6 +6,7 @@
 //! and single-shot multi-document instance segmentation.
 
 pub mod builder;
+mod censor;
 pub mod code_routing;
 pub mod config;
 pub mod error;
@@ -51,7 +52,8 @@ pub struct ExtractionResult<T> {
     /// error), and the confidence of the most doubtful text on the page. Text from a file's own text layer
     /// counts as 1.0. It is 0.0 when no text was read, or when the document has pages that were not read.
     pub confidence: f32,
-    /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload.
+    /// Codes whose payload was passed to the model (`@decode`); other actions drop the payload. Here the payload is
+    /// complete: the model gets a copy without what the redactor censors.
     pub optical_codes: Vec<OpticalCodeResult>,
     /// Crops of the codes tagged `@mask`, whose payload is not read.
     pub masked_code_regions: Vec<ImageCrop>,
@@ -245,36 +247,14 @@ impl DoculaPipeline {
         let doubts = self.doubts(&reading, &spans, &layout_map, &code_boxes);
         let formatted_text = layout_map.to_coordinate_formatted_text();
 
-        let mut rag_applied = false;
-        let mut rag_retrieved_chunks = Vec::new();
-        let mut rag_context = String::new();
-
-        if self.config.enable_rag {
-            let mut retriever = self.rag_retriever.clone().unwrap_or_default();
-            retriever.index_page(0, &layout_map);
-
-            let query = format!("{document_id} {formatted_text}");
-            let mut chunks = retriever.retrieve(&query, None);
-            if chunks.is_empty()
-                && !layout_map.is_empty()
-                && let Some(first_line) = layout_map.lines.first()
-            {
-                chunks = retriever.retrieve(&first_line.text, None);
-            }
-
-            if !chunks.is_empty() {
-                rag_applied = true;
-                rag_retrieved_chunks = chunks;
-                for chunk in &rag_retrieved_chunks {
-                    rag_context.push_str(&chunk.text);
-                    rag_context.push('\n');
-                }
-            }
-        }
+        let query = format!("{document_id} {formatted_text}");
+        let (rag_retrieved_chunks, rag_context) = self.retrieve_context(&query, &layout_map);
+        let rag_applied = !rag_retrieved_chunks.is_empty();
 
         let examples = self.examples_section(&layout_map);
+        let (codes_for_model, code_reason) = self.prompt_censor().codes(&optical_codes);
         let prompt_context =
-            build_prompt_context(&examples, &formatted_text, &optical_codes, &rag_context);
+            build_prompt_context(&examples, &formatted_text, &codes_for_model, &rag_context);
         let (outcome, final_data, final_json, repair_attempts, domain_errors) = self
             .run_self_repair_loop::<T>(&prompt_context, &schema)
             .await?;
@@ -294,6 +274,8 @@ impl DoculaPipeline {
             let mut reasons = doubts.reasons;
             reasons.extend(self.validation_doubts(validation_confidence, &domain_errors));
             reasons.extend(Self::code_doubts(outcome.data(), &optical_codes)?);
+            reasons.extend(code_reason);
+            reasons.extend(censor::answer_doubt(&final_json));
             reasons
         };
         let routed_to_triage = !triage_reasons.is_empty();
@@ -352,7 +334,10 @@ impl DoculaPipeline {
     }
 
     fn examples_section(&self, layout: &SpatialLayoutMap) -> String {
-        FewShotPromptBuilder::examples_section(&self.select_exemplars(layout))
+        let examples = self
+            .prompt_censor()
+            .examples(&self.select_exemplars(layout));
+        FewShotPromptBuilder::examples_section(&examples)
     }
 
     async fn run_self_repair_loop<T>(

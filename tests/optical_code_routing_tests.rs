@@ -11,6 +11,10 @@ use docula::{
 };
 use image::{Rgba, RgbaImage};
 
+#[path = "common/remote.rs"]
+mod remote;
+use remote::RecordingRemote;
+
 mod common;
 use common::{Doc, ocr_spans, page, page_with, png};
 use rstest::rstest;
@@ -328,4 +332,109 @@ async fn a_code_cannot_write_lines_of_its_own_into_the_prompt(#[case] line_break
             .count(),
         1
     );
+}
+
+/// The page with these codes, read with a remote model.
+async fn send(codes: &[&str], config: PipelineConfig) -> (ExtractionResult<Bill>, String) {
+    let remote = Arc::new(RecordingRemote {
+        answer: BILL.to_string(),
+        ..RecordingRemote::default()
+    });
+    let pipeline = DoculaPipeline::builder()
+        .with_config(PipelineConfig {
+            zero_data_egress: false,
+            ..config
+        })
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(vec![
+            ocr_spans().remove(1),
+        ])))
+        .with_llm_backend(remote.clone())
+        .build();
+    let page = png(&page_with(codes));
+    let result = pipeline.process::<Bill>(&page).await.expect("extraction");
+    (result, remote.sent())
+}
+
+/// What the page hides is hidden in a code too. What else it holds is sent, and the result has it all.
+#[rstest]
+#[case::card("Pago 4111 1111 1111 1111 OK", &["4111", "1111 1111"], "Pago [MASKED] OK", false)]
+#[case::maybe_no_card("Folio 4111111111111112", &["41111"], "Folio [MASKED]", true)]
+#[case::epc(
+    &epc("EUR1160.00"),
+    &["ES1234567890123456789012"],
+    "Acme\\n[MASKED]\\nEUR1160.00",
+    false
+)]
+#[case::swiss(SWISS, &["CH6431961000004421557"], "Seldwyla", false)]
+#[tokio::test]
+async fn what_a_page_hides_is_not_sent_from_a_code(
+    #[case] code: &str,
+    #[case] secrets: &[&str],
+    #[case] rest: &str,
+    #[case] is_doubtful: bool,
+) {
+    let (result, sent) = send(&[code], PipelineConfig::default()).await;
+    for secret in secrets {
+        assert!(!sent.contains(secret), "{secret} was sent: {sent}");
+    }
+    assert!(sent.contains(rest), "{sent}");
+    assert!(sent.contains("[MASKED] stands for a value"), "{sent}");
+    assert_eq!(result.optical_codes[0].raw_content, code);
+    assert!(!format!("{:?}", result.optical_codes[0].financial_payload).contains("[MASKED]"));
+    let doubt = "1 optical code holds what looks like a card number, but may be another number";
+    let reasons = &result.triage_reasons;
+    assert_eq!(reasons.iter().any(|reason| reason == doubt), is_doubtful);
+}
+
+/// The amounts are compared with the code itself, not with the copy for the model.
+#[tokio::test]
+async fn a_censored_code_is_still_compared() {
+    let (result, sent) = send(&[&epc("EUR116.00")], PipelineConfig::default()).await;
+    assert!(sent.contains("[MASKED]"));
+    let expected = "The extracted `total` is 1160, but a SEPA payment code says 116";
+    assert_eq!(result.triage_reasons, [expected]);
+}
+
+#[rstest]
+#[case::link("https://example.com/?id=5", true)]
+#[case::link_with_a_time("https://example.com/?t=1735550000000&id=5", true)]
+#[case::tax_numbers(&cfdi("&tt=1160.0"), true)]
+#[case::contact("BEGIN:VCARD\nTEL:5512345678\nEMAIL:jane@example.com\nEND:VCARD", true)]
+#[case::wifi("WIFI:T:WPA;S:guest;P:secret;;", true)]
+#[case::redaction_is_off("4111111111111111", false)]
+#[tokio::test]
+async fn a_code_that_holds_nothing_censored_is_sent_as_it_is(
+    #[case] code: &str,
+    #[case] enable_redaction: bool,
+) {
+    let config = PipelineConfig {
+        enable_redaction,
+        ..PipelineConfig::default()
+    };
+    let (_, sent) = send(&[code], config).await;
+    let line = format!("PAYLOADS:\n- Format: QrCode, Raw: {code:?}\n");
+    assert!(sent.contains(&line), "{sent}");
+    assert!(!sent.contains("[MASKED]"), "{sent}");
+}
+
+/// The model can learn the mask from an example or a code. It is never a value of the document.
+#[rstest]
+#[case::mask(r#"{"vendor":"[MASKED]","total":1160.0,"currency":"EUR"}"#, true)]
+#[case::part_of_a_text(r#"{"vendor":"Acme [MASKED]","total":1160.0,"currency":"EUR"}"#, true)]
+#[case::values(BILL, false)]
+#[tokio::test]
+async fn an_answer_that_holds_the_mask_goes_to_review(
+    #[case] answer: &str,
+    #[case] is_reviewed: bool,
+) {
+    let pipeline = DoculaPipeline::builder()
+        .with_ocr_engine(Arc::new(MockOcrEngine::with_spans(ocr_spans())))
+        .with_llm_backend(Arc::new(MockLlmBackend::with_canned_response(answer)))
+        .build();
+    let page = png(&page_with(&[]));
+    let result = pipeline.process::<Bill>(&page).await.expect("extraction");
+    let reason = "The answer holds [MASKED], which stands for a value that was left out";
+    let expected: &[&str] = if is_reviewed { &[reason] } else { &[] };
+    assert_eq!(result.triage_reasons, expected);
+    assert_eq!(pipeline.triage_queue().pending_count(), expected.len());
 }
